@@ -26,6 +26,7 @@ import { handleAuthorPage } from './pageHandlers/authorPage.js'
 import { handleGridNav } from './pageHandlers/gridNav.js'
 
 import { registerAllTvListeners } from './listeners.js'
+import { AbsDatabase } from '../capacitor/AbsDatabase'
 
 // All shared mutable state lives on tvContext.
 // See plugins/tv/context.js for the full schema.
@@ -143,5 +144,30 @@ export default function ({ store }) {
       checkAndInit()
       if (initialized || ++initAttempts >= 50) clearInterval(initPoll)
     }, 100)
+  }
+
+  // Authoritative path: the native class injection is timing-dependent
+  // (evaluateJavascript can run against the pre-navigation document, so on
+  // some cold starts the class never reaches the real page and TV mode stayed
+  // off for the whole session: no focus ring, D-pad stuck in the nav tabs).
+  // Device data comes over the Capacitor bridge and does not depend on that
+  // timing, so when it says this is a TV, set the class ourselves and init.
+  const enableTv = () => {
+    document.documentElement.classList.add('android-tv')
+    checkAndInit()
+  }
+  store.watch(
+    (state) => state.isAndroidTv,
+    (isTv) => {
+      if (isTv) enableTv()
+    },
+    { immediate: true }
+  )
+  if (!initialized) {
+    AbsDatabase.getDeviceData()
+      .then((deviceData) => {
+        if (deviceData?.isAndroidTv) enableTv()
+      })
+      .catch(() => {})
   }
 }
