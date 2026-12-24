@@ -38,6 +38,12 @@ android {
     targetSdkVersion rootProject.ext.targetSdkVersion
     versionCode 117
     versionName "0.13.0-beta"
+    // The release workflow passes the fork's own version, taken from the android-tv-vX.Y.Z tag.
+    // Every other build keeps the upstream version above.
+    if (project.hasProperty('absTvVersionName')) {
+      versionCode project.property('absTvVersionCode').toString().toInteger()
+      versionName project.property('absTvVersionName').toString()
+    }
     testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
     manifestPlaceholders = [
       "appAuthRedirectScheme": "com.audiobookshelf.app"
@@ -64,7 +70,10 @@ android {
       proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
     }
     release {
-      signingConfig signingConfigs.release
+      // The release workflow signs the APK in a separate job, so its build leaves it unsigned.
+      if (!project.hasProperty('absTvVersionName')) {
+        signingConfig signingConfigs.release
+      }
       minifyEnabled false
       proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
     }
@@ -72,7 +81,8 @@ android {
   applicationVariants.configureEach { variant ->
     variant.outputs.configureEach {
       if (variant.buildType.name == 'release') {
-        outputFileName = "abs-android-tv-release.apk"
+        outputFileName = project.hasProperty('absTvVersionName') ?
+          "abs-android-tv-release-${project.property('absTvVersionName')}.apk" : "abs-android-tv-release.apk"
       } else {
         outputFileName = "abs-android-tv.apk"
       }
