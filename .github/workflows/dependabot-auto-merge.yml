@@ -40,6 +40,7 @@ jobs:
     if: ${{ github.event.pull_request.user.login == 'dependabot[bot]' }}
     env:
       ACTOR: ${{ github.actor }}
+      TRIGGERING_ACTOR: ${{ github.triggering_actor }}
       PR_URL: ${{ github.event.pull_request.html_url }}
       HEAD_SHA: ${{ github.event.pull_request.head.sha }}
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -47,7 +48,8 @@ jobs:
       # The event is a snapshot: by now the PR may be closed or have a newer commit, and a
       # re-run always carries the old commit. Such a run must change nothing.
       # Auto-merge armed for an earlier commit is switched off before this one is judged.
-      # When a person pushes to the PR or reopens it, it stays off: merging is then up to them.
+      # When a person pushes to the PR, reopens it or re-runs this job, it stays off: merging is
+      # then up to them. A re-run keeps the first run's actor; triggering_actor is who started it.
       - name: Check the commit is current and disarm auto-merge
         id: current
         run: |
@@ -60,7 +62,7 @@ jobs:
           if jq -e '.autoMergeRequest != null' <<< "$pr" > /dev/null; then
             gh pr merge --disable-auto "$PR_URL"
           fi
-          if [ "$ACTOR" != "dependabot[bot]" ]; then
+          if [ "$ACTOR" != "dependabot[bot]" ] || [ "$TRIGGERING_ACTOR" != "dependabot[bot]" ]; then
             echo "Not started by Dependabot -- auto-merge is off, merge by hand."
             echo "current=false" >> "$GITHUB_OUTPUT"
             exit 0
