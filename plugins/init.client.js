@@ -3,6 +3,7 @@ import vClickOutside from 'v-click-outside'
 import { App } from '@capacitor/app'
 import { Dialog } from '@capacitor/dialog'
 import { AbsFileSystem } from '@/plugins/capacitor'
+import { isReaderOpen } from '@/utils/openReader'
 import { StatusBar, Style } from '@capacitor/status-bar'
 import { Clipboard } from '@capacitor/clipboard'
 import { Capacitor } from '@capacitor/core'
@@ -310,7 +311,7 @@ export default ({ store, app }, inject) => {
     }
     // On TV the fullscreen player covers an open ebook, so it closes first
     const isTV = document.documentElement.classList.contains('android-tv')
-    if (store.state.showReader && !(isTV && store.state.playerIsFullscreen)) {
+    if (isReaderOpen(store) && !(isTV && store.state.playerIsFullscreen)) {
       eventBus.$emit('close-ebook')
       return
     }

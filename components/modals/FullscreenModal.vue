@@ -72,6 +72,8 @@ export default {
   },
   beforeDestroy() {
     this.$eventBus.$off('close-modal', this.closeModalEvt)
+    // An open modal sits in <body>, so it would outlive the page that opened it
+    if (this.show) this.setHide()
   }
 }
 </script>

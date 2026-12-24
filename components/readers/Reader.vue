@@ -564,6 +564,11 @@ export default {
   },
   beforeDestroy() {
     this.unregisterListeners()
+    // The layout was replaced while a book was open. The `show` watcher no longer runs, so close it here
+    if (this.show) {
+      this.$showHideStatusBar(true)
+      this.show = false
+    }
   }
 }
 </script>

@@ -25,6 +25,7 @@
  *   [data-tv-selected]                  the chosen option of a list or group
  */
 
+import { findReader, isReaderOpen } from '@/utils/openReader'
 import { tvContext } from '../context.js'
 import { findScrollableParent } from '../scrollHelpers.js'
 import { focusFirstContentElement } from '../focusEntry.js'
@@ -39,6 +40,8 @@ const PAGE_REPEAT_MS = 300
 const HOLD_AFTER_CLOSE_MS = 1000
 
 let owned = null
+let opening = false
+let openedOn = null
 let opener = null
 let openerFingerprint = null
 let holdOpenerUntil = 0
@@ -51,13 +54,14 @@ const watchedFrames = new WeakSet()
 
 const getState = () => tvContext.store.state
 const emit = (...args) => tvContext.store.app.$eventBus.$emit(...args)
-const findReader = () => document.querySelector('[data-tv-overlay="reader"]')
+const currentPath = () => tvContext.store.app.router.currentRoute.fullPath
 const clamp = (value, min, max) => Math.min(Math.max(value, min), max)
 
+// `opening` covers the moment between the store flag and the reader being rendered.
 // The fullscreen player is drawn over the reader. While it is up, it has the remote.
 function isReading() {
-  const { showReader, playerIsFullscreen, currentPlaybackSession } = getState()
-  return showReader && !(playerIsFullscreen && currentPlaybackSession)
+  const { playerIsFullscreen, currentPlaybackSession } = getState()
+  return (opening || isReaderOpen(tvContext.store)) && !(playerIsFullscreen && currentPlaybackSession)
 }
 
 // ── Layers ──
@@ -293,9 +297,12 @@ function onOpen() {
   const active = document.activeElement
   opener = active && active !== document.body ? active : null
   openerFingerprint = getElementFingerprint(opener)
+  openedOn = currentPath()
   owned = null
+  opening = true
   // The reader is rendered after this watcher runs
   setTimeout(() => {
+    opening = false
     const reader = findReader()
     if (!reader) return
     watchFrames(reader)
@@ -307,10 +314,12 @@ function onClose() {
   frameObserver?.disconnect()
   frameObserver = null
   owned = null
-  if (opener && document.contains(opener)) {
+  opening = false
+  const samePage = currentPath() === openedOn
+  if (samePage && opener && document.contains(opener)) {
     holdOpenerUntil = Date.now() + HOLD_AFTER_CLOSE_MS
     opener.focus({ preventScroll: true })
-  } else if (openerFingerprint) {
+  } else if (samePage && openerFingerprint) {
     restoreFromFingerprint(openerFingerprint)
   } else {
     focusFirstContentElement()

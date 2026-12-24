@@ -12,6 +12,10 @@ Entries below are quoted from `docs/PR_DESCRIPTION.md` where that file has a per
 
 - **feat(tv): read ebooks with the remote** — on Android TV a book used to open, but the remote kept working on the hidden page behind it. Now Left and Right turn pages, Up or Enter opens the toolbar, and Back closes the innermost thing first: a menu, then the toolbar, then the book. The table of contents, the reader settings and the comic page and info menus can all be used with the remote. MOBI books have no pages, so Up and Down scroll them. Closing the book puts focus back on the Read button. EPUB, PDF, comic and MOBI; phones and tablets are unchanged. (`plugins/tv/pageHandlers/readerNav.js`, `components/readers/*`, `plugins/init.client.js`, `assets/css/tv-focus.css`)
 
+### Fixed
+
+- **fix: an open ebook no longer gets in the way of signing in again** — if the server asked for a new sign-in while a book was open, for example when the connection came back during offline reading, the app still thought the book was open. The first Back on the sign-in page did nothing, an open table of contents stayed on top of the page, and the old book opened again after signing in. The book and its menus now close with the page they belong to, on phones, tablets and TV. (`components/readers/Reader.vue`, `components/modals/Modal.vue`, `components/modals/FullscreenModal.vue`, `utils/openReader.js`, `plugins/init.client.js`)
+
 ### Changed
 
 - **fix(tv): the volume buttons keep changing the volume while an EPUB is open** — turning pages with the volume buttons is on by default, so on Android TV an open EPUB could take over the remote's volume buttons. It is now always off on TV, and its two rows are gone from the reader settings there. Phones and tablets keep the setting, and saved values are not changed. (`components/readers/Reader.vue`)

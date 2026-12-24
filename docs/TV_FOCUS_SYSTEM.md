@@ -152,7 +152,9 @@ When one modal closes and another opens in quick succession (e.g., ellipsis → 
 
 ## Ebook Reader
 
-`plugins/tv/pageHandlers/readerNav.js`, registered by `registerReaderNav(store)` in `plugins/tv/index.js` **before** any other key listener. It does not go through `handleKeyDown`: while `store.state.showReader` is true, a capture-phase `keydown` listener takes every key and stops it, so no other TV handler and no element on the hidden page sees one.
+`plugins/tv/pageHandlers/readerNav.js`, registered by `registerReaderNav(store)` in `plugins/tv/index.js` **before** any other key listener. It does not go through `handleKeyDown`: while a book is open, a capture-phase `keydown` listener takes every key and stops it, so no other TV handler and no element on the hidden page sees one.
+
+"A book is open" is `isReaderOpen(store)` in `utils/openReader.js`: `store.state.showReader` is true **and** the reader is on the page. The Back handler in `init.client.js` uses the same check. Do not test the store flag alone: only the default layout has a `Reader`, so on `/connect` nothing could act on the key.
 
 ### Keys
 
@@ -174,7 +176,8 @@ Held keys: a held Enter acts once, so opening the toolbar does not go on to pres
 Exactly one element (`owned`) may have focus while a book is open: the reader root, a toolbar button or a modal row. Anything else that takes focus is corrected at once from `focusin` / `focusout` / window `blur`. That covers the native focus engine, the focus-out and content-change timers in `listeners.js`, and the modal watcher there, so none of those need to know about the reader.
 
 - **Iframes.** EPUB and MOBI pages are iframes. When one takes focus, key events go only to its own document. Focus is pulled back to the reader on window `blur`, and each iframe's document also has the reader's key listener, for a key that arrives before that. epubjs adds iframes as chapters load, so a `MutationObserver` finds them.
-- **Closing.** Focus returns to the element that opened the book, and is held there for one second or until the next key press, because recovery timers from a just-closed modal may still be running. If the page was redrawn meanwhile, the element's fingerprint is used.
+- **Closing.** Focus returns to the element that opened the book, and is held there for one second or until the next key press, because recovery timers from a just-closed modal may still be running. If the page was redrawn meanwhile, the element's fingerprint is used. If the route has changed, neither is used.
+- **Layout change.** A new sign-in can replace the default layout while a book is open. `Reader.vue` then clears `showReader` as it is destroyed, and `Modal.vue` / `FullscreenModal.vue` remove themselves from `<body>`, so the sign-in page gets the remote.
 - **Fullscreen player.** It is drawn above the reader. While it is up, the reader steps aside: the player gets the keys, and Back closes the player before the book.
 
 ---
