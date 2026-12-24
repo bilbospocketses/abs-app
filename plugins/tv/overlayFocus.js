@@ -8,7 +8,7 @@
 
 import { tvContext } from './context.js'
 import { getAllFocusable } from './visibility.js'
-import { findVisibleSideDrawer } from './selectors.js'
+import { findOpenDropdown, findVisibleSideDrawer } from './selectors.js'
 import { isTextField, usesHorizontalKeys } from './userActivity.js'
 
 export function saveFocusBeforeOverlay() {
@@ -34,6 +34,13 @@ export function restoreFocusAfterOverlay() {
   return true
 }
 
+// Options have no tabindex, or -1 in a dropdown, so that phones are not affected
+function makeOptionsFocusable(list) {
+  list.querySelectorAll('li[role="option"]:not([tabindex="0"])').forEach((li) => {
+    li.setAttribute('tabindex', '0')
+  })
+}
+
 /**
  * Check if a modal or overlay is currently open.
  * Returns the overlay element if found, null otherwise.
@@ -41,8 +48,15 @@ export function restoreFocusAfterOverlay() {
  * Detection methods:
  * 1. modal-open class on <html> (set by modals-modal base component via Vuex)
  * 2. Side drawer panel without translate-x-64 class (visible drawer)
+ * 3. The open option list of a dropdown
  */
 export function getActiveOverlay() {
+  const dropdown = findOpenDropdown()
+  if (dropdown) {
+    makeOptionsFocusable(dropdown)
+    return dropdown
+  }
+
   // Check for side drawer first (it doesn't use the modal system)
   const drawerPanel = findVisibleSideDrawer()
   if (drawerPanel) return drawerPanel
@@ -54,10 +68,7 @@ export function getActiveOverlay() {
     const modals = document.querySelectorAll('body > .modal')
     for (const modal of modals) {
       if (modal.style.opacity !== '0') {
-        // Dynamically add tabindex to li[role="option"] elements so they're focusable
-        modal.querySelectorAll('li[role="option"]:not([tabindex])').forEach((li) => {
-          li.setAttribute('tabindex', '0')
-        })
+        makeOptionsFocusable(modal)
         return modal
       }
     }
@@ -70,9 +81,7 @@ export function getActiveOverlay() {
 export function focusOpenModal() {
   const modal = document.querySelector('body > .modal')
   if (!modal) return
-  modal.querySelectorAll('li[role="option"]:not([tabindex])').forEach((li) => {
-    li.setAttribute('tabindex', '0')
-  })
+  makeOptionsFocusable(modal)
   modal.querySelector('[tabindex="0"], button, a, input')?.focus()
 }
 
@@ -84,6 +93,12 @@ export function handleOverlayNavigation(event, overlay) {
     // The element has its own Enter handler, which ran already. Clicking it as
     // well would run the action twice.
     if (event.defaultPrevented) return
+    // Focus is in a dropdown list the moment it opens, so the press that opened it
+    // would choose the first option if it is held
+    if (event.repeat && overlay === findOpenDropdown()) {
+      event.preventDefault()
+      return
+    }
     // In a text field Enter submits the form or opens the keyboard
     if (isTextField(active)) return
     // Trigger a click on the focused element (modal items use @click, not @keydown)

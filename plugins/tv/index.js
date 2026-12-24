@@ -15,7 +15,7 @@ import { tvContext } from './context.js'
 import { findPageScrollContainer } from './scrollHelpers.js'
 import { getActiveOverlay, handleOverlayNavigation } from './overlayFocus.js'
 import { focusFirstContentElement, focusFirstContentOnLoad, focusFullscreenPlayer } from './focusEntry.js'
-import { findFullscreenPlayer } from './selectors.js'
+import { findFullscreenPlayer, findOpenDropdown } from './selectors.js'
 import { runWithPageScan } from './spatialNav.js'
 import { noteKeyPress, usesHorizontalKeys } from './userActivity.js'
 
@@ -75,6 +75,10 @@ function dispatchKey(event) {
     if (key === 'Escape' || key === 'GoBack' || event.keyCode === 4) {
       event.preventDefault()
       event.stopImmediatePropagation()
+      if (overlay === findOpenDropdown()) {
+        tvContext.store?.app?.$eventBus?.$emit('close-dropdown')
+        return
+      }
       // With a saved element, the overlay watcher (listeners.js) goes back to it
       const refocusAfterClose = () => {
         setTimeout(() => {

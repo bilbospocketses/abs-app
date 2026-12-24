@@ -10,6 +10,8 @@
  *   page (item / episode / playlist / collection). Static attribute.
  * - [data-tv-overlay="side-drawer"] — the side-drawer panel, present ONLY
  *   while the drawer is open (bound to its `show` state in SideDrawer.vue).
+ * - [data-tv-overlay="dropdown"]    — the option list of a dropdown, present
+ *   ONLY while it is open (components/ui/Dropdown.vue, MultiSelect.vue).
  */
 
 // Every kind of card a content page can show.
@@ -21,6 +23,10 @@ export function findPlayButton() {
 
 export function findVisibleSideDrawer() {
   return document.querySelector('[data-tv-overlay="side-drawer"]')
+}
+
+export function findOpenDropdown() {
+  return document.querySelector('[data-tv-overlay="dropdown"]')
 }
 
 // The audio player, only while it covers the page.

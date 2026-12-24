@@ -31,6 +31,7 @@
 }
 
 /* ── Modal/overlay items: green left accent on focus ── */
+.android-tv [data-tv-overlay="dropdown"] li[role="option"]:focus,
 .android-tv .modal li[role="option"]:focus,
 .android-tv .modal li[tabindex="0"]:focus {
   background-color: rgba(255, 255, 255, 0.08) !important;

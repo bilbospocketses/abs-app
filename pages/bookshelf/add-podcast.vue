@@ -40,7 +40,7 @@
         </div>
       </div>
 
-      <div class="w-full py-2 overflow-y-auto overflow-x-hidden h-[calc(100%-69px)]">
+      <div id="new-podcast-page" class="w-full py-2 overflow-y-auto overflow-x-hidden h-[calc(100%-69px)]">
         <forms-new-podcast-form :podcast-data="selectedPodcast" :podcast-feed-data="selectedPodcastFeed" :processing.sync="processing" />
       </div>
     </template>
