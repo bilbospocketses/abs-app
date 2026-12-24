@@ -8,6 +8,10 @@ Entries below are quoted from `docs/PR_DESCRIPTION.md` where that file has a per
 
 ## [Unreleased]
 
+### Added
+
+- **feat(tv): read ebooks with the remote** — on Android TV a book used to open, but the remote kept working on the hidden page behind it. Now Left and Right turn pages, Up or Enter opens the toolbar, and Back closes the innermost thing first: a menu, then the toolbar, then the book. The table of contents, the reader settings and the comic page and info menus can all be used with the remote. MOBI books have no pages, so Up and Down scroll them. Closing the book puts focus back on the Read button. EPUB, PDF, comic and MOBI; phones and tablets are unchanged. (`plugins/tv/pageHandlers/readerNav.js`, `components/readers/*`, `plugins/init.client.js`, `assets/css/tv-focus.css`)
+
 ### Changed
 
 - **docs: open the whole upstream series instead of gating it in waves** — `docs/PR_DECOMPOSITION_PLAN.md` no longer describes the three sequential waves it was originally planned around. PRs 1-4 opened 2026-06-06 and sat 11 weeks with zero maintainer engagement, so the pacing bought nothing and kept the remaining six PRs invisible. The wave-structure section is replaced by a submission structure describing the series as fully open, with the 1/2/3 layering reframed as a merge-order dependency graph rather than a gate; the table's `Wave` column became `Layer`; the shared-file rebase pairs, the PR5/PR6 stack, and the two companion PRs are documented; the effort estimate became a status table; and a private local filesystem path was dropped from the reference list. (fork PR #66)
