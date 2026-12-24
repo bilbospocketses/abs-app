@@ -13,7 +13,9 @@ name: Dependabot auto-merge
 #   - "Allow auto-merge"                 -> lets --auto queue the merge
 #   - "Automatically delete head branches" -> deletes the dependabot/* branch post-merge
 # The merge genuinely WAITS for CI because the dev-branch ruleset requires the
-# `main` (build-apk.yml) and `american-spelling` status checks.
+# `main` (build-apk.yml) and `american-spelling` status checks. This job, `auto-merge`,
+# must be required there too: a PR armed for one commit stays armed when the next one is
+# pushed, so only a required check stops the merge until the new commit is judged.
 #
 # Uses pull_request, not pull_request_target: GitHub blocks the latter on public
 # repos by default, which stopped every run at startup from 2026-12-11. A Dependabot
@@ -21,10 +23,12 @@ name: Dependabot auto-merge
 
 on: pull_request
 
-# One run at a time per PR: a push replaces the run for the commit before it.
+# Runs for one Dependabot PR wait in line and none is cut off midway: a re-run for an old
+# commit must not stop the run that judges the current one. Other PRs skip the job, so each
+# of their runs gets a group of its own.
 concurrency:
-  group: dependabot-auto-merge-${{ github.event.pull_request.number }}
-  cancel-in-progress: true
+  group: dependabot-auto-merge-${{ github.event.pull_request.user.login == 'dependabot[bot]' && github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: false
 
 permissions:
   contents: write
@@ -33,8 +37,9 @@ permissions:
 jobs:
   auto-merge:
     runs-on: ubuntu-latest
-    if: ${{ github.actor == 'dependabot[bot]' }}
+    if: ${{ github.event.pull_request.user.login == 'dependabot[bot]' }}
     env:
+      ACTOR: ${{ github.actor }}
       PR_URL: ${{ github.event.pull_request.html_url }}
       HEAD_SHA: ${{ github.event.pull_request.head.sha }}
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -42,6 +47,7 @@ jobs:
       # The event is a snapshot: by now the PR may be closed or have a newer commit, and a
       # re-run always carries the old commit. Such a run must change nothing.
       # Auto-merge armed for an earlier commit is switched off before this one is judged.
+      # When a person pushes to the PR or reopens it, it stays off: merging is then up to them.
       - name: Check the commit is current and disarm auto-merge
         id: current
         run: |
@@ -53,6 +59,11 @@ jobs:
           fi
           if jq -e '.autoMergeRequest != null' <<< "$pr" > /dev/null; then
             gh pr merge --disable-auto "$PR_URL"
+          fi
+          if [ "$ACTOR" != "dependabot[bot]" ]; then
+            echo "Not started by Dependabot -- auto-merge is off, merge by hand."
+            echo "current=false" >> "$GITHUB_OUTPUT"
+            exit 0
           fi
           echo "current=true" >> "$GITHUB_OUTPUT"
 
