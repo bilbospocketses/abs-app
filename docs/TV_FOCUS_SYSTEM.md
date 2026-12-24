@@ -64,6 +64,10 @@ A page can only be scrolled with the D-pad if its scroll container has an id lis
 
 Anything with `@click` that is not a button or a link needs `tabindex="0"` to work with a remote. Outside modals it also needs `@keydown.enter.prevent`. Inside modals the engine turns Enter into a click, unless the element's own Enter handler has already handled the event (`event.defaultPrevented`).
 
+A back arrow inside a modal also gets `data-tv-target="modal-back"`, so that it can be reached but is never the first control to get focus.
+
+`ui/Checkbox.vue` is an invisible `<input type="checkbox">` inside a drawn box. The engine lets it take focus although its opacity is 0, switches it once per press of Enter, and `tv-focus.css` puts the ring on the box. A checkbox inside a row with `tabindex="0"` is not a stop of its own.
+
 ---
 
 ## Focus Ring Color (User-Customizable)
@@ -181,6 +185,12 @@ When a modal or drawer opens, the currently focused element is pushed to `focusH
 When one modal closes and another opens in quick succession (e.g., ellipsis → More Info), a debounce timer prevents the focus history from being corrupted. The original pre-modal element is preserved.
 
 When both happen in the same tick (More menu → Add to Playlist), the second modal can open before the first one closes. `mixins/modalState.js` therefore keeps track of every open modal: `isModalOpen` and the `modal-open` class are cleared only when the last one closes. If another modal is still open, it emits `modal-swapped` on the event bus, and the engine focuses the first item of that modal.
+
+### Inside an Open Overlay
+
+- When the focused control goes away (a list is replaced by a form) or is disabled, `recoverFocusInOverlay()` finds a new place at once: the neighbor of a disabled control, otherwise the first text field, otherwise the first control that is not a back arrow.
+- The repeats of a held Enter count only while focus is on the control that was pressed (`tvContext.enterTarget`). Without that, a held OK would press whatever control the ring moved to.
+- An overlay without any control in it (More Info) scrolls with Up/Down.
 
 ### Dropdown Lists
 
