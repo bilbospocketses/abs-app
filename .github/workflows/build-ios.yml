@@ -1,18 +1,9 @@
 name: Build iOS
 
+# Manual only on this fork: it ships no iOS app, and its newer @capacitor/ios does not match
+# upstream's Podfile.lock, which `pod install --deployment` refuses.
 on:
-  push:
-    paths-ignore:
-      - 'android/**'
-      - '.github/workflows/build-apk.yml'
-      - '.github/workflows/deploy-apk.yml'
-      - 'readme.md'
-  pull_request:
-    paths-ignore:
-      - 'android/**'
-      - '.github/workflows/build-apk.yml'
-      - '.github/workflows/deploy-apk.yml'
-      - 'readme.md'
+  workflow_dispatch: {}
 
 permissions:
   contents: read
