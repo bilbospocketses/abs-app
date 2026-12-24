@@ -15,7 +15,7 @@
     >
       <div class="w-full overflow-x-hidden overflow-y-auto bg-primary rounded-lg border border-white border-opacity-20" style="max-height: 75%" @click.stop>
         <div v-if="manualTimerModal" class="p-4">
-          <div class="flex mb-4" @click="manualTimerModal = false">
+          <div tabindex="0" data-tv-target="modal-back" class="flex mb-4" @click="manualTimerModal = false">
             <span class="material-symbols text-3xl">arrow_back</span>
           </div>
           <div class="flex my-2 justify-between">

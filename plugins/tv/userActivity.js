@@ -24,6 +24,10 @@ export function isTextField(el) {
   return el.tagName === 'INPUT' && !nonTextInputTypes.includes(el.type)
 }
 
+export function isCheckbox(el) {
+  return el?.tagName === 'INPUT' && el.type === 'checkbox'
+}
+
 // Left/Right belong to the element itself: a text caret or a slider.
 export function usesHorizontalKeys(el) {
   return isTextField(el) || (el?.tagName === 'INPUT' && el.type === 'range')
@@ -34,8 +38,12 @@ export function noteKeyPress(event) {
   // Those repeats are not the user moving on.
   if (event.key === 'Enter' && event.repeat) return
   tvContext.keyPressCount++
-  if (event.key === 'Enter') tvContext.arrowsSinceAction = 0
-  else if (event.key?.startsWith('Arrow')) tvContext.arrowsSinceAction++
+  if (event.key === 'Enter') {
+    tvContext.arrowsSinceAction = 0
+    tvContext.enterTarget = document.activeElement
+  } else if (event.key?.startsWith('Arrow')) {
+    tvContext.arrowsSinceAction++
+  }
 }
 
 export function takeCheckpoint() {

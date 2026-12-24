@@ -20,7 +20,7 @@ import { tvContext } from './context.js'
 import { isVisible, getAllFocusable } from './visibility.js'
 import { scrollParentToReveal } from './scrollHelpers.js'
 import { getElementFingerprint, restoreFromFingerprint, getPageKey, forgetPageFocus } from './focusMemory.js'
-import { saveFocusBeforeOverlay, restoreFocusAfterOverlay, focusOpenModal } from './overlayFocus.js'
+import { saveFocusBeforeOverlay, restoreFocusAfterOverlay, recoverFocusInOverlay, focusOpenModal } from './overlayFocus.js'
 import { findFullscreenPlayer, findPlayButton, findVisibleSideDrawer } from './selectors.js'
 import { resetGridMemory } from './spatialNav.js'
 import { isFocusLost, takeCheckpoint, hasNavigatedSince } from './userActivity.js'
@@ -343,6 +343,8 @@ function registerFocusOutHandler(store) {
     if (!event.relatedTarget) {
       const rect = event.target.getBoundingClientRect?.()
       tvContext.lostFocusRect = rect?.width ? rect : null
+      // Inside an open overlay focus gets a new place at once
+      setTimeout(() => recoverFocusInOverlay(event.target), 0)
     }
     clearTimeout(focusLossTimer)
     focusLossTimer = setTimeout(recoverFocus, 200)

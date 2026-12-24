@@ -9,7 +9,8 @@
 import { tvContext } from './context.js'
 import { getAllFocusable } from './visibility.js'
 import { findOpenDropdown, findVisibleSideDrawer } from './selectors.js'
-import { isTextField, usesHorizontalKeys } from './userActivity.js'
+import { findNearestControl } from './spatialNav.js'
+import { isFocusLost, isTextField, usesHorizontalKeys } from './userActivity.js'
 
 export function saveFocusBeforeOverlay() {
   const active = document.activeElement
@@ -85,6 +86,26 @@ export function focusOpenModal() {
   modal.querySelector('[tabindex="0"], button, a, input')?.focus()
 }
 
+// The focused element is gone, but the overlay is still open: its content was
+// replaced (list to form and back) or the element was disabled.
+export function recoverFocusInOverlay(lostElement) {
+  const overlay = getActiveOverlay()
+  if (!overlay || !isFocusLost()) return
+  if (overlay.contains(lostElement) && tvContext.lostFocusRect) {
+    findNearestControl(overlay)?.focus()
+    return
+  }
+  const focusables = getAllFocusable(overlay, { ignoreViewport: true })
+  const target = focusables.find(isTextField) || focusables.find((el) => !el.matches('[data-tv-target="modal-back"]'))
+  target?.focus()
+}
+
+// An overlay with only text in it: Up/Down scroll it
+function scrollOverlay(overlay, direction) {
+  const scroller = Array.from(overlay.querySelectorAll('*')).find((el) => el.scrollHeight > el.clientHeight + 1 && ['auto', 'scroll'].includes(window.getComputedStyle(el).overflowY))
+  scroller?.scrollBy({ top: direction * scroller.clientHeight * 0.6, behavior: 'smooth' })
+}
+
 export function handleOverlayNavigation(event, overlay) {
   const { key } = event
   const active = document.activeElement
@@ -93,9 +114,10 @@ export function handleOverlayNavigation(event, overlay) {
     // The element has its own Enter handler, which ran already. Clicking it as
     // well would run the action twice.
     if (event.defaultPrevented) return
-    // Focus is in a dropdown list the moment it opens, so the press that opened it
-    // would choose the first option if it is held
-    if (event.repeat && overlay === findOpenDropdown()) {
+    // Focus can move on while Enter is held: into the list that this press opened,
+    // or away from a button that it replaced or disabled. The new control was not
+    // pressed. A dropdown option never repeats.
+    if (event.repeat && (active !== tvContext.enterTarget || overlay === findOpenDropdown())) {
       event.preventDefault()
       return
     }
@@ -114,6 +136,13 @@ export function handleOverlayNavigation(event, overlay) {
   // correctly — scrollIntoView below brings the newly-focused item into view.
   const focusables = getAllFocusable(overlay, { ignoreViewport: true })
   const currentIndex = focusables.indexOf(active)
+
+  if (!focusables.length) {
+    event.preventDefault()
+    if (key === 'ArrowDown') scrollOverlay(overlay, 1)
+    else if (key === 'ArrowUp') scrollOverlay(overlay, -1)
+    return
+  }
 
   if (key === 'ArrowDown' || key === 'ArrowRight') {
     event.preventDefault()

@@ -161,8 +161,8 @@ export function findVerticalTarget(direction) {
 }
 
 /**
- * The visible control in container closest to where focus was lost, or closest
- * to the top-left corner when that is not known. Used when focus is on <body>,
+ * The visible control in container closest to where focus was lost, first in the
+ * same row, or closest to the top-left corner when that is not known. Used when focus is on <body>,
  * where there is no current element to move from.
  */
 export function findNearestControl(container) {
@@ -171,6 +171,7 @@ export function findNearestControl(container) {
 
   let nearest = null
   let nearestDistance = Infinity
+  let nearestInRow = false
   scanPage().forEach((rect, el) => {
     if (!container.contains(el)) return
     if (rect.bottom <= bounds.top || rect.top >= bounds.bottom) return
@@ -178,8 +179,10 @@ export function findNearestControl(container) {
     const gapX = Math.max(0, rect.left - from.right, from.left - rect.right)
     const gapY = Math.max(0, rect.top - from.bottom, from.top - rect.bottom)
     const distance = Math.hypot(gapX, gapY)
-    if (distance < nearestDistance) {
+    const inRow = isSameRow(from, rect)
+    if (inRow === nearestInRow ? distance < nearestDistance : inRow) {
       nearestDistance = distance
+      nearestInRow = inRow
       nearest = el
     }
   })
