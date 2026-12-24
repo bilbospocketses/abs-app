@@ -1,9 +1,13 @@
 name: Dependabot auto-merge
 
-# Auto-merges Dependabot PRs once CI is green:
-#   - patch / minor version bumps        -> auto-merge (squash)
-#   - security updates (any bump size)   -> auto-merge (squash)
-#   - non-security MAJOR version bumps    -> labeled needs-manual-review, left for a human
+# Auto-merges a Dependabot PR once CI is green, but only when EVERY package in it is
+# a known patch bump, or a known minor bump of a 1.x or later version. Everything else,
+# security updates included, is labeled needs-manual-review and left for a human:
+#   - major bumps
+#   - 0.x minor bumps: under semver a 0.x minor may break its users, and the only
+#     required check is a build. epubjs 0.3 -> 0.4 merged this way and broke the
+#     EPUB reader.
+#   - bumps whose size Dependabot's metadata does not give
 #
 # Relies on two repo settings (both enabled 2026-06-03):
 #   - "Allow auto-merge"                 -> lets --auto queue the merge
@@ -30,8 +34,22 @@ jobs:
         id: meta
         uses: dependabot/fetch-metadata@25dd0e34f4fe68f24cc83900b1fe3fe149efef98 # v3.1.0
 
-      - name: Enable auto-merge (patch/minor, or any security update)
-        if: ${{ steps.meta.outputs.update-type != 'version-update:semver-major' || steps.meta.outputs.ghsa-id != '' }}
+      - name: Decide whether every bump is safe to merge unreviewed
+        id: decide
+        run: |
+          eligible=$(jq -r '
+            length > 0 and all(.[];
+              .updateType == "version-update:semver-patch"
+              or (.updateType == "version-update:semver-minor" and (.newVersion | test("^v?[1-9]"))))
+          ' <<< "$DEPS")
+          jq -r '.[] | "\(.dependencyName): \(.prevVersion) -> \(.newVersion) (\(.updateType))"' <<< "$DEPS"
+          echo "eligible=$eligible"
+          echo "eligible=$eligible" >> "$GITHUB_OUTPUT"
+        env:
+          DEPS: ${{ steps.meta.outputs.updated-dependencies-json }}
+
+      - name: Enable auto-merge
+        if: ${{ steps.decide.outputs.eligible == 'true' }}
         run: |
           # Live-state guard: the pull_request event payload is a snapshot from when
           # the event fired, so it can report "open" for a PR that was closed or
@@ -47,11 +65,17 @@ jobs:
           PR_URL: ${{ github.event.pull_request.html_url }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Hold non-security major bump for manual review
-        if: ${{ steps.meta.outputs.update-type == 'version-update:semver-major' && steps.meta.outputs.ghsa-id == '' }}
+      - name: Hold for manual review
+        if: ${{ steps.decide.outputs.eligible != 'true' }}
         run: |
+          # Runs again on every push to the PR; comment only the first time.
+          held=$(gh pr view "$PR_URL" --json labels --jq 'any(.labels[]; .name == "needs-manual-review")')
+          if [ "$held" = "true" ]; then
+            echo "Already labeled needs-manual-review."
+            exit 0
+          fi
           gh pr edit "$PR_URL" --add-label "needs-manual-review"
-          gh pr comment "$PR_URL" --body "🚧 Non-security **major** version bump — auto-merge intentionally skipped. Review and merge manually."
+          gh pr comment "$PR_URL" --body "🚧 Held for review: at least one bump here is a major, a 0.x minor, or of unknown size, so it can break the app even when the build passes. Review and merge manually."
         env:
           PR_URL: ${{ github.event.pull_request.html_url }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
