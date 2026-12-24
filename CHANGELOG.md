@@ -13,6 +13,30 @@ Entries below are quoted from `docs/PR_DESCRIPTION.md` where that file has a per
 - **docs: open the whole upstream series instead of gating it in waves** — `docs/PR_DECOMPOSITION_PLAN.md` no longer describes the three sequential waves it was originally planned around. PRs 1-4 opened 2026-06-06 and sat 11 weeks with zero maintainer engagement, so the pacing bought nothing and kept the remaining six PRs invisible. The wave-structure section is replaced by a submission structure describing the series as fully open, with the 1/2/3 layering reframed as a merge-order dependency graph rather than a gate; the table's `Wave` column became `Layer`; the shared-file rebase pairs, the PR5/PR6 stack, and the two companion PRs are documented; the effort estimate became a status table; and a private local filesystem path was dropped from the reference list. (fork PR #66)
 - **docs: mark `docs/PR_DESCRIPTION.md` as a superseded historical draft** — it holds pre-submission draft copy under the retired 9-PR numbering and wave structure. All twelve PR descriptions are now live upstream, so the drafts are no longer the source of truth; a banner points at the live PRs rather than duplicating them into a second file that would drift again.
 
+### Fixed
+
+Found in a review of the TV navigation engine. All of these are TV-only unless noted.
+
+- **fix(tv): focus no longer gets lost behind the fullscreen player** — after setting or canceling a sleep timer, the remote moved around on the hidden page and Back was the only way out. Focus now stays in the player, and if it ever ends up behind it, the next key press brings it back. (`plugins/tv/focusEntry.js`, `listeners.js`, `index.js`)
+- **fix(tv): the app no longer takes focus away while you are doing something else** — search results that arrived while you were typing cut off the rest of the word, a slow Library load pulled you back from the tab you had moved to, and a server scan sent you back to the first author. (`plugins/tv/focusEntry.js`, `userActivity.js`)
+- **fix: "Add to Playlist" and "Open RSS Feed" from the More menu work with the remote, and Back closes them** — Back used to leave the page and keep the window open on top of the next one. The Back button problem also affected phones and tablets and is fixed there too. (`components/modals/Modal.vue`, `FullscreenModal.vue`, `mixins/modalState.js`)
+- **fix(tv): Down from the tab bar goes to the toolbar and then to the first row** — it used to jump straight to the second row. (`plugins/tv/spatialNav.js`, `pageHandlers/gridNav.js`)
+- **fix(tv): the Library list view works with the remote** — rows can be focused and opened, Right reaches the play button and Left goes back to the row. (`components/cards/LazyListBookCard.vue`, `plugins/tv/`)
+- **fix(tv): Back from a book returns to the same book after you change the sort or filter** — it used to go to the first book. (`plugins/tv/focusMemory.js`)
+- **fix(tv): leaving a page that is still loading no longer disturbs the next page** — the next page could scroll by itself and move focus. (`plugins/tv/focusMemory.js`, `listeners.js`)
+- **fix(tv): item history, playlists and collections with a long description, and the list of running downloads can be scrolled** — item history and running downloads stopped at the first screen, and a long description kept you from reaching the items below it. (`plugins/tv/scrollHelpers.js` and the four pages)
+- **fix(tv): focus comes back when playback fails to start** — on a book page, and on Home, Up and Down now always find a control again. (`plugins/tv/listeners.js`, `pageHandlers/itemPage.js`)
+- **fix(tv): bookmarks can be opened, edited, deleted and created with the remote** — the same goes for choosing a podcast in the search results and episodes in a podcast feed. (`components/modals/BookmarksModal.vue`, `BookmarkItem.vue`, `PodcastEpisodesFeedModal.vue`, `pages/bookshelf/add-podcast.vue`)
+- **fix(tv): the remote no longer controls the page hidden behind an open ebook** — Enter could start playback behind the book. Back still closes the book. Turning pages with the remote is not supported yet. (`plugins/tv/index.js`)
+- **fix(tv): quick Up/Down presses in a grid no longer jump to the first row** — and quick presses no longer move further after you let go. (`plugins/tv/pageHandlers/gridNav.js`, `itemPage.js`)
+- **fix(tv): one press of Enter does one thing** — switching server, disconnecting and picking a library ran twice. (`plugins/tv/overlayFocus.js`)
+- **fix(tv): text fields and sliders get their own keys** — Enter submits a form in a window, and Left/Right move the text cursor or the slider. (`plugins/tv/overlayFocus.js`, `index.js`)
+- **fix(tv): closing a window goes straight back to the button that opened it** — focus used to visit the first book on the way. (`plugins/tv/listeners.js`, `index.js`)
+- **fix(tv): the top bar works on the Logs and Stats pages** — Left and Right did nothing there on Logs, and Stats pulled focus back down into the page. (`plugins/tv/pageHandlers/logsContainer.js`, `statsPage.js`, `listeners.js`)
+- **fix(tv): Up from a last row that is not full keeps the column** (`plugins/tv/spatialNav.js`)
+- **perf(tv): faster key response on long pages** — with 500 podcast episodes, one key press now checks about 35 elements in detail instead of about 2,500. (`plugins/tv/visibility.js`, `spatialNav.js`)
+- **chore(tv): removed code that never ran** — the author page handler (`pageHandlers/authorPage.js`), and two saved focus fields that nothing read.
+
 ## [1.0.11] — 2026-06-06
 
 The **v1.0.11 bundle** — TV init hardening (I2), spatial-nav performance (I4), selector robustness (I5), loading-dot color, and a side-drawer fix that hides the browser-only "Go to Web Client" action on Android TV. Verified via the full 13-batch on-device smoke on the Google TV Streamer 4K.
