@@ -10,6 +10,20 @@ Entries below are quoted from `docs/PR_DESCRIPTION.md` where that file has a per
 
 ### Changed
 
+- **Synced with upstream `v0.14.2-beta`** (from `v0.13.0-beta`). What you will notice:
+  - **Player:** in landscape, which is every TV, the cover now fills the left half of the screen and the title, progress bars and buttons sit on the right. On TV the cover starts below the Close button, so the button's focus ring stays whole, and long titles keep clear of the screen edge.
+  - **Downloads:** the download system was rewritten. Downloads show a notification with a Cancel button, retry on their own, wait when storage is low, renew an expired login, and start again after the app was closed in the middle of one.
+  - **Notifications:** on Android 13 and newer the app asks once for permission to show notifications.
+  - **Podcasts:** the episode sort and filter you choose are remembered.
+  - **Search:** results are no longer cut off at five.
+  - **Finished downloaded books** start from the beginning when you play them again.
+  - **Stop key:** Stop on a remote or a car stereo now pauses instead of closing the player.
+  - **Seeking** lands on the exact chapter start instead of up to a second early.
+  - **Switching libraries** on a playlist or collection page takes you back to the list instead of leaving the old one open.
+  - **Casting:** the Cast button shows up more reliably, and the sleep timer fades out on a cast device too.
+  - **Sign-in:** a short network failure no longer signs you out.
+  - **Languages:** Arabic, Hebrew, Korean and Slovak can be chosen.
+  - The app now targets Android 16 (SDK 36). Upstream's new iOS build check runs only by hand here, because this fork ships no iOS app.
 - **docs: open the whole upstream series instead of gating it in waves** — `docs/PR_DECOMPOSITION_PLAN.md` no longer describes the three sequential waves it was originally planned around. PRs 1-4 opened 2026-06-06 and sat 11 weeks with zero maintainer engagement, so the pacing bought nothing and kept the remaining six PRs invisible. The wave-structure section is replaced by a submission structure describing the series as fully open, with the 1/2/3 layering reframed as a merge-order dependency graph rather than a gate; the table's `Wave` column became `Layer`; the shared-file rebase pairs, the PR5/PR6 stack, and the two companion PRs are documented; the effort estimate became a status table; and a private local filesystem path was dropped from the reference list. (fork PR #66)
 - **docs: mark `docs/PR_DESCRIPTION.md` as a superseded historical draft** — it holds pre-submission draft copy under the retired 9-PR numbering and wave structure. All twelve PR descriptions are now live upstream, so the drafts are no longer the source of truth; a banner points at the live PRs rather than duplicating them into a second file that would drift again.
 
