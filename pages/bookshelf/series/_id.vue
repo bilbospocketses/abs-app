@@ -79,7 +79,7 @@ export default {
         this.books = payload.total
 
         for (let i = 0; i < payload.results.length; i++) {
-          if (!(await this.$db.getLocalLibraryItem(`local_${payload.results[i].id}`))) {
+          if (!(await this.$db.getLocalLibraryItemByLId(payload.results[i].id))) {
             this.missingFiles += payload.results[i].numFiles
             this.missingFilesSize += payload.results[i].size
             this.libraryIds.push(payload.results[i].id)
