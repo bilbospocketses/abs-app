@@ -8,13 +8,12 @@
 #     here until it is PR'd upstream.
 #
 # Why the dev branch is the default: Dependabot SECURITY updates can only target
-# the default branch (the target-branch setting below governs only VERSION
-# updates). Making the dev branch the default routes security PRs onto the dev
+# the default branch. Making the dev branch the default routes security PRs onto the dev
 # line too, so fixes reach shipped code and master stays a clean mirror.
 #
-# gradle and github-actions name android-tv-dpad-navigation explicitly; npm leaves
-# target-branch out so that its ignore list also covers security updates. All of
-# them, and every security update, land on that same default branch. Cadence: weekly Monday 08:00 ET, capped at 5 open PRs/ecosystem.
+# No section sets target-branch: every update already goes to the default branch,
+# and setting it, even to that branch, stops the section's settings (the npm ignore
+# list included) from applying to security updates. Cadence: weekly Monday 08:00 ET, capped at 5 open PRs/ecosystem.
 #
 # Auto-merge: .github/workflows/dependabot-auto-merge.yml enables --auto --squash
 # for patch/minor version bumps and ALL security updates on green CI; non-security
@@ -23,8 +22,6 @@
 version: 2
 updates:
   # --- Web layer (Nuxt 2 / Vue 2 / Capacitor) ---
-  # No target-branch here: setting one, even to the default branch, stops this block's
-  # settings (the ignore list below included) from applying to security updates.
   - package-ecosystem: "npm"
     directory: "/"
     schedule:
@@ -70,7 +67,6 @@ updates:
   # --- Android native layer ---
   - package-ecosystem: "gradle"
     directory: "/android"
-    target-branch: "android-tv-dpad-navigation"
     schedule:
       interval: "weekly"
       day: "monday"
@@ -96,7 +92,6 @@ updates:
   # --- GitHub Actions workflows (SHA pin updates) ---
   - package-ecosystem: "github-actions"
     directory: "/"
-    target-branch: "android-tv-dpad-navigation"
     schedule:
       interval: "weekly"
       day: "monday"
