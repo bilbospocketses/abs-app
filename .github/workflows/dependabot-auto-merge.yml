@@ -25,8 +25,9 @@ on: pull_request
 
 # Runs for one Dependabot PR go one at a time and none is cut off midway: a re-run for an old
 # commit must not stop the run that judges the current one. GitHub keeps only the newest
-# waiting run and cancels an older waiting one; that shows as a canceled check, which does not
-# count as passed. Other PRs skip the job, so each of their runs gets a group of its own.
+# waiting run and cancels an older one. A run canceled while waiting reports no check, so the
+# PR stays blocked until that run is re-run or Dependabot pushes again.
+# Other PRs skip the job, so each of their runs gets a group of its own.
 concurrency:
   group: dependabot-auto-merge-${{ github.event.pull_request.user.login == 'dependabot[bot]' && github.event.pull_request.number || github.run_id }}
   cancel-in-progress: false
