@@ -16,7 +16,7 @@ import { getScrollBehavior, scrollParentToReveal, findPageScrollContainer } from
 import { isVisible } from '../visibility.js'
 import { getActiveOverlay } from '../overlayFocus.js'
 import { findShelfCard } from '../selectors.js'
-import { findHorizontalTarget, findVerticalTarget, findShelfVerticalTarget, findNearestControl, rememberGridCol, rememberGridRow } from '../spatialNav.js'
+import { findHorizontalTarget, findVerticalTarget, findShelfVerticalTarget, findNearestControl, isInFirstShelfRow, rememberGridCol, rememberGridRow } from '../spatialNav.js'
 import { isFocusLost, takeCheckpoint, hasPressedKeySince } from '../userActivity.js'
 
 // Suppress focusout recovery until callback has run. There is one timer for all
@@ -118,6 +118,9 @@ export function handleGridNav(event, key) {
 
   if (key === 'ArrowUp' || key === 'ArrowDown') {
     event.preventDefault()
+    // A held Up stops at the first row. Leaving the grid takes a fresh press, so
+    // that fast scrolling never runs on into the toolbar and the tab bar.
+    if (key === 'ArrowUp' && event.repeat && isInFirstShelfRow()) return true
     // Guard: the virtualizer can't remove series/collection/playlist cards
     // (wrong ID prefix) so it re-appends them via appendChild, which briefly
     // detaches the focused element.  Suppress focusout recovery during scroll.

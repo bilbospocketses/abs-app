@@ -246,18 +246,27 @@ export function findShelfVerticalTarget(direction) {
   return { card: targetCard, index: targetIndex, col: intendedCol, prefix }
 }
 
-// LazyBookshelf mounts cards when it hears that its container scrolled, and the
-// browser reports that once per drawn frame. A held key on a slow TV sends several
-// presses per frame, so focus can reach the end of the mounted rows. Then scroll to
-// the row and tell LazyBookshelf at once, so there is a card to move focus to.
+// LazyBookshelf only has the rows on screen mounted, and it hears about a scroll
+// once per drawn frame. The row above is never mounted: a focused card sits at the
+// top of the container, just past the edge of the row above it. The row below can
+// be missing too when a held key on a slow TV sends several presses per frame.
+// So bring the edge of the row into view and tell LazyBookshelf at once. Then there
+// is a card to move focus to, and scrollParentToReveal scrolls the rest of the way.
 // The row focus is on now stays mounted: it is the neighbor of the new one.
 function mountShelfCard(row, cardId) {
   const shelf = document.getElementById('shelf-' + row)
   const container = document.getElementById('bookshelf-wrapper')
   if (!shelf || !container) return null
-  container.scrollTop += shelf.getBoundingClientRect().top - container.getBoundingClientRect().top - 10
+  const shelfRect = shelf.getBoundingClientRect()
+  const containerRect = container.getBoundingClientRect()
+  if (shelfRect.bottom <= containerRect.top) container.scrollTop += shelfRect.bottom - containerRect.top - 1
+  else if (shelfRect.top >= containerRect.bottom) container.scrollTop += shelfRect.top - containerRect.bottom + 1
   container.dispatchEvent(new Event('scroll'))
   return document.getElementById(cardId)
+}
+
+export function isInFirstShelfRow() {
+  return findShelfCard(document.activeElement)?.parentElement.id === 'shelf-0'
 }
 
 // Record a focused card's column as the INTENDED column (plus index + prefix).
