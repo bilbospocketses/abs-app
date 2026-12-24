@@ -21,6 +21,11 @@ name: Dependabot auto-merge
 
 on: pull_request
 
+# One run at a time per PR: a push replaces the run for the commit before it.
+concurrency:
+  group: dependabot-auto-merge-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
 permissions:
   contents: write
   pull-requests: write
@@ -29,13 +34,36 @@ jobs:
   auto-merge:
     runs-on: ubuntu-latest
     if: ${{ github.actor == 'dependabot[bot]' }}
+    env:
+      PR_URL: ${{ github.event.pull_request.html_url }}
+      HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
     steps:
+      # The event is a snapshot: by now the PR may be closed or have a newer commit, and a
+      # re-run always carries the old commit. Such a run must change nothing.
+      # Auto-merge armed for an earlier commit is switched off before this one is judged.
+      - name: Check the commit is current and disarm auto-merge
+        id: current
+        run: |
+          pr=$(gh pr view "$PR_URL" --json state,headRefOid,autoMergeRequest)
+          if ! jq -e --arg sha "$HEAD_SHA" '.state == "OPEN" and .headRefOid == $sha' <<< "$pr" > /dev/null; then
+            echo "The PR is closed or has a newer commit -- nothing to do."
+            echo "current=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if jq -e '.autoMergeRequest != null' <<< "$pr" > /dev/null; then
+            gh pr merge --disable-auto "$PR_URL"
+          fi
+          echo "current=true" >> "$GITHUB_OUTPUT"
+
       - name: Fetch Dependabot metadata
         id: meta
+        if: ${{ steps.current.outputs.current == 'true' }}
         uses: dependabot/fetch-metadata@25dd0e34f4fe68f24cc83900b1fe3fe149efef98 # v3.1.0
 
       - name: Decide whether every bump is safe to merge unreviewed
         id: decide
+        if: ${{ steps.current.outputs.current == 'true' }}
         run: |
           eligible=$(jq -r '
             type == "array" and length > 0 and all(.[];
@@ -50,46 +78,19 @@ jobs:
         env:
           DEPS: ${{ steps.meta.outputs.updated-dependencies-json }}
 
+      # --match-head-commit makes GitHub refuse if a newer commit arrived in the meantime.
       - name: Enable auto-merge
         if: ${{ steps.decide.outputs.eligible == 'true' }}
-        run: |
-          # Live-state guard: the pull_request event payload is a snapshot from when
-          # the event fired, so it can report "open" for a PR that was closed or
-          # superseded before this job ran -- and `gh pr merge --auto` then fails with
-          # "Pull request is closed". Re-check the CURRENT state right before enabling.
-          state=$(gh pr view "$PR_URL" --json state --jq .state)
-          if [ "$state" != "OPEN" ]; then
-            echo "PR is $state (not OPEN) -- skipping auto-merge enable."
-            exit 0
-          fi
-          gh pr merge --auto --squash "$PR_URL"
-        env:
-          PR_URL: ${{ github.event.pull_request.html_url }}
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: gh pr merge --auto --squash --match-head-commit "$HEAD_SHA" "$PR_URL"
 
       - name: Hold for manual review
-        if: ${{ steps.decide.outputs.eligible != 'true' }}
+        if: ${{ steps.current.outputs.current == 'true' && steps.decide.outputs.eligible != 'true' }}
         run: |
-          pr=$(gh pr view "$PR_URL" --json state,labels,autoMergeRequest)
-          state=$(jq -r .state <<< "$pr")
-          if [ "$state" != "OPEN" ]; then
-            echo "PR is $state (not OPEN) -- nothing to hold."
-            exit 0
-          fi
-          # An earlier push may have been safe and armed auto-merge. The label does not
-          # stop a merge, so disarm it.
-          armed=$(jq -r '.autoMergeRequest != null' <<< "$pr")
-          if [ "$armed" = "true" ]; then
-            gh pr merge --disable-auto "$PR_URL"
-          fi
           # Runs again on every push to the PR; comment only the first time.
-          held=$(jq -r 'any(.labels[]; .name == "needs-manual-review")' <<< "$pr")
+          held=$(gh pr view "$PR_URL" --json labels --jq 'any(.labels[]; .name == "needs-manual-review")')
           if [ "$held" = "true" ]; then
             echo "Already labeled needs-manual-review."
             exit 0
           fi
           gh pr edit "$PR_URL" --add-label "needs-manual-review"
           gh pr comment "$PR_URL" --body "🚧 Held for review: at least one bump here is a major, a 0.x minor, or of unknown size, so it can break the app even when the build passes. Review and merge manually."
-        env:
-          PR_URL: ${{ github.event.pull_request.html_url }}
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
