@@ -1,5 +1,5 @@
 <template>
-  <div ref="card" tabindex="0" :id="`book-card-${index}`" :style="{ minWidth: width + 'px', maxWidth: width + 'px', height: height + 'px' }" class="rounded-sm z-10 cursor-pointer py-1" @click="clickCard" @keydown.enter.self.prevent="libraryItem && clickCard($event)">
+  <div ref="card" tabindex="0" :id="`book-card-${index}`" :style="{ minWidth: width + 'px', maxWidth: width + 'px', height: height + 'px' }" class="rounded-sm z-10 cursor-pointer py-1" @click="clickCard" @keydown.enter.self.prevent="clickCard">
     <div class="h-full flex relative">
       <div class="list-card-cover relative">
         <!-- When cover image does not fill -->
@@ -285,6 +285,7 @@ export default {
       this.localLibraryItem = localLibraryItem
     },
     clickCard(e) {
+      if (!this.libraryItem) return // its data has not arrived yet
       if (this.isSelectionMode) {
         e.stopPropagation()
         e.preventDefault()
