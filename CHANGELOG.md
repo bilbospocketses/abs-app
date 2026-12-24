@@ -11,6 +11,10 @@ Entries below are quoted from `docs/PR_DESCRIPTION.md` where that file has a per
 ### Fixed
 
 - **fix: the PDF reader no longer turns data from a PDF into code** — an old option in the PDF library is now switched off. Pages look the same. (`components/readers/PdfReader.vue`)
+- **ci: Dependabot auto-merge runs again** — GitHub now blocks the `pull_request_target` trigger on public repositories by default, so every auto-merge run since 2026-12-11 failed at startup and green Dependabot PRs stayed open. The workflow now uses `pull_request` with the same explicit permissions. (`.github/workflows/dependabot-auto-merge.yml`)
+- **ci: auto-merge holds 0.x minor bumps for review** — `epubjs` 0.3 to 0.4 counted as a minor bump and merged on a green build although it broke the EPUB reader. A Dependabot PR now merges itself only when every package in it is a known patch bump, or a known minor bump of a 1.x or later version. Every new commit on a PR calls off an earlier decision to merge and is judged again; when a person pushes to the PR, reopens it or re-runs the check, merging that commit is left to a person. (`.github/workflows/dependabot-auto-merge.yml`)
+- **ci: every PR gets the required build check** — a PR that touched only `ios/` or `readme.md` skipped the build, so the required check never reported and the merge stayed blocked. (`.github/workflows/build-apk.yml`)
+- **ci: the release tag is no longer pasted into a shell script** — it now reaches the attestation workflow as an environment variable. (`.github/workflows/attest-release-apk.yml`)
 
 ### Changed
 
