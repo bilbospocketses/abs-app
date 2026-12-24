@@ -649,7 +649,10 @@ export default {
       this.draggingCurrentTime = this.currentTime
       this.updateTrack()
     },
-    async playPauseClick() {
+    async playPauseClick(event) {
+      // Holding OK on a remote sends the key again and again: one press, one toggle
+      if (event?.repeat) return
+
       await this.$hapticsImpact()
       if (this.showLoadingState) return
 
