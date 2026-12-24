@@ -21,30 +21,15 @@ done
 [ -n "$backup_file" ] || die '--file is required'
 require_file "$backup_file"
 load_certificates "$certificates"
-load_backup_password
 make_private_work
+load_backup_password
 
 mkdir "$work/keys"
-backup_gpg --decrypt "$backup_file" 2>/dev/null | tar -x -C "$work/keys" 2>/dev/null ||
-  die 'the backup does not open with the password in the wallet'
-for file in "${KEY_FILES[@]}"; do require_file "$work/keys/$file"; done
+open_backup "$backup_file" "$work/keys"
 if [ -n "$same_as" ]; then
   for file in "${KEY_FILES[@]}"; do
     cmp -s "$work/keys/$file" "$same_as/$file" || die "the backup's $file differs from the original"
   done
 fi
-
-# check_key NAME ALIAS CERTIFICATE: the right certificate, and a private key that opens and signs.
-check_key() {
-  local actual
-  actual="$(keystore_cert "$work/keys/$1.p12" "$work/keys/$1.password" "$2")" || die "cannot open the $1 key"
-  [ "$actual" = "$3" ] || die "the $1 key's certificate is $actual, expected $3"
-  quiet keytool -certreq -keystore "$work/keys/$1.p12" -storepass:file "$work/keys/$1.password" -alias "$2" \
-    </dev/null >/dev/null || die "the $1 private key does not work"
-  echo "OK: the $1 key works, certificate $actual"
-}
-check_key old old "$OLD_CERT_SHA256"
-check_key new release "$NEW_CERT_SHA256"
-chain="$(key_history "$work/keys/lineage.bin")" || exit 1
-[ "$chain" = "$OLD_CERT_SHA256 $NEW_CERT_SHA256" ] || die 'the key history does not lead from the old key to the new one'
+check_keys "$work/keys"
 echo 'OK: the backup opens and holds both keys and their history'

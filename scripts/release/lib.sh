@@ -43,6 +43,26 @@ require_file() {
   [ -s "$1" ] || die "missing or empty file: $1"
 }
 
+# existing_folder PATH prints the nearest folder above PATH that exists.
+existing_folder() {
+  local folder
+  folder="$(dirname "$1")"
+  while [ ! -d "$folder" ]; do folder="$(dirname "$folder")"; done
+  echo "$folder"
+}
+
+# require_memory PATH: stops unless PATH would be in memory. Unencrypted release keys never go on a disk: deleting
+# them there does not undo the write, and a nightly backup may have copied them.
+require_memory() {
+  local kind
+  [[ "$1" == /* ]] || die "give the full path, not '$1'"
+  kind="$(stat -f -c %T "$(existing_folder "$1")")" || die "cannot tell where $1 is"
+  case "$kind" in
+    tmpfs | ramfs) ;;
+    *) die "$1 is not in memory but on $kind; use a folder in \$XDG_RUNTIME_DIR" ;;
+  esac
+}
+
 is_sha256() {
   [[ "$1" =~ ^[0-9a-f]{64}$ ]]
 }

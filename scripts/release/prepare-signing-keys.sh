@@ -2,7 +2,8 @@
 # Creates the release key and the signed proof that it replaces the old key.
 #   prepare-signing-keys.sh --old-keystore FILE --old-password-file FILE --out NEW_DIR
 #                           [--old-alias NAME] [--old-cert SHA256]
-# The old keystore is only read. NEW_DIR gets everything the backup and GitHub steps need.
+# The old keystore is only read. NEW_DIR gets everything the backup and GitHub steps need, and must be in memory.
+# --old-cert is for dry runs and tests: it names a throwaway old key, whose folder may be anywhere.
 # No password is printed or passed as an argument.
 set -euo pipefail
 . "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
@@ -25,6 +26,7 @@ require_file "$old_keystore"
 require_file "$old_password"
 [ ! -e "$out" ] || die "$out already exists; a release key is never overwritten"
 if [ -z "$old_cert" ]; then
+  require_memory "$out"
   old_cert="$(sed -n 's/^OLD_CERT_SHA256=//p' "$(dirname "${BASH_SOURCE[0]}")/certificates.env")"
 fi
 is_sha256 "$old_cert" || die 'the expected old certificate is not a SHA-256 value'

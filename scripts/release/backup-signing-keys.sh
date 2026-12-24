@@ -22,9 +22,9 @@ for file in "${KEY_FILES[@]}"; do require_file "$dir/$file"; done
 require_drive "$backup_file"
 [ ! -e "$backup_file" ] || die "$backup_file already exists; a backup is never overwritten"
 
+make_private_work
 create_backup_password
 load_backup_password
-make_private_work
 mkdir -p "$(dirname "$backup_file")"
 partial="$backup_file.partial"
 rm -f "$partial"
@@ -35,6 +35,5 @@ tar -c -C "$dir" "${KEY_FILES[@]}" |
 mv -n "$partial" "$backup_file"
 [ ! -e "$partial" ] || die "cannot name the backup $backup_file"
 
-# set-github-secrets.sh refuses keys that have no proven backup.
-(cd "$dir" && sha256sum "${KEY_FILES[@]}" >backup-verified)
+mark_backed_up "$dir"
 echo "Backup written and checked: $backup_file"

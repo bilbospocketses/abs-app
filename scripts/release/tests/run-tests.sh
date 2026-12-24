@@ -3,11 +3,13 @@
 # No network, no secrets.
 #   ANDROID_HOME=... [JAVA_HOME=...] run-tests.sh NEW_WORK_DIR
 # The work directory is left behind, to look into a failure.
+# shellcheck disable=SC2016 # stand-ins and test children expand these, not this script
+# shellcheck disable=SC2030,SC2031 # XDG_RUNTIME_DIR is changed for one command only, on purpose
 set -uo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 . "$here/lib.sh"
 . "$here/tests/common.sh"
-EXPECTED_CASES=88
+EXPECTED_CASES=132
 
 work="$1"
 [ -n "$work" ] || die 'usage: run-tests.sh NEW_WORK_DIR'
@@ -29,7 +31,6 @@ for tool in apksigner aapt2 zipalign keytool gpg; do
   real="$real_tools/$tool"
   [ "$tool" != keytool ] || real="$real_keytool"
   [ "$tool" != gpg ] || real="$real_gpg"
-  # shellcheck disable=SC2016 # the stand-in expands these, not this script
   printf '#!/usr/bin/env bash\nprintf "%%s\\n" "%s $*" >>"%s"\n[ -z "${ENV_LOG:-}" ] || env >>"$ENV_LOG"\nexec "%s" "$@"\n' "$tool" "$work/argv.log" "$real" >"$work/tools/$tool"
   chmod +x "$work/tools/$tool"
 done
@@ -100,12 +101,30 @@ case "$*" in
 esac
 STUB
 # shellcheck disable=SC2016
-# The backup drive is $work/disk, mounted while $work/disk/mounted exists; everything else is on /.
-printf '#!/usr/bin/env bash\ncase "$5/" in "%s"/*) [ ! -e "%s/mounted" ] || { echo "%s"; exit; } ;; esac\necho /\n' \
-  "$work/disk" "$work/disk" "$work/disk" >"$work/bin/findmnt"
-chmod +x "$work/bin/busctl" "$work/bin/kwallet-query" "$work/bin/findmnt"
+# The system is on drive /dev/fakea. The backup drive is $work/disk, mounted while $work/disk/mounted exists; that
+# file says which device and file system are behind it. Only $XDG_RUNTIME_DIR is in memory.
+cat >"$work/bin/findmnt" <<'STUB'
+#!/usr/bin/env bash
+disk="$FAKE_WALLET/../disk"
+[ "$1 $2 $3 $4 $5 $6" = '-n -r -v -o SOURCE,UUID -T' ] || exit 1
+if [[ "$7/" == "$(realpath "$disk")"/* ]] && [ -e "$disk/mounted" ]; then cat "$disk/mounted"; else echo '/dev/fakea2 uuid-system'; fi
+STUB
+cat >"$work/bin/lsblk" <<'STUB'
+#!/usr/bin/env bash
+case "$*" in
+  '-n -l -p -o NAME,UUID') printf '%s\n' '/dev/fakea' '/dev/fakea2 uuid-system' '/dev/fakea3 uuid-other' '/dev/fakea4 uuid-spanned' \
+    '/dev/fakeb' '/dev/fakeb1 uuid-backup' '/dev/fakeb2 uuid-spanned' '/dev/loop9 uuid-loop' ;;
+  '-s -n -l -p -o NAME,TYPE /dev/fakea'[234]) printf '%s part\n/dev/fakea disk\n' "$7" ;;
+  '-s -n -l -p -o NAME,TYPE /dev/fakeb'[12]) printf '%s part\n/dev/fakeb disk\n' "$7" ;;
+  '-s -n -l -p -o NAME,TYPE /dev/loop9') echo '/dev/loop9 loop' ;;
+  *) exit 1 ;;
+esac
+STUB
+printf '#!/usr/bin/env bash\nif [ "$1 $2 $3" = "-f -c %%T" ] && [[ "$4/" == "%s"/* ]]; then echo tmpfs; else exec "%s" "$@"; fi\n' \
+  "$XDG_RUNTIME_DIR" "$(command -v stat)" >"$work/bin/stat"
+chmod +x "$work/bin/busctl" "$work/bin/kwallet-query" "$work/bin/findmnt" "$work/bin/lsblk" "$work/bin/stat"
 PATH="$work/tools:$work/bin:$PATH"
-for tool in gh busctl kwallet-query findmnt; do
+for tool in gh busctl kwallet-query findmnt lsblk stat; do
   [ "$(command -v "$tool")" = "$work/bin/$tool" ] || die "the tests would use the real $tool"
 done
 
@@ -146,7 +165,8 @@ prepare=("$here/prepare-signing-keys.sh" --old-keystore "$work/old/debug.keystor
 accepts 'creates the release key and history' "${prepare[@]}" --old-cert "$old_cert" --out "$work/keys"
 cp "$work/output" "$work/prepare.output"
 refuses 'never overwrites a key' 'already exists' "${prepare[@]}" --old-cert "$old_cert" --out "$work/keys"
-refuses 'refuses an old key that did not sign the releases' 'did not sign' "${prepare[@]}" --out "$work/keys2"
+refuses 'refuses an old key that did not sign the releases' 'did not sign' "${prepare[@]}" --out "$XDG_RUNTIME_DIR/keys2"
+refuses 'makes real keys only in memory' 'is not in memory' "${prepare[@]}" --out "$work/keys2"
 refuses 'refuses a missing old keystore' 'missing or empty file' \
   "$here/prepare-signing-keys.sh" --old-keystore "$work/none" --old-password-file "$work/old/password" --out "$work/keys2"
 accepts 'key files are private to the user' test -z "$(find "$work/keys" -perm /077)"
@@ -276,9 +296,20 @@ mkdir "$disk"
 backup() { ENV_LOG="$work/backup-env.log" "$here/backup-signing-keys.sh" --dir "$work/keys" --out "${1:-$file}"; }
 check() { ENV_LOG="$work/backup-env.log" "$here/check-signing-backup.sh" --file "$file" --certificates "${1:-$certs}"; }
 refuses 'sets no secret before a backup exists' 'back the keys up first' secrets
-refuses 'refuses when the backup drive is not mounted' 'is the backup drive mounted?' backup
-touch "$disk/mounted"
-refuses 'refuses a backup on the system disk' 'not on a separate drive' backup "$work/keys.tar.gpg"
+refuses 'refuses when the backup drive is not mounted' 'same drive as the system' backup
+drive_is() { echo "$1" >"$disk/mounted"; }
+drive_is '/dev/fakea2 uuid-system'
+refuses 'refuses a folder of the system drive mounted elsewhere' 'same drive as the system' backup
+drive_is '/dev/fakea3 uuid-other'
+refuses 'refuses another partition of the system drive' 'same drive as the system' backup
+drive_is '/dev/fakeb2 uuid-spanned'
+refuses 'refuses a file system that also uses the system drive' 'same drive as the system' backup
+drive_is 'nas:/share'
+refuses 'refuses a network folder, whose drive it cannot see' 'cannot tell which drive' backup
+drive_is '/dev/loop9 uuid-loop'
+refuses 'refuses a disk image, whose drive it cannot see' 'cannot tell which drive' backup
+drive_is '/dev/fakeb1 uuid-backup'
+refuses 'refuses a backup on the system disk' 'same drive as the system' backup "$work/keys.tar.gpg"
 refuses 'refuses a relative path' 'full path' backup keys.tar.gpg
 refuses 'needs to be told where the backup goes' '--out are required' "$here/backup-signing-keys.sh" --dir "$work/keys"
 touch "$FAKE_WALLET/locked"
@@ -296,6 +327,21 @@ accepts 'and does not change it' test "$(cat "$entry")" = 'something else'
 touch "$FAKE_WALLET/unreadable"
 refuses 'does not replace an entry it cannot read' 'cannot read the wallet entry' backup
 rm "$FAKE_WALLET/unreadable"
+# without_memory COMMAND...: refused before the wallet or gpg is used at all.
+: >"$work/argv.log.saved"
+without_memory() {
+  cat "$work/argv.log" >>"$work/argv.log.saved"
+  : >"$work/argv.log"
+  "$@"
+}
+untouched() { ! command grep -qE '^(gpg|kwallet-query|busctl)' "$work/argv.log"; }
+mkdir "$work/plain"
+no_runtime() { (unset XDG_RUNTIME_DIR; without_memory "$@"); }
+plain_runtime() { (export XDG_RUNTIME_DIR="$work/plain"; without_memory "$@"); }
+refuses 'the backup needs a memory folder' 'XDG_RUNTIME_DIR is not set' no_runtime backup
+accepts 'and stops before the wallet and gpg' untouched
+refuses 'the backup refuses a memory folder that is on a disk' 'is not in memory' plain_runtime backup
+accepts 'and stops before the wallet and gpg too' untouched
 accepts 'none of these wrote a backup' test ! -e "$disk/local"
 rm "$entry"
 accepts 'makes a password and writes a backup' backup
@@ -305,6 +351,10 @@ accepts 'the password is 64 random characters' command grep -qE '^[0-9a-f]{64}$'
 refuses 'never overwrites a backup' 'never overwritten' backup
 accepts 'the check opens the backup and finds both keys' check
 cp "$work/output" "$work/check.output"
+refuses 'the check needs a memory folder' 'XDG_RUNTIME_DIR is not set' no_runtime check
+accepts 'and opens nothing' untouched
+refuses 'the check refuses a memory folder that is on a disk' 'is not in memory' plain_runtime check
+accepts 'and opens nothing either' untouched
 touch "$FAKE_WALLET/locked"
 refuses 'the check stops when the wallet is locked' 'is locked' check
 rm "$FAKE_WALLET/locked"
@@ -322,15 +372,30 @@ accepts 'finishes a password that was interrupted' backup "$disk/second.tar.gpg"
 cp "$work/backup.password" "$entry"
 accepts 'a later backup' backup "$disk/third.tar.gpg"
 accepts 'keeps the same password' cmp "$entry" "$work/backup.password"
+again="$XDG_RUNTIME_DIR/again"
+restore() { ENV_LOG="$work/backup-env.log" "$here/restore-signing-keys.sh" --file "$file" --out "${1:-$again}" --certificates "$certs"; }
+touch "$FAKE_WALLET/locked"
+refuses 'restoring stops when the wallet is locked' 'is locked' restore
+rm "$FAKE_WALLET/locked"
+touch "$FAKE_WALLET/absent"
+refuses 'restoring stops when there is no wallet service' 'cannot reach the KDE wallet' restore
+rm "$FAKE_WALLET/absent"
+refuses 'restores only to memory' 'is not in memory' without_memory restore "$work/again"
+accepts 'and opens nothing for it' untouched
+head -c 3000 "$work/good.gpg" >"$file"
+refuses 'does not restore a damaged backup' 'does not open' restore
+cp "$work/good.gpg" "$file"
+accepts 'a failed restore leaves nothing' test ! -e "$again" -a ! -e "$work/again"
+accepts 'restores the keys' restore
+cp "$work/output" "$work/restore.output"
+same_keys() { for name in "${KEY_FILES[@]}"; do cmp "$work/keys/$name" "$again/$name" || return 1; done; }
+accepts 'and they are the same' same_keys
+accepts 'restored keys are private to the user' test -z "$(find "$again" -perm /077)"
+refuses 'never restores over a folder' 'already exists' restore
+accepts 'GitHub can get its secrets from restored keys' "$here/set-github-secrets.sh" --dir "$again" --slug o/r
+rm "$FAKE_GH/rules" "$FAKE_GH"/secret-*
 accepts 'no window was opened' test ! -e "$FAKE_WALLET/prompted"
-accepts 'no decrypted key is left behind' test -z "$(find "$XDG_RUNTIME_DIR" "$disk" -name '*.p12' -o -name '*.partial' -o -name 'abs-app-backup.*')"
-mkdir "$work/restored"
-restore() {
-  kwallet-query -f Passwords -r abs-app-release-key-backup kdewallet |
-    gpg --homedir "$work" --batch --quiet --pinentry-mode loopback --passphrase-fd 0 --decrypt "$file" |
-    tar -x -C "$work/restored" && cmp "$work/keys/new.p12" "$work/restored/new.p12" && cmp "$work/keys/new.password" "$work/restored/new.password"
-}
-accepts 'the restore command in the guide works' restore
+accepts 'no decrypted key is left behind' test -z "$(find "$XDG_RUNTIME_DIR" "$disk" "$work/plain" -name 'abs-app-backup.*' -o -name '*.partial')"
 echo 'branch *' >"$FAKE_GH/rules"
 refuses 'refuses an environment open to branches' 'allows more than release tags' secrets
 rm "$FAKE_GH/rules"
@@ -348,16 +413,77 @@ refuses 'refuses keys changed after the backup' 'changed after the backup' secre
 echo '== secrecy'
 no_password_seen() {
   local secret
-  [ "$(wc -l <"$work/argv.log")" -gt 50 ] || return 1
+  cat "$work/argv.log" >>"$work/argv.log.saved"
+  [ "$(wc -l <"$work/argv.log.saved")" -gt 50 ] || return 1
   [ -s "$work/backup-env.log" ] && [ -s "$work/backup.password" ] || return 1
   for secret in "$work"/keys/*.password "$work/backup.password"; do
-    if command grep -qF -- "$(cat "$secret")" "$work/argv.log" "$work/prepare.output" "$work/seen" \
+    if command grep -qF -- "$(cat "$secret")" "$work/argv.log.saved" "$work/restore.output" "$work/prepare.output" "$work/seen" \
       "$work/backup.output" "$work/check.output" "$work/backup-env.log"; then return 1; fi
   done
 }
 load_keys "$work/keys"
 "$here/sign-apk.sh" "$work/raw.apk" "$work/again.apk" >"$work/seen" 2>&1 || die 'cannot sign again'
 accepts 'no password in any argument list, output or backup environment' no_password_seen
+
+echo '== no-progress supervision'
+export RELEASE_STALL_SECONDS=3
+supervise() { "$here/tests/supervise.py" --label 'test child' "$@"; }
+gone() { ! pgrep -f "sleep $1\$" >/dev/null; }
+status_is() {
+  local want="$1" got=0
+  shift
+  "$@" || got=$?
+  [ "$got" -eq "$want" ]
+}
+accepts 'passes the exit status on' status_is 7 supervise -- bash -c 'echo hello; exit 7'
+cp "$work/output" "$work/hello.output"
+accepts 'and the output' command grep -qx hello "$work/hello.output"
+refuses 'stops a child that does nothing' 'no output and no CPU use' supervise -- sleep 98763
+accepts 'and it has ended' gone 98763
+accepts 'leaves a slow child alone while it prints' supervise -- bash -c 'for i in 1 2 3 4 5 6; do echo $i; sleep 1; done'
+accepts 'leaves a silent child alone while it computes' supervise -- bash -c 'end=$((SECONDS + 6)); while ((SECONDS < end)); do :; done'
+accepts 'stops a child that ignores the request to end' status_is 124 supervise -- bash -c 'trap "" TERM; exec sleep 98764'
+accepts 'and it has ended too' gone 98764
+accepts 'ends what a finished child left running' supervise -- bash -c 'setsid sleep 98765 & exit 0'
+accepts 'so nothing is left' gone 98765
+stops_on_request() {
+  local pid
+  "$here/tests/supervise.py" --label 'test service' --service -- bash -c 'trap "" TERM; echo up; exec sleep 98766' >"$work/service.log" &
+  pid=$!
+  until command grep -q up "$work/service.log"; do
+    kill -0 "$pid" 2>/dev/null || return 1
+    sleep 0.1
+  done
+  sleep 5 # longer than the no-progress window: a service may be idle
+  pgrep -f 'sleep 98766$' >/dev/null || return 1
+  kill -TERM "$pid"
+  wait "$pid"
+}
+accepts 'a service may be idle, and ends on request' stops_on_request
+accepts 'and is gone' gone 98766
+
+echo '== emulator test script, with a stand-in SDK'
+"$here/tests/fake-sdk.sh" "$work/sdk" "$here" 33
+run=0
+update_test() {
+  run=$((run + 1))
+  ANDROID_HOME="$work/sdk" "$here/tests/emulator-update-test.sh" --work "$work/emulator-$run" --api 33 \
+    --from "$work/old-only.apk" --to "$work/good.apk"
+}
+no_leftovers() { gone 98761 && gone 98762 && ! pgrep -f "$work/sdk" >/dev/null; }
+accepts 'updates on the stand-in emulator' update_test
+accepts 'and leaves no process' no_leftovers
+touch "$work/sdk/state/stall-boot"
+refuses 'fails when the emulator stops working during boot' 'API 33 emulator: no output and no CPU use' update_test
+accepts 'and leaves no process after that' no_leftovers
+rm "$work/sdk/state/stall-boot"
+touch "$work/sdk/state/hang-adb"
+refuses 'fails when an adb call never returns' 'adb shell pm: no output and no CPU use' update_test
+accepts 'and leaves no process after that either' no_leftovers
+rm "$work/sdk/state/hang-adb"
+touch "$work/sdk/state/ignore-stop"
+accepts 'ends an emulator that ignores the request to stop' update_test
+accepts 'and leaves no process then' no_leftovers
 
 echo
 echo "$passed passed, $failed failed, 0 skipped"

@@ -36,13 +36,13 @@ Every release carries two signatures (Android key rotation, APK Signature Scheme
 
 Both groups update normally. Android supports rotation from version 9, but its documentation advises against using it before 13, so `apksigner` switches at 13 by default and so do we.
 
-**Every release needs both keys for as long as the app supports Android 12L or older.** Losing either one means some users can no longer update.
+**Every release needs both keys for as long as the app supports Android 12L or older, so both are stored on GitHub.** Losing either one means some users can no longer update.
 
 `scripts/release/certificates.env` holds the two expected certificates. The keys are in the GitHub environment `release`, which only `android-tv-v*` tags can use.
 
 ## Set up the keys (once)
 
-These commands never print a password. `KEYS` must be a new folder. Keep it in memory, as below, so that no nightly backup copies the unencrypted keys; it is gone after a logout or restart, and the encrypted backup brings it back.
+These commands never print a password. `KEYS` must be a new folder. It must be in memory, as below, so that no disk or nightly backup holds the unencrypted keys; the scripts refuse anything else. It is gone after a logout or restart, and the encrypted backup brings it back.
 
 `BACKUP` is a file on the backup drive, in a folder that is not uploaded anywhere.
 
@@ -67,7 +67,7 @@ GitHub never gives a secret back, so the backup is the only copy once `KEYS` is 
 
 ## The backup
 
-Step 2 refuses a file that is not on a separate, mounted drive. It makes the password and keeps it in the KDE wallet, entry `Passwords/abs-app-release-key-backup`. The backup is useless without that entry.
+Step 2 refuses a file on the same physical drive as the system or the home folder. It makes the password and keeps it in the KDE wallet, entry `Passwords/abs-app-release-key-backup`. The backup is useless without that entry.
 
 The scripts never open a window. If the wallet is locked, they stop and say so: unlock it and run them again.
 
@@ -77,18 +77,16 @@ Check at any time that the backup opens and holds the expected, working keys (on
 scripts/release/check-signing-backup.sh --file "$BACKUP"
 ```
 
-To restore the keys to a new, private folder:
+To restore the keys to a new folder in memory:
 
 ```bash
-kwallet-query -f Passwords -r abs-app-release-key-backup kdewallet |
-  gpg --batch --pinentry-mode loopback --passphrase-fd 0 --decrypt "$BACKUP" |
-  tar -x -C <new folder>
+scripts/release/restore-signing-keys.sh --file "$BACKUP" --out "$KEYS"
 ```
 
 ## Tests
 
 - `scripts/release/tests/run-tests.sh NEW_DIR` tests the scripts with throwaway keys. Every release run starts with it.
-- `scripts/release/tests/emulator-update-test.sh --work NEW_DIR` installs and updates on emulators from API 24 to 36. Add `--from OLD.apk --to NEW.apk` to test real APKs. Run it before the first release with the new key, and after any change to the signing.
+- `scripts/release/tests/emulator-update-test.sh --work NEW_DIR` installs and updates on emulators from API 24 to 36. Add `--from OLD.apk --to NEW.apk` to test real APKs. A program that makes no progress for five minutes is ended and fails the test; slow ones are left alone. Run it before the first release with the new key, and after any change to the signing.
 
 To test a real update before the first tag, download `unsigned-apk` from a dry run and sign it on the workstation. Nothing is published:
 

@@ -4,7 +4,8 @@
 #                                                            [--from OLD.apk --to NEW.apk]
 # Without --from and --to it makes small APKs with throwaway keys and also tries updates that must fail.
 # With them it updates the first APK to the second, for example v1.0.11 to a new release.
-# It starts its own emulators, one at a time, and talks to no other device.
+# It starts its own adb server and emulators, one at a time, and talks to no other device. Each program runs under
+# supervise.py, which ends it when it makes no progress and proves that it ended.
 set -uo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 . "$here/lib.sh"
@@ -34,7 +35,6 @@ avdmanager="$(find "$sdk/cmdline-tools" -name avdmanager | sort | tail -n 1)"
 for tool in "$adb" "$emulator" "$avdmanager"; do [ -x "$tool" ] || die "not found: ${tool:-avdmanager}"; done
 port=5580
 serial="emulator-$port"
-if "$adb" devices | command grep -q "^$serial"; then die "$serial is already running"; fi
 
 # Every image must be there before anything starts: a level that cannot run is a failure, not a skip.
 declare -A images
@@ -84,6 +84,7 @@ to_code="$(apk_field "$to" versionCode)" || exit 1
 
 passed=0 failed=0
 result() {
+  check_stuck
   if [ "$1" -eq 0 ]; then
     passed=$((passed + 1))
     echo "ok    API $api: $2"
@@ -93,7 +94,13 @@ result() {
     sed 's/^/      /' "$work/output"
   fi
 }
-device() { "$adb" -s "$serial" "$@" </dev/null; }
+stuck="$work/stuck.log"
+# Not a function: started in the background, $! must be supervise.py itself, not a shell around it.
+supervise=("$here/tests/supervise.py" --record "$stuck" --label)
+device() { "${supervise[@]}" "adb $1 ${2:-}" -- "$adb" -s "$serial" "$@" </dev/null; }
+# A stuck program is reported from inside pipes and conditions too, so its record is checked after each step.
+check_stuck() { [ ! -s "$stuck" ] || die "$(cat "$stuck")"; }
+is_running() { [[ " $(jobs -pr | tr '\n' ' ')" == *" $1 "* ]]; }
 install() { device install "$@" >"$work/output" 2>&1 && command grep -q Success "$work/output"; }
 refused_for_signature() {
   if device install -r "$1" >"$work/output" 2>&1 && command grep -q Success "$work/output"; then return 1; fi
@@ -108,26 +115,56 @@ version_is() {
   [ "$(sed -nE 's/^ *versionCode=([0-9]+).*/\1/p' "$work/output" | head -n 1)" = "$1" ]
 }
 
-emulator_pid=''
-stop_emulator() {
-  [ -n "$emulator_pid" ] || return 0
-  device emu kill >/dev/null 2>&1 || kill "$emulator_pid" 2>/dev/null
-  wait "$emulator_pid" 2>/dev/null
-  emulator_pid=''
+# stop PID: ends a background supervise.py and what it holds, by force if needed. Its status 125 means no proof.
+stop() {
+  local status=0
+  kill -TERM "$1" 2>/dev/null
+  wait "$1" || status=$?
+  [ "$status" -ne 125 ]
 }
-trap stop_emulator EXIT
+emulator_pid='' server_pid=''
+stop_everything() {
+  local status=$? pid
+  trap - EXIT
+  for pid in $emulator_pid $server_pid; do
+    if ! stop "$pid"; then
+      cat "$stuck" >&2
+      status=1
+    fi
+  done
+  exit "$status"
+}
+trap stop_everything EXIT
+trap 'exit 130' INT TERM
+
+# An adb server of its own, held like every other program: adb would otherwise leave one running in the background.
+# It ignores USB devices and does not look for devices on the network.
+export ADB_MDNS_AUTO_CONNECT=0
+port_is_open() { (: <"/dev/tcp/127.0.0.1/$1") 2>/dev/null; }
+ANDROID_ADB_SERVER_PORT=5038
+while port_is_open "$ANDROID_ADB_SERVER_PORT"; do ANDROID_ADB_SERVER_PORT=$((ANDROID_ADB_SERVER_PORT + 1)); done
+export ANDROID_ADB_SERVER_PORT
+"${supervise[@]}" 'adb server' --service -- "$adb" --one-device "$serial" server nodaemon >"$work/adb-server.log" 2>&1 </dev/null &
+server_pid=$!
+until port_is_open "$ANDROID_ADB_SERVER_PORT"; do
+  is_running "$server_pid" || die "the adb server did not start: $(tail -n 5 "$work/adb-server.log")"
+  sleep 0.2
+done
+if "${supervise[@]}" 'adb devices' -- "$adb" devices | command grep -q "^$serial"; then die "$serial is already running"; fi
+check_stuck
 
 start_emulator() {
   local waited=0
-  echo no | "$avdmanager" create avd -n "abs-$api" -k "${images[$api]}" >"$work/avd-$api.log" 2>&1 ||
+  echo no | "${supervise[@]}" 'avdmanager' -- "$avdmanager" create avd -n "abs-$api" -k "${images[$api]}" >"$work/avd-$api.log" 2>&1 ||
     die "cannot create the API $api emulator: $(tail -n 3 "$work/avd-$api.log")"
-  "$emulator" -avd "abs-$api" -port "$port" -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect \
+  "${supervise[@]}" "API $api emulator" -- "$emulator" -avd "abs-$api" -port "$port" -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect \
     >"$work/emulator-$api.log" 2>&1 </dev/null &
   emulator_pid=$!
-  # Ends when Android is up or the emulator has exited; a slow boot is reported, never cut off.
+  # Ends when Android is up or the emulator has ended, stuck or not; a slow boot is reported, never cut off.
   until [ "$(device shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = 1 ] &&
     device shell pm path android >/dev/null 2>&1; do
-    kill -0 "$emulator_pid" 2>/dev/null || die "the API $api emulator exited: $(tail -n 5 "$work/emulator-$api.log")"
+    check_stuck
+    is_running "$emulator_pid" || die "the API $api emulator exited: $(tail -n 5 "$work/emulator-$api.log")"
     sleep 2
     waited=$((waited + 2))
     [ $((waited % 60)) -ne 0 ] || echo "      API $api: still booting after $waited s"
@@ -168,7 +205,8 @@ for api in $levels; do
   device uninstall "$package" >"$work/output" 2>&1
   install "$to" && version_is "$to_code"
   result $? 'installs the two-key APK on a clean device'
-  stop_emulator
+  stop "$emulator_pid" || die "$(cat "$stuck")"
+  emulator_pid=''
 done
 
 echo
