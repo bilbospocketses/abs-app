@@ -37,21 +37,24 @@ import { registerAllTvListeners } from './listeners.js'
 const navigationKeys = ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Enter']
 
 // Runs in the capture phase, before any element's own key handler, so that a
-// page hidden behind the fullscreen player or the ebook reader never reacts.
+// page hidden behind the ebook reader or the fullscreen player never reacts.
 function handleKeyDownCapture(event) {
-  noteKeyPress(event)
-
-  if (!navigationKeys.includes(event.key) || getActiveOverlay()) return
-  const player = findFullscreenPlayer()
-  if (player) {
-    if (player.contains(document.activeElement)) return
-    // Focus was left behind the player: bring it back instead of moving it
-    focusFullscreenPlayer(player)
-  } else if (!tvContext.store?.state?.showReader) {
+  // Ebook reader open: the page behind it must not react. Back still closes it.
+  if (tvContext.store?.state?.showReader && navigationKeys.includes(event.key) && !findFullscreenPlayer() && !getActiveOverlay()) {
+    event.preventDefault()
+    event.stopPropagation()
     return
   }
-  event.preventDefault()
-  event.stopPropagation()
+
+  noteKeyPress(event)
+
+  // Focus was left behind the fullscreen player: bring it back instead of moving it
+  const player = findFullscreenPlayer()
+  if (player && navigationKeys.includes(event.key) && !player.contains(document.activeElement) && !getActiveOverlay()) {
+    event.preventDefault()
+    event.stopPropagation()
+    focusFullscreenPlayer(player)
+  }
 }
 
 function handleKeyDown(event) {
