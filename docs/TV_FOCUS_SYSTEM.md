@@ -26,7 +26,7 @@ The rects are read before any computed style (`getFocusableRects()` in `visibili
 
 ### Two key listeners
 
-- `handleKeyDownCapture` runs in the capture phase, before any element's own key handler. It counts key presses (see *Who has the focus* below) and swallows arrows and Enter meant for a page that is covered: with the fullscreen player open and focus outside it, any of these keys puts focus on the player's `.play-btn`; with the ebook reader open (`showReader`), they do nothing. Back is not touched, so it still closes the player or the reader.
+- `handleKeyDownCapture` runs in the capture phase, before any element's own key handler. It swallows arrows and Enter meant for a page that is covered: with the ebook reader open (`showReader`), they do nothing; with the fullscreen player open and focus outside it, any of these keys puts focus on the player's `.play-btn`. It also counts key presses (see *Who has the focus* below). Back is not touched, so it still closes the player or the reader.
 - `handleKeyDown` runs in the bubble phase and does the navigation. In a text field Left/Right (the caret) and Enter (submit, keyboard) are left to the browser, and so are Left/Right on a slider. Up/Down leave the field.
 
 ### Who has the focus: checkpoints
@@ -139,7 +139,7 @@ Grid pages (Library, Series, Collections, Playlists) use a virtualizer that only
 3. First lookup attempt may fail (card not rendered yet)
 4. Retry at 250ms succeeds after virtualizer renders
 
-During rapid vertical scrolling, the virtualizer `el.remove()`s the currently focused card, which drops focus to `<body>` — and the **native Android-TV focus engine then re-homes focus to an edge column** (deterministically the last). This slips past the JS recovery: the focus-out handler only acts when focus falls to `<body>`, but the engine parks focus on a real, wrong-column card. Reading the column from live `activeElement` therefore drifts to that edge column. Column stability is maintained structurally instead (next section); `lastFocusRect` now only feeds the legacy geometric `findVerticalTarget` fallback.
+During rapid vertical scrolling, the virtualizer could `el.remove()` the currently focused card, which drops focus to `<body>` — and the **native Android-TV focus engine then re-homes focus to an edge column** (deterministically the last). This slips past the JS recovery: the focus-out handler only acts when focus falls to `<body>`, but the engine parks focus on a real, wrong-column card. Reading the column from live `activeElement` therefore drifts to that edge column. Column stability is maintained structurally instead (next section); `lastFocusRect` now only feeds the legacy geometric `findVerticalTarget` fallback.
 
 ### Column stability during fast scroll (native focus engine)
 
@@ -149,6 +149,10 @@ Shelf-grid cards encode their position in their id (`book-card-42` → absolute 
 - **Vertical nav** (`findShelfVerticalTarget` in `spatialNav.js`, tried before the geometric finder in `gridNav.js`) takes the **row** from where focus actually is but re-asserts the **intended column**: target = `(row ± 1) × itemsPerRow + intendedCol`, focused by id — so a hijack to the last column is undone on the next keypress. When focus fell to `<body>` the last remembered card stands in. When focus is on the toolbar or tab bar the move starts there, by geometry.
 - **List view** is a grid with one card per row. Up/Down always land on the card, never on the play button inside it; Right goes to the play button and Left back to the card.
 - **One guard timer** — `verticalNavInProgress` keeps the focus-out recovery quiet while the virtualizer re-attaches cards. Every Up/Down restarts the same timer (`verticalNavTimeoutId`), so an earlier press can't end the guard of a later one.
+- **No card is taken off the page while it has focus.** `mountEntityCard()` (`mixins/bookshelfCardsHelpers.js`) leaves a card alone that is on its shelf already. It used to append it again, which removes and re-inserts the element and drops the focus. Only series, collection and playlist cards were affected, because the virtualizer removes book cards when they scroll out of view.
+- **Focus never runs out of rows.** `LazyBookshelf` mounts rows when it hears a scroll event, at most once per drawn frame, but a held key on a slow TV sends several presses per frame. If the target row is not mounted, `mountShelfCard()` (`spatialNav.js`) scrolls to it and dispatches the scroll event itself, so the card exists before focus moves.
+- **Last resort** — if the focused card is gone for good, the visible card nearest to where it was takes the focus (`focusNearestCard()` in `gridNav.js`).
+- **Enter on a book card whose data has not arrived yet does nothing.** It used to open `/item/undefined`, which ends on Home.
 - **Resting correction** — a `focusin` watcher in `listeners.js` re-asserts the intended column every 100 ms for ~2 s after a hijack, out-persisting the engine. Each tick no-ops once focus is already correct, only runs at rest (the keydown re-assert owns the column mid-scroll), and is time-boxed by `tvContext.lastVerticalNavAt` so it never overrides a deliberate first-card reset.
 - The geometric `findVerticalTarget` fallback (grid-exit ArrowUp → toolbar, non-shelf Authors flex-grid) **must not write `gridIntendedCol`** — doing so poisoned the intended column with the engine's hijacked column, which was the original bug.
 
