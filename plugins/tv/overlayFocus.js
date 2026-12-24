@@ -9,6 +9,7 @@
 import { tvContext } from './context.js'
 import { getAllFocusable } from './visibility.js'
 import { findVisibleSideDrawer } from './selectors.js'
+import { isTextField, usesHorizontalKeys } from './userActivity.js'
 
 export function saveFocusBeforeOverlay() {
   const active = document.activeElement
@@ -65,13 +66,39 @@ export function getActiveOverlay() {
   return null
 }
 
+// Focus the first item of the modal on screen.
+export function focusOpenModal() {
+  const modal = document.querySelector('body > .modal')
+  if (!modal) return
+  modal.querySelectorAll('li[role="option"]:not([tabindex])').forEach((li) => {
+    li.setAttribute('tabindex', '0')
+  })
+  modal.querySelector('[tabindex="0"], button, a, input')?.focus()
+}
+
 export function handleOverlayNavigation(event, overlay) {
   const { key } = event
+  const active = document.activeElement
+
+  if (key === 'Enter') {
+    // The element has its own Enter handler, which ran already. Clicking it as
+    // well would run the action twice.
+    if (event.defaultPrevented) return
+    // In a text field Enter submits the form or opens the keyboard
+    if (isTextField(active)) return
+    // Trigger a click on the focused element (modal items use @click, not @keydown)
+    event.preventDefault()
+    active?.click()
+    return
+  }
+  // The text caret or the slider moves, not the focus. Up/Down leave the field.
+  if ((key === 'ArrowLeft' || key === 'ArrowRight') && usesHorizontalKeys(active)) return
+
   // Inside overlays, include scrolled-off items in the focusable set so long
   // lists (e.g. OrderModal's 13 sort options in a 70vh scroll container) wrap
   // correctly — scrollIntoView below brings the newly-focused item into view.
   const focusables = getAllFocusable(overlay, { ignoreViewport: true })
-  const currentIndex = focusables.indexOf(document.activeElement)
+  const currentIndex = focusables.indexOf(active)
 
   if (key === 'ArrowDown' || key === 'ArrowRight') {
     event.preventDefault()
@@ -83,10 +110,5 @@ export function handleOverlayNavigation(event, overlay) {
     const prevIndex = currentIndex > 0 ? currentIndex - 1 : focusables.length - 1
     focusables[prevIndex]?.focus({ preventScroll: true })
     focusables[prevIndex]?.scrollIntoView({ block: 'nearest', behavior: 'smooth' })
-  } else if (key === 'Enter') {
-    // Trigger a click on the focused element (modal items use @click, not @keydown)
-    event.preventDefault()
-    document.activeElement?.click()
-    return
   }
 }

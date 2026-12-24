@@ -13,24 +13,37 @@
  */
 
 import { getScrollBehavior, scrollParentToReveal, isGridPage } from '../scrollHelpers.js'
-import { findVerticalTarget } from '../spatialNav.js'
+import { findNearestControl, findVerticalTarget } from '../spatialNav.js'
+import { isFocusLost, takeCheckpoint, hasNavigatedSince, hasPressedKeySince } from '../userActivity.js'
+import { focusAppbar } from './navBarEscape.js'
 
 export function handleItemPage(event, key, activeEl, itemPage) {
   if (isGridPage()) return false
   if (key !== 'ArrowDown' && key !== 'ArrowUp') return false
+  event.preventDefault()
 
-  const next = findVerticalTarget(key)
+  // With focus on <body> there is nothing to move from (e.g. the Play button was
+  // disabled while loading), so pick up the nearest control on screen instead
+  const findTarget = () => (isFocusLost() ? findNearestControl(itemPage) : findVerticalTarget(key))
+
+  const next = findTarget()
   if (next) {
-    event.preventDefault()
     next.focus({ preventScroll: true })
     scrollParentToReveal(next)
     return true
   }
+  // Nothing on this page can take focus (e.g. item history): Up at the top still
+  // has to reach the appbar
+  if (key === 'ArrowUp' && isFocusLost() && itemPage.scrollTop < 50 && focusAppbar()) return true
+
   // No focusable target — scroll the page and check for newly visible elements
-  event.preventDefault()
   itemPage.scrollBy({ top: key === 'ArrowDown' ? 150 : -150, behavior: getScrollBehavior() })
+  const checkpoint = takeCheckpoint()
   setTimeout(() => {
-    const retryTarget = findVerticalTarget(key)
+    // Only the last press looks again. Otherwise every quick press would add a
+    // move of its own after the key is released.
+    if (hasPressedKeySince(checkpoint) || hasNavigatedSince(checkpoint)) return
+    const retryTarget = findTarget()
     if (retryTarget) {
       retryTarget.focus({ preventScroll: true })
       scrollParentToReveal(retryTarget)

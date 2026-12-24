@@ -5,14 +5,40 @@
  * nearest element in the next row.
  *
  * Reads tvContext.lastFocusRect to maintain column when focus is briefly
- * lost during virtualizer card detach/reattach cycles.
+ * lost during virtualizer card detach/reattach cycles, and
+ * tvContext.lostFocusRect to find a control near one that disappeared.
  *
  * Extracted from plugins/tv-navigation.js during v1.0.10 refactor.
  */
 
 import { tvContext } from './context.js'
-import { centerOf, isSameRow, getAllFocusable } from './visibility.js'
+import { centerOf, isSameRow, getFocusableRects } from './visibility.js'
 import { findPageScrollContainer } from './scrollHelpers.js'
+import { findShelfCard } from './selectors.js'
+import { isFocusLost } from './userActivity.js'
+
+// Several handlers can look for a target during one key press. Scanning a long
+// page is the expensive part, so they share one scan: inside runWithPageScan
+// the first lookup scans and the rest reuse it. Lookups from timers always scan
+// afresh, because the page has scrolled since.
+let pageScan = null
+let sharePageScan = false
+
+export function runWithPageScan(handleKey) {
+  sharePageScan = true
+  try {
+    handleKey()
+  } finally {
+    sharePageScan = false
+    pageScan = null
+  }
+}
+
+function scanPage() {
+  if (!sharePageScan) return getFocusableRects()
+  if (!pageScan) pageScan = getFocusableRects()
+  return pageScan
+}
 
 export function findHorizontalTarget(direction) {
   const current = document.activeElement
@@ -29,10 +55,9 @@ export function findHorizontalTarget(direction) {
   // synchronous layout; calling it inside the filter + sort comparator below
   // (once per candidate, O(n log n) in the sort) thrashes layout on every
   // keypress. Reading from the Map instead collapses that to one reflow per
-  // focusable. The Map is ephemeral per call — no invalidation needed (I4).
-  const focusables = getAllFocusable()
-  const rectMap = new Map()
-  for (const el of focusables) rectMap.set(el, el.getBoundingClientRect())
+  // focusable. The Map lives for one key press at most (I4).
+  const rectMap = scanPage()
+  const focusables = Array.from(rectMap.keys())
 
   const candidates = focusables.filter((el) => {
     if (el === current) return false
@@ -44,7 +69,13 @@ export function findHorizontalTarget(direction) {
     return goingRight ? rect.left > currentRect.left : rect.right < currentRect.right
   })
 
-  if (candidates.length === 0) return null
+  if (candidates.length === 0) {
+    // Left from a control inside a card (the play button of a list-view row)
+    // goes back to the card. The card is as wide as the row, so it is never
+    // further left than its own control and can't be a candidate above.
+    const card = goingRight ? null : findShelfCard(current)
+    return card && card !== current ? card : null
+  }
 
   candidates.sort((a, b) => {
     const aRect = rectMap.get(a)
@@ -74,15 +105,15 @@ export function findVerticalTarget(direction) {
   // Find the scrollable container the current element lives in
   const scrollContainer = findPageScrollContainer(focusLost ? null : current)
   const isInScrollable = !focusLost && scrollContainer?.contains(current)
+  const scrollContainerTop = isInScrollable ? scrollContainer.getBoundingClientRect().top : 0
 
   // Exclude player controls from page navigation (player has its own handler)
   const playerContainer = document.getElementById('streamContainer')
   const currentInPlayer = !focusLost && playerContainer?.contains(current)
 
   // Snapshot every candidate's rect ONCE — see findHorizontalTarget (I4).
-  const focusables = getAllFocusable()
-  const rectMap = new Map()
-  for (const el of focusables) rectMap.set(el, el.getBoundingClientRect())
+  const rectMap = scanPage()
+  const focusables = Array.from(rectMap.keys())
 
   const candidates = focusables.filter((el) => {
     if (el === current) return false
@@ -101,6 +132,9 @@ export function findVerticalTarget(direction) {
     if (isInScrollable && !goingDown && !scrollContainer.contains(el)) {
       if (scrollContainer.scrollTop > 50) return false
     }
+    // Down through a long text scrolls the current element away above the app bar,
+    // which must not make the app bar the next target "below" it
+    if (isInScrollable && goingDown && rect.bottom <= scrollContainerTop) return false
 
     return true
   })
@@ -127,6 +161,32 @@ export function findVerticalTarget(direction) {
 }
 
 /**
+ * The visible control in container closest to where focus was lost, or closest
+ * to the top-left corner when that is not known. Used when focus is on <body>,
+ * where there is no current element to move from.
+ */
+export function findNearestControl(container) {
+  const bounds = container.getBoundingClientRect()
+  const from = tvContext.lostFocusRect || { left: bounds.left, right: bounds.left, top: bounds.top, bottom: bounds.top }
+
+  let nearest = null
+  let nearestDistance = Infinity
+  scanPage().forEach((rect, el) => {
+    if (!container.contains(el)) return
+    if (rect.bottom <= bounds.top || rect.top >= bounds.bottom) return
+    // Gap between the two boxes, so a wide button's neighbor counts as close
+    const gapX = Math.max(0, rect.left - from.right, from.left - rect.right)
+    const gapY = Math.max(0, rect.top - from.bottom, from.top - rect.bottom)
+    const distance = Math.hypot(gapX, gapY)
+    if (distance < nearestDistance) {
+      nearestDistance = distance
+      nearest = el
+    }
+  })
+  return nearest
+}
+
+/**
  * Column-stable grid vertical target — immune to the native TV focus engine.
  *
  * Root problem: the LazyBookshelf virtualizer `el.remove()`s the focused card
@@ -140,37 +200,33 @@ export function findVerticalTarget(direction) {
  * press. The target is then `(row ± 1) * itemsPerRow + intendedCol`, focused by
  * id, so a native hijack to the last column is undone on the very next keypress.
  *
- * Returns `{ card, index, col, prefix }` on a hit, or null (not a shelf grid /
+ * The remembered card only stands in for focus that fell to <body>. When focus is
+ * on a real element outside the grid (toolbar, tab bar), the move starts there.
+ *
+ * Returns `{ card, index, col, prefix }` on a hit, or null (not on a shelf grid /
  * nothing remembered / past the first row / target not mounted) — caller falls
  * back to geometry or its scroll-and-retry.
  */
 export function findShelfVerticalTarget(direction) {
-  const current = document.activeElement
-  const liveCard =
-    current && current !== document.body && current.closest && current.closest('[id^="shelf-"]')
-      ? current
-      : null
+  const liveCard = findShelfCard(document.activeElement)
+  if (!liveCard && !isFocusLost()) return null
 
   let index
   let prefix
-  let currentShelf = null
   if (liveCard) {
     const m = liveCard.id.match(/^(.*-card-)(\d+)$/)
     if (!m) return null
     prefix = m[1]
     index = parseInt(m[2], 10)
-    currentShelf = liveCard.closest('[id^="shelf-"]')
   } else if (tvContext.lastGridIndex != null && tvContext.lastGridPrefix) {
     index = tvContext.lastGridIndex
     prefix = tvContext.lastGridPrefix
-    const known = document.getElementById(prefix + index)
-    currentShelf = known ? known.closest('[id^="shelf-"]') : null
   } else {
     return null
   }
   if (Number.isNaN(index) || !prefix) return null
 
-  const itemsPerRow = gridItemsPerRow(currentShelf)
+  const itemsPerRow = gridItemsPerRow()
   if (!itemsPerRow) return null
 
   // ROW follows where focus actually is (so we track the scroll, even after a
@@ -191,13 +247,15 @@ export function findShelfVerticalTarget(direction) {
 }
 
 // Record a focused card's column as the INTENDED column (plus index + prefix).
-// Called on Left/Right and first focus — deliberate column choices — so
-// gridIntendedCol tracks user intent and is never set from a native hijack.
+// Called on Left/Right and on entering the grid from the toolbar or tab bar —
+// deliberate column choices — so gridIntendedCol tracks user intent and is
+// never set from a native hijack.
 export function rememberGridCol(card) {
   if (!card || !card.id) return
   const m = card.id.match(/^(.*-card-)(\d+)$/)
   if (!m) return
-  const epp = gridItemsPerRow(card.closest ? card.closest('[id^="shelf-"]') : null)
+  if (!findShelfCard(card)) return
+  const epp = gridItemsPerRow()
   if (!epp) return
   tvContext.lastGridPrefix = m[1]
   tvContext.lastGridIndex = parseInt(m[2], 10)
@@ -218,18 +276,28 @@ export function rememberGridRow(card) {
   tvContext.lastGridIndex = parseInt(m[2], 10)
 }
 
-// Items per grid row (entitiesPerShelf), read off the current in-view shelf —
-// a full row gives the true value, kept as a monotonic max so a short final row
-// never shrinks it. Cached on tvContext; reset on route change.
-function gridItemsPerRow(currentShelf) {
-  const observed = currentShelf ? shelfCards(currentShelf).length : 0
-  if (observed > (tvContext.gridItemsPerRow || 0)) tvContext.gridItemsPerRow = observed
+// Items per grid row (entitiesPerShelf), read off the fullest row that is mounted
+// right now. The row focus is on can't be trusted: the last row is often short.
+// Kept as a monotonic max so a moment with only partly mounted rows never shrinks
+// it. Cached on tvContext; reset on route change and when the view changes.
+function gridItemsPerRow() {
+  const counts = new Map()
+  document.querySelectorAll('[id^="shelf-"] > [tabindex="0"]').forEach((card) => {
+    const count = (counts.get(card.parentElement) || 0) + 1
+    counts.set(card.parentElement, count)
+    if (count > (tvContext.gridItemsPerRow || 0)) tvContext.gridItemsPerRow = count
+  })
   return tvContext.gridItemsPerRow || 0
 }
 
-// Focusable card children of a shelf row, in DOM order — which equals visual
-// column order because mountEntityCard appends cards ascending by index. The
-// only other shelf child is the non-focusable .bookshelfDivider.
-function shelfCards(shelfEl) {
-  return Array.from(shelfEl.children).filter((el) => el.getAttribute('tabindex') === '0')
+// Forget everything known about the grid's shape and the user's place in it.
+export function resetGridMemory() {
+  tvContext.lastFocusRect = null
+  tvContext.lastGridIndex = null
+  tvContext.lastGridPrefix = null
+  tvContext.gridItemsPerRow = null
+  tvContext.gridIntendedCol = null
+  tvContext.lastVerticalNavAt = 0
+  clearInterval(tvContext.gridCorrectionInterval)
+  tvContext.gridCorrectionInterval = null
 }
