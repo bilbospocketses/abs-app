@@ -10,7 +10,7 @@ Entries below are quoted from `docs/PR_DESCRIPTION.md` where that file has a per
 
 ### Fixed
 
-- **fix: requests only use the login of the server they are for** — with more than one server saved, resuming a downloaded book from a server you were not connected to could mix up the two logins once one had expired. (`ApiHandler.kt`)
+- **fix: each saved server keeps its own login** — with more than one server saved, renewing an expired login could mix up two servers, for example when you resumed a downloaded book from a server you were not connected to, or switched servers at that moment. Logins are now renewed for the server that asked, and a brief network problem no longer signs you out: that happens only when the server refuses the login. Uses upstream's newer renewal code. (`ApiHandler.kt`, `plugins/db.js`)
 
 ### Changed
 

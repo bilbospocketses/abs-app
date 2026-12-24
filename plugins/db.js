@@ -126,14 +126,22 @@ class DbService {
 export default ({ app, store }, inject) => {
   inject('db', new DbService())
 
+  // The user may have switched servers since the native app sent the event
+  const isForOtherServer = (data) => {
+    const currentId = store.state.user.serverConnectionConfig?.id
+    return !!currentId && !!data.serverConnectionConfigId && data.serverConnectionConfigId !== currentId
+  }
+
   // Listen for token refresh events from native app
   AbsDatabase.addListener('onTokenRefresh', (data) => {
+    if (isForOtherServer(data)) return
     store.commit('user/setAccessToken', data.accessToken)
   })
 
   // Listen for token refresh failure events from native app
   AbsDatabase.addListener('onTokenRefreshFailure', async (data) => {
     console.log('[db] onTokenRefreshFailure')
+    if (isForOtherServer(data)) return
     // Clear store and redirect to login page
     await store.dispatch('user/logout')
     if (window.location.pathname !== '/connect') {
