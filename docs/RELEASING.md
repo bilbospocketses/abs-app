@@ -1,0 +1,68 @@
+# Releasing the Android TV fork
+
+GitHub builds, signs and publishes every release from a tag (`.github/workflows/release.yml`). Do not upload an APK built on a workstation: the provenance attestation says GitHub built it.
+
+## Make a release
+
+1. In a PR, rename `## [Unreleased]` in `CHANGELOG.md` to `## [X.Y.Z] — date`, and put a new empty `## [Unreleased]` above it. That section becomes the release notes. Merge the PR.
+2. Do a dry run: Actions, Release, Run workflow, and enter `X.Y.Z`. It builds the app, signs it with throwaway keys and publishes nothing. Its APK is only for looking at; it cannot update an installed copy.
+3. Tag the merge commit and push the tag:
+
+   ```bash
+   git -c tag.gpgsign=false tag android-tv-vX.Y.Z <commit>
+   git push origin android-tv-vX.Y.Z
+   ```
+
+4. When the run is green, check the release: `gh attestation verify abs-android-tv-release-X.Y.Z.apk --repo bilbospocketses/abs-app`
+
+A pushed tag cannot be moved or deleted. If a run fails for a reason outside the code, rerun it. If the code has to change, release the next version number.
+
+The workflow refuses to publish when a secret is missing, the tag is not on the default branch, the tag and `CHANGELOG.md` name different versions, a certificate is not the expected one, or the version code does not rise.
+
+## Versions
+
+The version comes from the tag. The version code is `X * 1000000 + Y * 1000 + Z`, so 1.0.12 is 1000012. Upstream counts up from 117 one at a time, so ours stays higher. `Y` and `Z` go up to 999.
+
+Released apps show the fork's version in the side drawer, in Android's app info and in the server's session list. Those are the only places it is used. Local and PR builds keep upstream's version from `build.gradle` and `package.json`, need no secrets, and are signed with the machine's debug key. Because of that, a local build cannot be installed over a released one: uninstall the app first.
+
+## The two keys
+
+Every release carries two signatures (Android key rotation, APK Signature Scheme v3.1):
+
+| Android | API level | Checks |
+| --- | --- | --- |
+| 7.0 to 12L | 24 to 32 | the old key, as before |
+| 13 and later | 33 and up | the new release key, vouched for by the old one |
+
+Both groups update normally. Android supports rotation from version 9, but its documentation advises against using it before 13, so `apksigner` switches at 13 by default and so do we.
+
+**Every release needs both keys for as long as the app supports Android 12L or older.** Losing either one means some users can no longer update.
+
+`scripts/release/certificates.env` holds the two expected certificates. The keys are in the GitHub environment `release`, which only `android-tv-v*` tags can use.
+
+## Set up the keys (once)
+
+These commands never print a password. `KEYS` must be a new folder that nobody else can read, outside any repo.
+
+```bash
+export ANDROID_HOME=~/Android/Sdk JAVA_HOME=/path/to/jdk
+KEYS=~/.local/share/abs-app-signing
+
+# 1. Create the release key and the old key's proof for it.
+scripts/release/prepare-signing-keys.sh --old-keystore <old keystore> --old-password-file <file> --out "$KEYS"
+
+# 2. Back everything up in one encrypted file, which is then opened again as a check.
+scripts/release/backup-signing-keys.sh --dir "$KEYS" --out <file>.tar.gpg
+
+# 3. Create the GitHub environment and its five secrets.
+scripts/release/set-github-secrets.sh --dir "$KEYS" --slug bilbospocketses/abs-app
+```
+
+Then commit the `NEW_CERT_SHA256` line that step 1 printed to `scripts/release/certificates.env`. Until that is merged, the workflow refuses every release tag.
+
+Keep the backup in two places, and its passphrase in a password manager. GitHub never gives a secret back, so the backup is the only copy once `KEYS` is deleted. To restore it: `gpg --decrypt <file>.tar.gpg | tar -x -C <new folder>`.
+
+## Tests
+
+- `scripts/release/tests/run-tests.sh NEW_DIR` tests the scripts with throwaway keys. Every release run starts with it.
+- `scripts/release/tests/emulator-update-test.sh --work NEW_DIR` installs and updates on emulators from API 24 to 36. Add `--from OLD.apk --to NEW.apk` to test real APKs. Run it before the first release with the new key, and after any change to the signing.
