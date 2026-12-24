@@ -9,7 +9,7 @@ set -uo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 . "$here/lib.sh"
 . "$here/tests/common.sh"
-EXPECTED_CASES=132
+EXPECTED_CASES=137
 
 work="$1"
 [ -n "$work" ] || die 'usage: run-tests.sh NEW_WORK_DIR'
@@ -426,7 +426,13 @@ load_keys "$work/keys"
 accepts 'no password in any argument list, output or backup environment' no_password_seen
 
 echo '== no-progress supervision'
-export RELEASE_STALL_SECONDS=3
+# What counts as progress is decided on a made-up clock.
+supervise_cases="$(python3 "$here/tests/test_supervise.py" --list)" || die 'cannot list the supervision cases'
+for name in $supervise_cases; do
+  accepts "supervision: ${name//_/ }" python3 "$here/tests/test_supervise.py" "$name"
+done
+# How programs end is tried on real ones. They never end by themselves, and the short windows below only bring
+# forward what must happen to them anyway: a slow machine makes that later, never different.
 supervise() { "$here/tests/supervise.py" --label 'test child' "$@"; }
 gone() { ! pgrep -f "sleep $1\$" >/dev/null; }
 status_is() {
@@ -438,28 +444,35 @@ status_is() {
 accepts 'passes the exit status on' status_is 7 supervise -- bash -c 'echo hello; exit 7'
 cp "$work/output" "$work/hello.output"
 accepts 'and the output' command grep -qx hello "$work/hello.output"
-refuses 'stops a child that does nothing' 'no output and no CPU use' supervise -- sleep 98763
+stops_idle_child() {
+  # timing: allow -- the child never makes progress, so load can only delay the moment it is found stuck
+  RELEASE_STALL_SECONDS=1 supervise -- sleep 98763
+}
+refuses 'stops a child that does nothing' 'no output and no CPU use' stops_idle_child
 accepts 'and it has ended' gone 98763
-accepts 'leaves a slow child alone while it prints' supervise -- bash -c 'for i in 1 2 3 4 5 6; do echo $i; sleep 1; done'
-accepts 'leaves a silent child alone while it computes' supervise -- bash -c 'end=$((SECONDS + 6)); while ((SECONDS < end)); do :; done'
-accepts 'stops a child that ignores the request to end' status_is 124 supervise -- bash -c 'trap "" TERM; exec sleep 98764'
+stops_stubborn_child() {
+  # timing: allow -- the child is never healthy and ignores the request to end; load only delays both steps
+  RELEASE_STALL_SECONDS=1 RELEASE_STOP_SECONDS=1 supervise -- bash -c 'trap "" TERM; exec sleep 98764'
+}
+accepts 'stops a child that ignores the request to end' status_is 124 stops_stubborn_child
 accepts 'and it has ended too' gone 98764
+# timing: allow -- the leftover never ends by itself; the supervisor ends it, nothing waits for its time
 accepts 'ends what a finished child left running' supervise -- bash -c 'setsid sleep 98765 & exit 0'
 accepts 'so nothing is left' gone 98765
 stops_on_request() {
   local pid
-  "$here/tests/supervise.py" --label 'test service' --service -- bash -c 'trap "" TERM; echo up; exec sleep 98766' >"$work/service.log" &
+  # timing: allow -- brings the forced end of a child that ignores the request forward; load only delays it
+  RELEASE_STOP_SECONDS=1 "$here/tests/supervise.py" --label 'test service' --service -- \
+    bash -c 'trap "" TERM; echo up; exec sleep 98766' >"$work/service.log" & # timing: allow -- ended by the supervisor
   pid=$!
-  until command grep -q up "$work/service.log"; do
+  until command grep -q up "$work/service.log" && ! gone 98766; do
     kill -0 "$pid" 2>/dev/null || return 1
     sleep 0.1
   done
-  sleep 5 # longer than the no-progress window: a service may be idle
-  pgrep -f 'sleep 98766$' >/dev/null || return 1
   kill -TERM "$pid"
   wait "$pid"
 }
-accepts 'a service may be idle, and ends on request' stops_on_request
+accepts 'a service ends on request' stops_on_request
 accepts 'and is gone' gone 98766
 
 echo '== emulator test script, with a stand-in SDK'
@@ -474,15 +487,26 @@ no_leftovers() { gone 98761 && gone 98762 && ! pgrep -f "$work/sdk" >/dev/null; 
 accepts 'updates on the stand-in emulator' update_test
 accepts 'and leaves no process' no_leftovers
 touch "$work/sdk/state/stall-boot"
-refuses 'fails when the emulator stops working during boot' 'API 33 emulator: no output and no CPU use' update_test
+# Only the program that must be found stuck gets a short window; every healthy one keeps the usual window.
+stuck_update_test() {
+  # timing: allow -- the labeled stand-in never makes progress, so load can only delay finding it stuck
+  RELEASE_STALL_LABEL="$1" RELEASE_STALL_SECONDS=1 update_test
+}
+refuses 'fails when the emulator stops working during boot' 'API 33 emulator: no output and no CPU use' \
+  stuck_update_test 'API 33 emulator'
 accepts 'and leaves no process after that' no_leftovers
 rm "$work/sdk/state/stall-boot"
 touch "$work/sdk/state/hang-adb"
-refuses 'fails when an adb call never returns' 'adb shell pm: no output and no CPU use' update_test
+hanging_call="adb shell pm path $PACKAGE_NAME"
+refuses 'fails when an adb call never returns' "$hanging_call: no output and no CPU use" stuck_update_test "$hanging_call"
 accepts 'and leaves no process after that either' no_leftovers
 rm "$work/sdk/state/hang-adb"
 touch "$work/sdk/state/ignore-stop"
-accepts 'ends an emulator that ignores the request to stop' update_test
+stubborn_update_test() {
+  # timing: allow -- brings the forced end of a stand-in that ignores the request forward; load only delays it
+  RELEASE_STOP_SECONDS=1 update_test
+}
+accepts 'ends an emulator that ignores the request to stop' stubborn_update_test
 accepts 'and leaves no process then' no_leftovers
 
 echo

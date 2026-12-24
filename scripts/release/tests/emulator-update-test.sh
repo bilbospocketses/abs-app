@@ -97,7 +97,7 @@ result() {
 stuck="$work/stuck.log"
 # Not a function: started in the background, $! must be supervise.py itself, not a shell around it.
 supervise=("$here/tests/supervise.py" --record "$stuck" --label)
-device() { "${supervise[@]}" "adb $1 ${2:-}" -- "$adb" -s "$serial" "$@" </dev/null; }
+device() { "${supervise[@]}" "adb $*" -- "$adb" -s "$serial" "$@" </dev/null; }
 # A stuck program is reported from inside pipes and conditions too, so its record is checked after each step.
 check_stuck() { [ ! -s "$stuck" ] || die "$(cat "$stuck")"; }
 is_running() { [[ " $(jobs -pr | tr '\n' ' ')" == *" $1 "* ]]; }

@@ -22,6 +22,7 @@ case "$*" in
   'shell getprop ro.build.version.sdk') cat "$st/api" ;;
   'shell pm path android') echo package:/system ;;
   'shell pm path '*)
+    # timing: allow -- stands in for a call that never returns; the supervisor ends it, nothing waits for its time
     [ ! -e "$st/hang-adb" ] || exec sleep 98761
     [ ! -e "$st/apk" ] || echo package:/data/app ;;
   'shell dumpsys package '*)
@@ -55,6 +56,7 @@ echo "${2#abs-}" >"$st/api"
 echo $$ >"$st/pid"
 echo booting
 [ ! -e "$st/ignore-stop" ] || trap '' TERM
+# timing: allow -- stands in for an emulator that never boots; the supervisor ends it, nothing waits for its time
 [ ! -e "$st/stall-boot" ] || exec sleep 98762
 while :; do sleep 0.2; done # like a real emulator, never quite idle
 STUB

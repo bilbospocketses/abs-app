@@ -10,6 +10,9 @@ idle, and runs until this script gets SIGTERM.
 Everything the program starts stays a descendant of this script, even when it detaches itself, so each end is
 confirmed by the kernel (waitpid), not guessed from a process list. Exit status: the program's own; 0 after a
 requested end; 124 when it was stuck; 125 when its end could not be proven. The last two are also written to --record.
+
+For tests: RELEASE_STALL_LABEL limits RELEASE_STALL_SECONDS to the program with that label, and RELEASE_STOP_SECONDS
+(default 300) is how long a program that was asked to end may take before it is forced.
 """
 import ctypes
 import os
@@ -22,6 +25,7 @@ import time
 STUCK, NOT_PROVEN = 124, 125
 PR_SET_CHILD_SUBREAPER = 36
 POLL = 0.1
+USUAL_WINDOW = 300.0  # seconds
 
 
 def fail(message):
@@ -65,10 +69,23 @@ def descendants():
     return found
 
 
+def cpu_use():
+    """{pid: CPU ticks} of everything below this process. Empty means unknown."""
+    return {pid: row[2] for pid, row in descendants().items()}
+
+
+def stall_window(label):
+    if os.environ.get('RELEASE_STALL_LABEL', label) != label:
+        return USUAL_WINDOW
+    return float(os.environ.get('RELEASE_STALL_SECONDS', USUAL_WINDOW))
+
+
 class Supervisor:
-    def __init__(self, label, record, service, command):
+    def __init__(self, label, record, service, command, stall=None, clock=time.monotonic, sampler=cpu_use):
         self.label, self.record, self.service = label, record, service
-        self.stall = float(os.environ.get('RELEASE_STALL_SECONDS', '300'))
+        self.stall = stall_window(label) if stall is None else stall
+        self.stop_wait = float(os.environ.get('RELEASE_STOP_SECONDS', USUAL_WINDOW))
+        self.clock, self.sampler = clock, sampler
         self.status = None  # the program's own exit status, once the kernel has given it
         self.all_ended = False
         self.stop_requested = False
@@ -129,15 +146,16 @@ class Supervisor:
                 f.write(text)
 
     def end_everything(self):
-        """Asks, then forces. The program is already done or stuck here, so CPU use no longer buys it time."""
-        for number in (signal.SIGTERM, signal.SIGKILL):
-            deadline = time.monotonic() + self.stall
+        """Asks, then forces. The program is already done or stuck here, so CPU use no longer buys it time.
+        The wait for the kernel's proof after the kill is always the usual one: shortened, it could be wrong."""
+        for number, wait in ((signal.SIGTERM, self.stop_wait), (signal.SIGKILL, USUAL_WINDOW)):
+            deadline = self.clock() + wait
             told = set()
             while True:
                 self.reap()
                 if self.all_ended:
                     return True
-                if time.monotonic() >= deadline:
+                if self.clock() >= deadline:
                     break
                 for pid in descendants():
                     if pid not in told:  # also reaches what is started in the meantime
@@ -151,15 +169,15 @@ class Supervisor:
         return False
 
     def run(self):
-        last_output = last_progress = last_notice = time.monotonic()
+        last_output = last_progress = last_notice = self.clock()
         usage, next_sample, stuck = None, 0.0, False
         while self.status is None and not self.stop_requested:
-            now = time.monotonic()
+            now = self.clock()
             if self.forward(POLL):
                 last_output = last_progress = last_notice = now
             if now >= next_sample:
                 next_sample = now + min(1.0, self.stall / 4)
-                sample = {pid: row[2] for pid, row in descendants().items()}
+                sample = self.sampler()
                 # An empty sample is unknown, not zero: never evidence that the program is stuck.
                 if not sample or sample != usage:
                     usage, last_progress = sample, now
