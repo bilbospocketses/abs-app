@@ -167,8 +167,25 @@ class DownloadItemManager(
     }
   }
 
+  /**
+   * The address of a part with the login saved for its own server, whichever server the app is
+   * connected to. Made when the part starts, because a login lasts an hour and is then replaced.
+   */
+  private fun getServerUrl(downloadItemPart: DownloadItemPart): String {
+    val downloadItem =
+            synchronized(lock) {
+              downloadItemQueue.first { it.id == downloadItemPart.downloadItemId }
+            }
+    val serverConfig =
+            DeviceManager.getServerConnectionConfig(downloadItem.serverConnectionConfigId)
+                    ?.takeIf { it.address == downloadItem.serverAddress }
+                    ?: throw IOException("No saved login for the server of this download")
+    return downloadItemPart.getServerUrl(serverConfig)
+  }
+
   /** Starts an internal download. */
   private fun startInternalDownload(downloadItemPart: DownloadItemPart) {
+    val serverUrl = getServerUrl(downloadItemPart)
     // Only a complete file gets to the final destination, where it replaces an earlier copy
     val file = File(downloadItemPart.destinationUri.path!!)
     val finalFile = File(downloadItemPart.finalDestinationPath)
@@ -195,17 +212,17 @@ class DownloadItemManager(
 
     Log.d(
             tag,
-            "Start internal download to destination path ${downloadItemPart.finalDestinationPath} from ${downloadItemPart.serverUrl}"
+            "Start internal download to destination path ${downloadItemPart.finalDestinationPath} from ${serverUrl.substringBefore("?")}"
     )
     downloadItemPart.downloadId = 1
     InternalDownloadManager(fileOutputStream, internalProgressCallback)
-            .download(downloadItemPart.serverUrl)
+            .download(serverUrl)
   }
 
   /** Starts an external download. */
   private fun startExternalDownload(downloadItemPart: DownloadItemPart) {
     File(downloadItemPart.destinationUri.path!!).delete() // Left over from an earlier download
-    val dlRequest = downloadItemPart.getDownloadRequest()
+    val dlRequest = downloadItemPart.getDownloadRequest(getServerUrl(downloadItemPart))
     val downloadId = downloadManager.enqueue(dlRequest)
     downloadItemPart.downloadId = downloadId
     Log.d(tag, "checkUpdateDownloadQueue: Starting download item part, downloadId=$downloadId")

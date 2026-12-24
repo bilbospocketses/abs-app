@@ -29,18 +29,19 @@ class InternalDownloadManager(
    */
   @Throws(IOException::class)
   fun download(url: String) {
+    val loggedUrl = url.substringBefore("?") // The rest contains the login
     val request: Request =
             try {
               Request.Builder().url(url).addHeader("Accept-Encoding", "identity").build()
             } catch (e: IllegalArgumentException) {
-              Log.e(tag, "Download URL $url is not valid", e)
+              Log.e(tag, "Download URL $loggedUrl is not valid", e)
               return finish(true)
             }
     client.newCall(request)
             .enqueue(
                     object : Callback {
                       override fun onFailure(call: Call, e: IOException) {
-                        Log.e(tag, "Download URL $url FAILED", e)
+                        Log.e(tag, "Download URL $loggedUrl FAILED", e)
                         finish(true)
                       }
 
@@ -57,7 +58,7 @@ class InternalDownloadManager(
                           }
                           false
                         } catch (e: Exception) {
-                          Log.e(tag, "Download URL $url broke off", e)
+                          Log.e(tag, "Download URL $loggedUrl broke off", e)
                           true
                         }
                         finish(failed)
