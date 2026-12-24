@@ -9,10 +9,13 @@ name: Dependabot auto-merge
 #   - "Allow auto-merge"                 -> lets --auto queue the merge
 #   - "Automatically delete head branches" -> deletes the dependabot/* branch post-merge
 # The merge genuinely WAITS for CI because the dev-branch ruleset requires the
-# `main` status check (build-apk.yml). pull_request_target runs the workflow from
-# the base branch, so this file must live on the branch Dependabot targets.
+# `main` status check (build-apk.yml).
+#
+# Uses pull_request, not pull_request_target: GitHub blocks the latter on public
+# repos by default, which stopped every run at startup from 2026-12-11. A Dependabot
+# PR gets a read-only token by default; the permissions block below raises it.
 
-on: pull_request_target
+on: pull_request
 
 permissions:
   contents: write
