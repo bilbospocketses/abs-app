@@ -274,10 +274,17 @@ class DbManager {
     return Paper.book("mediaItemHistory").read(id)
   }
 
-  fun savePlaybackSession(playbackSession: PlaybackSession) {
+  private var sessionSavedBeforeExit: String? = null
+
+  @Synchronized
+  fun savePlaybackSession(playbackSession: PlaybackSession, beforeExit: Boolean = false) {
     Paper.book("playbackSession").write(playbackSession.id, playbackSession)
+    sessionSavedBeforeExit = if (beforeExit) playbackSession.id else null
   }
+  @Synchronized
   fun removePlaybackSession(playbackSessionId: String) {
+    // The answer to a sync sent before the exit, which does not cover what was saved since
+    if (playbackSessionId == sessionSavedBeforeExit) return
     Paper.book("playbackSession").delete(playbackSessionId)
   }
   fun getPlaybackSessions(): List<PlaybackSession> {

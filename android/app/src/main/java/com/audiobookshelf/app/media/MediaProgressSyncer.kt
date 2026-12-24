@@ -2,6 +2,7 @@ package com.audiobookshelf.app.media
 
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.util.Log
 import com.audiobookshelf.app.data.LocalMediaProgress
 import com.audiobookshelf.app.data.MediaProgress
@@ -37,7 +38,7 @@ class MediaProgressSyncer(
 
   private var lastSyncTime: Long = 0
   private var failedSyncs: Int = 0
-  private var lastCountedTime: Long = 0 // listening up to here is in currentPlaybackSession
+  private var lastCountedTime: Long = 0 // listening up to here is in currentPlaybackSession (elapsedRealtime)
   private var unsavedSeekTime: Long = 0 // when the user seeked while paused, 0 once saved
 
   var currentPlaybackSession: PlaybackSession? = null // copy of pb session currently syncing
@@ -72,7 +73,7 @@ class MediaProgressSyncer(
     listeningTimerRunning = true
     unsavedSeekTime = 0L
     lastSyncTime = System.currentTimeMillis()
-    lastCountedTime = lastSyncTime
+    lastCountedTime = SystemClock.elapsedRealtime()
     currentPlaybackSession = playbackSession.clone()
     Log.d(
             tag,
@@ -215,9 +216,12 @@ class MediaProgressSyncer(
     MediaEventManager.seekEvent(currentPlaybackSession!!, null)
   }
 
-  /** Whole seconds listened since the last call; the remainder counts next time. */
+  /**
+   * Whole seconds listened since the last call; the remainder counts next time. Not measured with the
+   * wall clock, which the system may set forward or back while playing.
+   */
   private fun takeUncountedSeconds(): Long {
-    val seconds = (System.currentTimeMillis() - lastCountedTime) / 1000L
+    val seconds = (SystemClock.elapsedRealtime() - lastCountedTime).coerceAtLeast(0L) / 1000L
     lastCountedTime += seconds * 1000L
     return seconds
   }
@@ -240,7 +244,8 @@ class MediaProgressSyncer(
     }
     if (session.progress.isNaN()) return
 
-    DeviceManager.dbManager.savePlaybackSession(session)
+    DeviceManager.dbManager.savePlaybackSession(session, beforeExit = true)
+    unsavedSeekTime = 0L
     if (currentIsLocal) saveLocalProgress(session)
     Log.i(tag, "saveBeforeExit: Saved $currentDisplayTitle at ${session.currentTime}")
   }
