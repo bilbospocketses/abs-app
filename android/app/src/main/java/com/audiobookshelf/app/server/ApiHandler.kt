@@ -54,6 +54,7 @@ class ApiHandler(var ctx:Context) {
   data class LocalSessionsSyncResponsePayload(val results:List<LocalSessionSyncResult>)
 
   private fun getRequest(endpoint:String, httpClient:OkHttpClient?, config:ServerConnectionConfig?, cb: (JSObject) -> Unit) {
+    val serverId = config?.id ?: DeviceManager.serverConnectionConfigId
     val address = config?.address ?: DeviceManager.serverAddress
     val token = config?.token ?: DeviceManager.token
 
@@ -61,7 +62,7 @@ class ApiHandler(var ctx:Context) {
       val request = Request.Builder()
         .url("${address}$endpoint").addHeader("Authorization", "Bearer $token")
         .build()
-      makeRequest(request, httpClient, cb)
+      makeRequest(request, serverId, httpClient, cb)
     } catch(e: Exception) {
       e.printStackTrace()
       val jsobj = JSObject()
@@ -71,6 +72,7 @@ class ApiHandler(var ctx:Context) {
   }
 
   private fun postRequest(endpoint:String, payload: JSObject?, config:ServerConnectionConfig?, cb: (JSObject) -> Unit) {
+    val serverId = config?.id ?: DeviceManager.serverConnectionConfigId
     val address = config?.address ?: DeviceManager.serverAddress
     val token = config?.token ?: DeviceManager.token
     val mediaType = "application/json; charset=utf-8".toMediaType()
@@ -81,7 +83,7 @@ class ApiHandler(var ctx:Context) {
       val request = Request.Builder().post(requestBody)
         .url(requestUrl).addHeader("Authorization", "Bearer ${token}")
         .build()
-      makeRequest(request, null, cb)
+      makeRequest(request, serverId, null, cb)
     } catch(e: Exception) {
       e.printStackTrace()
       val jsobj = JSObject()
@@ -93,11 +95,12 @@ class ApiHandler(var ctx:Context) {
   private fun patchRequest(endpoint:String, payload: JSObject, cb: (JSObject) -> Unit) {
     val mediaType = "application/json; charset=utf-8".toMediaType()
     val requestBody = payload.toString().toRequestBody(mediaType)
+    val serverId = DeviceManager.serverConnectionConfigId
     try {
       val request = Request.Builder().patch(requestBody)
         .url("${DeviceManager.serverAddress}$endpoint").addHeader("Authorization", "Bearer ${DeviceManager.token}")
         .build()
-      makeRequest(request, null, cb)
+      makeRequest(request, serverId, null, cb)
     } catch(e: Exception) {
       e.printStackTrace()
       val jsobj = JSObject()
@@ -106,7 +109,8 @@ class ApiHandler(var ctx:Context) {
     }
   }
 
-  private fun makeRequest(request:Request, httpClient:OkHttpClient?, cb: (JSObject) -> Unit) {
+  /** @param serverId The server connection config the request was made for */
+  private fun makeRequest(request:Request, serverId:String, httpClient:OkHttpClient?, cb: (JSObject) -> Unit) {
     val client = httpClient ?: defaultClient
 
     client.newCall(request).enqueue(object : Callback {
@@ -124,7 +128,7 @@ class ApiHandler(var ctx:Context) {
           if (it.code == 401) {
             // Handle 401 Unauthorized by attempting token refresh
             AbsLogger.info(tag, "makeRequest: 401 Unauthorized for request to \"${request.url}\" - attempt token refresh")
-            handleTokenRefresh(request, httpClient, cb)
+            handleTokenRefresh(request, serverId, httpClient, cb)
             return
           }
 
@@ -170,10 +174,11 @@ class ApiHandler(var ctx:Context) {
    * 5. If refresh fails, handle logout
    *
    * @param originalRequest The original request that failed with 401
+   * @param requestServerId The server connection config the request was made for
    * @param httpClient The HTTP client to use for the request
    * @param callback The callback to return the response
    */
-  private fun handleTokenRefresh(originalRequest: Request, httpClient: OkHttpClient?, callback: (JSObject) -> Unit) {
+  private fun handleTokenRefresh(originalRequest: Request, requestServerId: String, httpClient: OkHttpClient?, callback: (JSObject) -> Unit) {
     try {
       AbsLogger.info(tag, "handleTokenRefresh: Attempting to refresh auth tokens for server ${DeviceManager.serverConnectionConfigString}")
 
@@ -183,6 +188,15 @@ class ApiHandler(var ctx:Context) {
         AbsLogger.error(tag, "handleTokenRefresh: Unable to refresh auth tokens. No server connection config ID")
         val errorObj = JSObject()
         errorObj.put("error", "No server connection available")
+        callback(errorObj)
+        return
+      }
+
+      // Only the connected server's login can be refreshed here, so only retry requests made for it
+      if (requestServerId != serverConnectionConfigId) {
+        AbsLogger.info(tag, "handleTokenRefresh: Not refreshing, the request was for a server that is not connected")
+        val errorObj = JSObject()
+        errorObj.put("error", "Not connected to the server of this request")
         callback(errorObj)
         return
       }
@@ -281,6 +295,13 @@ class ApiHandler(var ctx:Context) {
       if (newRefreshToken != secureStorage.getRefreshToken(serverConnectionConfigId)) {
         secureStorage.storeRefreshToken(serverConnectionConfigId, newRefreshToken)
         Log.d(tag, "updateTokens: Updated refresh token in secure storage")
+      }
+
+      // The user may have connected to another server while this one was refreshing
+      if (DeviceManager.serverConnectionConfigId != serverConnectionConfigId) {
+        DeviceManager.getServerConnectionConfig(serverConnectionConfigId)?.token = newAccessToken
+        DeviceManager.dbManager.saveDeviceData(DeviceManager.deviceData)
+        return
       }
 
       // Update the access token in the current server connection config
