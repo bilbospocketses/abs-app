@@ -81,12 +81,24 @@ apk_min_sdk() {
 }
 
 # signer_at APK API_LEVEL prints the SHA-256 of the one certificate that API level sees.
+# When the keys differ by Android version, apksigner lists each signer with its range:
+#   Signer (minSdkVersion=33, maxSdkVersion=2147483647) certificate SHA-256 digest: ...
 signer_at() {
-  local apksigner out digests
+  local apksigner out line digests=''
+  local ranged='^Signer \(minSdkVersion=([0-9]+), maxSdkVersion=([0-9]+)\) certificate SHA-256 digest: ([0-9a-f]{64})$'
+  local plain='^Signer #[0-9]+ certificate SHA-256 digest: ([0-9a-f]{64})$'
   apksigner="$(build_tool apksigner)" || exit 1
   out="$(quiet "$apksigner" verify --print-certs --min-sdk-version "$2" --max-sdk-version "$2" "$1")" ||
     die "$1 does not verify on API level $2"
-  digests="$(sed -nE 's/^.*certificate SHA-256 digest: ([0-9a-f]{64})$/\1/p' <<<"$out" | sort -u)"
+  while IFS= read -r line; do
+    if [[ "$line" =~ $ranged ]]; then
+      if [ "$2" -ge "${BASH_REMATCH[1]}" ] && [ "$2" -le "${BASH_REMATCH[2]}" ]; then
+        digests+="${BASH_REMATCH[3]}"
+      fi
+    elif [[ "$line" =~ $plain ]]; then
+      digests+="${BASH_REMATCH[1]}"
+    fi
+  done <<<"$out"
   is_sha256 "$digests" || die "$1 does not have exactly one signer on API level $2"
   echo "$digests"
 }

@@ -5,7 +5,8 @@
 set -uo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 . "$here/lib.sh"
-EXPECTED_CASES=59
+. "$here/tests/common.sh"
+EXPECTED_CASES=61
 
 work="$1"
 [ -n "$work" ] || die 'usage: run-tests.sh NEW_WORK_DIR'
@@ -16,10 +17,8 @@ mkdir "$TMPDIR" "$work/bin" "$work/tools" "$work/releases"
 
 real_tools="$(dirname "$(build_tool apksigner)")" || exit 1
 real_keytool="$(command -v keytool)" || die 'keytool not found; set JAVA_HOME'
-android_jar="$(find "$ANDROID_HOME/platforms" -maxdepth 2 -name android.jar | sort -V | tail -n 1)"
-require_file "$android_jar"
 PATH="$(dirname "$real_keytool"):$PATH"
-unset JAVA_HOME GITHUB_ACTIONS
+unset JAVA_HOME GITHUB_ACTIONS RUNNER_TEMP
 
 # Every argument list the scripts hand to a tool is logged, to prove no password is in one.
 for tool in apksigner aapt2 zipalign keytool; do
@@ -92,15 +91,6 @@ refuses() {
   fi
 }
 
-# make_apk FILE VERSION_CODE VERSION_NAME [PACKAGE] [APPLICATION_ATTRIBUTES]
-make_apk() {
-  printf '<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="%s"><application android:hasCode="false" %s/></manifest>' \
-    "${4:-$PACKAGE_NAME}" "${5:-}" >"$work/AndroidManifest.xml"
-  "$real_tools/aapt2" link -o "$1" --manifest "$work/AndroidManifest.xml" -I "$android_jar" \
-    --min-sdk-version 24 --target-sdk-version 35 --version-code "$2" --version-name "$3" ||
-    die "cannot make test APK $1"
-}
-
 echo '== keys'
 old_cert="$("$here/throwaway-old-key.sh" "$work/old")" || die 'no throwaway key'
 prepare=("$here/prepare-signing-keys.sh" --old-keystore "$work/old/debug.keystore" --old-password-file "$work/old/password")
@@ -148,14 +138,6 @@ refuses 'refuses an empty section' 'no text' "$here/release-notes.sh" "$repo/CHA
 refuses 'refuses a missing section' 'no text' "$here/release-notes.sh" "$repo/CHANGELOG.md" 9.9.9
 
 echo '== signing'
-load_keys() {
-  RELEASE_OLD_KEYSTORE_B64="$(base64 -w0 "$1/old.p12")"
-  RELEASE_OLD_KEYSTORE_PASSWORD="$(cat "$1/old.password")"
-  RELEASE_NEW_KEYSTORE_B64="$(base64 -w0 "$1/new.p12")"
-  RELEASE_NEW_KEYSTORE_PASSWORD="$(cat "$1/new.password")"
-  RELEASE_LINEAGE_B64="$(base64 -w0 "$1/lineage.bin")"
-  export RELEASE_OLD_KEYSTORE_B64 RELEASE_OLD_KEYSTORE_PASSWORD RELEASE_NEW_KEYSTORE_B64 RELEASE_NEW_KEYSTORE_PASSWORD RELEASE_LINEAGE_B64
-}
 make_apk "$work/raw.apk" 1000012 1.0.12
 load_keys "$work/keys"
 for name in RELEASE_OLD_KEYSTORE_B64 RELEASE_OLD_KEYSTORE_PASSWORD RELEASE_NEW_KEYSTORE_B64 RELEASE_NEW_KEYSTORE_PASSWORD RELEASE_LINEAGE_B64; do
@@ -171,14 +153,10 @@ accepts 'signs with both keys' "$here/sign-apk.sh" "$work/raw.apk" "$work/good.a
 accepts 'leaves no key files behind' test -z "$(find "$TMPDIR" -name 'signing.*')"
 
 echo '== verifying'
+printf 'OLD_CERT_SHA256=%s\nNEW_CERT_SHA256=\n' "$old_cert" >"$work/unpinned.env"
 verify() { "$here/verify-apk.sh" "$1" "${2:-1.0.12}" "${3:-$certs}"; }
 accepts 'accepts the signed APK' verify "$work/good.apk"
-sed 's/^/      /' "$work/output"
-# sign_plain IN OUT KEY_DIR old|new: one key, no history.
-sign_plain() {
-  "$real_tools/apksigner" sign --in "$1" --out "$2" --ks "$3/$4.p12" --ks-pass "file:$3/$4.password" 2>/dev/null ||
-    die "cannot make $2"
-}
+command grep 'signer on' "$work/output"
 sign_plain "$work/raw.apk" "$work/old-only.apk" "$work/keys" old
 refuses 'refuses an APK signed with only the old key' 'API level 33 (new key)' verify "$work/old-only.apk"
 sign_plain "$work/raw.apk" "$work/new-only.apk" "$work/keys" new
@@ -194,7 +172,7 @@ refuses 'refuses a history that lets the old key return' 'lets the old key repla
 refuses 'refuses an unsigned APK' 'does not verify' verify "$work/raw.apk"
 refuses 'refuses another version' "expected '1.0.13'" verify "$work/good.apk" 1.0.13
 refuses 'refuses other certificates' 'API level 24 (old key)' verify "$work/good.apk" 1.0.12 "$work/other-keys/certificates.env"
-refuses 'refuses while no release key is pinned' 'NEW_CERT_SHA256 is not set' verify "$work/good.apk" 1.0.12 <(printf 'OLD_CERT_SHA256=%s\nNEW_CERT_SHA256=\n' "$old_cert")
+refuses 'refuses while no release key is pinned' 'NEW_CERT_SHA256 is not set' verify "$work/good.apk" 1.0.12 "$work/unpinned.env"
 make_apk "$work/other-package.apk" 1000012 1.0.12 com.example.other
 "$here/sign-apk.sh" "$work/other-package.apk" "$work/other-package-signed.apk" >/dev/null || die 'cannot sign other-package'
 refuses 'refuses another package name' 'package name' verify "$work/other-package-signed.apk"
