@@ -26,24 +26,11 @@ class FolderScanner(var ctx: Context) {
     return "local_" + DeviceManager.getBase64Id(mediaItemId)
   }
 
-  /**
-   * True if a part that failed is in the book saved by an earlier download. That book then stays as
-   * it is, instead of being replaced by one without that part.
-   */
-  private fun keepSavedBook(downloadItem: DownloadItem, localLibraryItemId: String): Boolean {
-    if (downloadItem.mediaType != "book") return false
-    val failedParts = downloadItem.downloadItemParts.filter { it.failed }
-    if (failedParts.isEmpty()) return false
-    val savedFiles = DeviceManager.dbManager.getLocalLibraryItem(localLibraryItemId)?.localFiles
-    return savedFiles?.any { file -> failedParts.any { it.filename == file.filename } } == true
-  }
-
   private fun scanInternalDownloadItem(
           downloadItem: DownloadItem,
           cb: (DownloadItemScanResult?) -> Unit
   ) {
     val localLibraryItemId = "local_${downloadItem.libraryItemId}"
-    if (keepSavedBook(downloadItem, localLibraryItemId)) return cb(null)
 
     var localEpisodeId: String? = null
     var localLibraryItem: LocalLibraryItem?
@@ -294,6 +281,17 @@ class FolderScanner(var ctx: Context) {
 
   // Scan item after download and create local library item
   fun scanDownloadItem(downloadItem: DownloadItem, cb: (DownloadItemScanResult?) -> Unit) {
+    // Without all of its audio and ebook files the download has failed: nothing is added, and what
+    // an earlier download saved stays as it is. Only the cover may be missing.
+    val failedPart =
+            downloadItem.downloadItemParts.find {
+              it.failed && (it.audioTrack != null || it.ebookFile != null)
+            }
+    if (failedPart != null) {
+      Log.e(tag, "scanDownloadItem: Not adding ${downloadItem.itemTitle}, ${failedPart.filename} failed")
+      return cb(null)
+    }
+
     // If downloading to internal storage handle separately
     if (downloadItem.isInternalStorage) {
       scanInternalDownloadItem(downloadItem, cb)
@@ -334,7 +332,6 @@ class FolderScanner(var ctx: Context) {
             tag,
             "scanDownloadItem starting for ${downloadItem.itemFolderPath} | ${df.uri} | Item Folder Id:$itemFolderId | LLI Id:$localLibraryItemId"
     )
-    if (keepSavedBook(downloadItem, localLibraryItemId)) return cb(null)
 
     // Search for files in media item folder
     // m4b files showing as mimeType application/octet-stream on Android 10 and earlier see #154

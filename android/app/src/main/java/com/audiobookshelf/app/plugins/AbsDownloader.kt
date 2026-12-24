@@ -229,7 +229,9 @@ class AbsDownloader : Plugin() {
         destinationFile = File("$tempFolderPath/$destinationFilename")
         finalDestinationFile = File("$itemFolderPath/$destinationFilename")
 
-        if (finalDestinationFile.exists()) {
+        // A cover file alone can be left over from a download that failed
+        val hasCover = DeviceManager.dbManager.getLocalLibraryItemsInFolder(localFolder.id).any { it.libraryItemId == libraryItem.id && it.coverAbsolutePath != null }
+        if (hasCover && finalDestinationFile.exists()) {
           Log.d(tag, "Podcast cover already exists - not downloading cover again")
         } else {
           downloadItemPart = DownloadItemPart.make(downloadItem.id, destinationFilename,coverFileSize,destinationFile,finalDestinationFile,podcastTitle,serverPath,localFolder,null,null,null)

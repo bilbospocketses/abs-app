@@ -8,6 +8,7 @@ import androidx.documentfile.provider.DocumentFile
 import com.anggrayudi.storage.callback.FileCallback
 import com.anggrayudi.storage.file.DocumentFileCompat
 import com.anggrayudi.storage.file.MimeType
+import com.anggrayudi.storage.file.child
 import com.anggrayudi.storage.file.getAbsolutePath
 import com.anggrayudi.storage.file.moveFileTo
 import com.anggrayudi.storage.media.FileDescription
@@ -360,6 +361,7 @@ class DownloadItemManager(
 
               override fun onCompleted(result: Any) {
                 Log.d(tag, "DOWNLOAD: FILE MOVE COMPLETED")
+                var hasItsName = false // The scan finds the file by its name
                 attempt("Renaming the moved file") {
                   val resultDocFile = result as DocumentFile
                   Log.d(
@@ -370,14 +372,18 @@ class DownloadItemManager(
                   // Rename to fix appended .mp3 on m4b/m4a files
                   //  REF: https://github.com/anggrayudi/SimpleStorage/issues/94
                   val docNameLowerCase = resultDocFile.name?.lowercase(Locale.getDefault()) ?: ""
-                  if (docNameLowerCase.endsWith(".m4b.mp3") || docNameLowerCase.endsWith(".m4a.mp3")
-                  ) {
-                    resultDocFile.renameTo(downloadItemPart.filename)
-                  }
+                  hasItsName =
+                          if (docNameLowerCase.endsWith(".m4b.mp3") ||
+                                          docNameLowerCase.endsWith(".m4a.mp3")
+                          ) {
+                            resultDocFile.renameTo(downloadItemPart.filename)
+                          } else {
+                            true
+                          }
                 }
 
                 downloadItemPart.moved = true
-                finishPart(downloadItemPart)
+                finishPart(downloadItemPart, !hasItsName)
               }
             }
 
@@ -389,7 +395,13 @@ class DownloadItemManager(
       finishPart(downloadItemPart, true)
     } else {
       synchronized(lock) { downloadItemPart.isMoving = true }
-      File(downloadItemPart.finalDestinationPath).delete() // An earlier copy, replaced only now
+      // Delete an earlier copy, replaced only now. If it stayed, the new file would get another name.
+      // Android can hide it from File while the access to the chosen folder still reaches it.
+      if (!File(downloadItemPart.finalDestinationPath).delete()) {
+        localFolderFile
+                .child(context, "${downloadItemPart.finalDestinationSubfolder}/${downloadItemPart.filename}")
+                ?.delete()
+      }
       val mimetype = if (downloadItemPart.audioTrack != null) MimeType.AUDIO else MimeType.IMAGE
       val fileDescription =
               FileDescription(
