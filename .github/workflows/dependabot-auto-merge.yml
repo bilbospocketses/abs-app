@@ -23,9 +23,10 @@ name: Dependabot auto-merge
 
 on: pull_request
 
-# Runs for one Dependabot PR wait in line and none is cut off midway: a re-run for an old
-# commit must not stop the run that judges the current one. Other PRs skip the job, so each
-# of their runs gets a group of its own.
+# Runs for one Dependabot PR go one at a time and none is cut off midway: a re-run for an old
+# commit must not stop the run that judges the current one. GitHub keeps only the newest
+# waiting run and cancels an older waiting one; that shows as a canceled check, which does not
+# count as passed. Other PRs skip the job, so each of their runs gets a group of its own.
 concurrency:
   group: dependabot-auto-merge-${{ github.event.pull_request.user.login == 'dependabot[bot]' && github.event.pull_request.number || github.run_id }}
   cancel-in-progress: false
@@ -48,8 +49,10 @@ jobs:
       # The event is a snapshot: by now the PR may be closed or have a newer commit, and a
       # re-run always carries the old commit. Such a run must change nothing.
       # Auto-merge armed for an earlier commit is switched off before this one is judged.
-      # When a person pushes to the PR, reopens it or re-runs this job, it stays off: merging is
-      # then up to them. A re-run keeps the first run's actor; triggering_actor is who started it.
+      # When a person pushes to the PR, reopens it or re-runs this job, it stays off for that
+      # commit and the bumps are not judged: the job passes, and merging is up to them. That
+      # includes re-running a failed run. Dependabot's next push is judged as usual.
+      # A re-run keeps the first run's actor; triggering_actor is who started it.
       - name: Check the commit is current and disarm auto-merge
         id: current
         run: |
@@ -63,7 +66,7 @@ jobs:
             gh pr merge --disable-auto "$PR_URL"
           fi
           if [ "$ACTOR" != "dependabot[bot]" ] || [ "$TRIGGERING_ACTOR" != "dependabot[bot]" ]; then
-            echo "Not started by Dependabot -- auto-merge is off, merge by hand."
+            echo "Started by $TRIGGERING_ACTOR (first run: $ACTOR), not by Dependabot alone -- auto-merge is off and the bumps were NOT checked. Review them and merge by hand."
             echo "current=false" >> "$GITHUB_OUTPUT"
             exit 0
           fi
