@@ -50,6 +50,10 @@ updates:
         update-types: ["version-update:semver-major"]
       - dependency-name: "@nuxtjs/*"
         update-types: ["version-update:semver-major"]
+      # epubjs 0.4.x is an abandoned 2018 rewrite with a different API: it breaks the
+      # EPUB reader. 0.3.93 (2022) is the newest usable release and npm's `latest`.
+      - dependency-name: "epubjs"
+        versions: [">=0.4.0"]
     # Batch all minor + patch bumps into ONE weekly PR. @capacitor/* core + plugins
     # must share a version and @nuxtjs/* move together; a split bump ERESOLVEs on
     # the peer mismatch. Grouping keeps them in lockstep. Majors still open
