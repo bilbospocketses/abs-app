@@ -126,6 +126,19 @@
   border-radius: 50%;
 }
 
+/* ── Landscape player: start the cover below the close button, whose focus ring
+   ends at 64px, and give the title the same side padding as the progress bars ── */
+@media (orientation: landscape) {
+  .android-tv .fullscreen .cover-wrapper {
+    top: 72px;
+    height: calc(100% - 107px) !important;
+  }
+  .android-tv .fullscreen .title-author-texts {
+    padding-left: 24px;
+    padding-right: 24px;
+  }
+}
+
 /* ── Loading-overlay dots follow the chosen focus color (TV only, #20) ── */
 .android-tv .tv-focus-dots > div {
   background-color: var(--tv-focus-color) !important;
