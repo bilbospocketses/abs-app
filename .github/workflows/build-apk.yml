@@ -4,15 +4,10 @@ on:
   push:
     branches:
       - android-tv-dpad-navigation
-    paths-ignore:
-      - 'ios/**'
-      - 'readme.md'
+  # No paths filter: this check is required, and a skipped required check blocks the merge.
   pull_request:
     branches:
       - android-tv-dpad-navigation
-    paths-ignore:
-      - 'ios/**'
-      - 'readme.md'
   workflow_dispatch: {}
 jobs:
   main:

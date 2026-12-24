@@ -4,8 +4,8 @@ name: Dependabot auto-merge
 # a known patch bump, or a known minor bump of a 1.x or later version. Everything else,
 # security updates included, is labeled needs-manual-review and left for a human:
 #   - major bumps
-#   - 0.x minor bumps: under semver a 0.x minor may break its users, and the only
-#     required check is a build. epubjs 0.3 -> 0.4 merged this way and broke the
+#   - 0.x minor bumps: under semver a 0.x minor may break its users, and no
+#     required check runs the app. epubjs 0.3 -> 0.4 merged this way and broke the
 #     EPUB reader.
 #   - bumps whose size Dependabot's metadata does not give
 #
@@ -13,7 +13,7 @@ name: Dependabot auto-merge
 #   - "Allow auto-merge"                 -> lets --auto queue the merge
 #   - "Automatically delete head branches" -> deletes the dependabot/* branch post-merge
 # The merge genuinely WAITS for CI because the dev-branch ruleset requires the
-# `main` status check (build-apk.yml).
+# `main` (build-apk.yml) and `american-spelling` status checks.
 #
 # Uses pull_request, not pull_request_target: GitHub blocks the latter on public
 # repos by default, which stopped every run at startup from 2026-12-11. A Dependabot
@@ -38,11 +38,13 @@ jobs:
         id: decide
         run: |
           eligible=$(jq -r '
-            length > 0 and all(.[];
+            type == "array" and length > 0 and all(.[];
               .updateType == "version-update:semver-patch"
-              or (.updateType == "version-update:semver-minor" and (.newVersion | test("^v?[1-9]"))))
+              or (.updateType == "version-update:semver-minor"
+                  and (.newVersion // "" | tostring | test("^v?[1-9][0-9]*(\\.|$)") and length < 40)))
           ' <<< "$DEPS")
-          jq -r '.[] | "\(.dependencyName): \(.prevVersion) -> \(.newVersion) (\(.updateType))"' <<< "$DEPS"
+          eligible="${eligible:-false}"
+          jq -r 'arrays | .[] | "\(.dependencyName): \(.prevVersion) -> \(.newVersion) (\(.updateType))"' <<< "$DEPS"
           echo "eligible=$eligible"
           echo "eligible=$eligible" >> "$GITHUB_OUTPUT"
         env:
@@ -68,8 +70,20 @@ jobs:
       - name: Hold for manual review
         if: ${{ steps.decide.outputs.eligible != 'true' }}
         run: |
+          pr=$(gh pr view "$PR_URL" --json state,labels,autoMergeRequest)
+          state=$(jq -r .state <<< "$pr")
+          if [ "$state" != "OPEN" ]; then
+            echo "PR is $state (not OPEN) -- nothing to hold."
+            exit 0
+          fi
+          # An earlier push may have been safe and armed auto-merge. The label does not
+          # stop a merge, so disarm it.
+          armed=$(jq -r '.autoMergeRequest != null' <<< "$pr")
+          if [ "$armed" = "true" ]; then
+            gh pr merge --disable-auto "$PR_URL"
+          fi
           # Runs again on every push to the PR; comment only the first time.
-          held=$(gh pr view "$PR_URL" --json labels --jq 'any(.labels[]; .name == "needs-manual-review")')
+          held=$(jq -r 'any(.labels[]; .name == "needs-manual-review")' <<< "$pr")
           if [ "$held" = "true" ]; then
             echo "Already labeled needs-manual-review."
             exit 0
