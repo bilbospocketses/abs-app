@@ -10,7 +10,7 @@ Entries below are quoted from `docs/PR_DESCRIPTION.md` where that file has a per
 
 ### Fixed
 
-- **fix: EPUB books open again** — a dependency update had moved `epubjs` from 0.3.93 to 0.4.2, an abandoned 2018 rewrite whose `ePub()` returns a Promise, so the reader failed before showing a page. Back on 0.3.93, and Dependabot no longer offers 0.4.x. No release shipped with the broken version. (`package.json`, `.github/dependabot.yml`)
+- **fix: EPUB books open again** — a dependency update had moved `epubjs` from 0.3.93 to 0.4.2, an abandoned 2018 rewrite whose `ePub()` returns a Promise, so the reader failed before showing a page. Back on 0.3.93, and Dependabot is told to skip 0.4.x for both version and security updates. The old `@xmldom/xmldom` 0.7 that 0.3.93 asks for is replaced by the maintained 0.8 line. No release shipped with the broken version. (`package.json`, `.github/dependabot.yml`)
 
 ### Changed
 

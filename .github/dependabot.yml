@@ -12,9 +12,9 @@
 # updates). Making the dev branch the default routes security PRs onto the dev
 # line too, so fixes reach shipped code and master stays a clean mirror.
 #
-# Every ecosystem targets android-tv-dpad-navigation explicitly so version
-# updates are unambiguous; security updates follow the default branch to the
-# same place. Cadence: weekly Monday 08:00 ET, capped at 5 open PRs/ecosystem.
+# gradle and github-actions name android-tv-dpad-navigation explicitly; npm leaves
+# target-branch out so that its ignore list also covers security updates. All of
+# them, and every security update, land on that same default branch. Cadence: weekly Monday 08:00 ET, capped at 5 open PRs/ecosystem.
 #
 # Auto-merge: .github/workflows/dependabot-auto-merge.yml enables --auto --squash
 # for patch/minor version bumps and ALL security updates on green CI; non-security
@@ -23,9 +23,10 @@
 version: 2
 updates:
   # --- Web layer (Nuxt 2 / Vue 2 / Capacitor) ---
+  # No target-branch here: setting one, even to the default branch, stops this block's
+  # settings (the ignore list below included) from applying to security updates.
   - package-ecosystem: "npm"
     directory: "/"
-    target-branch: "android-tv-dpad-navigation"
     schedule:
       interval: "weekly"
       day: "monday"
