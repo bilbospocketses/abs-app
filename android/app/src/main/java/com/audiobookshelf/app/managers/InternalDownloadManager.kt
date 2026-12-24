@@ -27,16 +27,16 @@ class InternalDownloadManager(
   }
 
   private class ActiveDownloadHandle : DownloadHandle {
-    private val cancelled = AtomicBoolean(false)
+    private val canceled = AtomicBoolean(false)
     private val activeCall = AtomicReference<Call?>()
 
     fun setCall(call: Call) {
       activeCall.set(call)
-      if (cancelled.get()) call.cancel()
+      if (canceled.get()) call.cancel()
     }
 
     override fun cancel() {
-      cancelled.set(true)
+      canceled.set(true)
       activeCall.get()?.cancel()
     }
   }

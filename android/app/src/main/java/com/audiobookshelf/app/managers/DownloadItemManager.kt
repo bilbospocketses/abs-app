@@ -169,7 +169,7 @@ class DownloadItemManager(
             } catch (e: Exception) {
               AbsLogger.error(
                       tag,
-                      "Could not delete cancelled SAF file ${part.filename}: ${e.message}"
+                      "Could not delete canceled SAF file ${part.filename}: ${e.message}"
               )
             }
           }
