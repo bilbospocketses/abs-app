@@ -14,8 +14,9 @@
 import { tvContext } from '../context.js'
 import { getScrollBehavior, scrollParentToReveal, findPageScrollContainer } from '../scrollHelpers.js'
 import { isVisible } from '../visibility.js'
+import { getActiveOverlay } from '../overlayFocus.js'
 import { findShelfCard } from '../selectors.js'
-import { findHorizontalTarget, findVerticalTarget, findShelfVerticalTarget, rememberGridCol, rememberGridRow } from '../spatialNav.js'
+import { findHorizontalTarget, findVerticalTarget, findShelfVerticalTarget, findNearestControl, rememberGridCol, rememberGridRow } from '../spatialNav.js'
 import { isFocusLost, takeCheckpoint, hasPressedKeySince } from '../userActivity.js'
 
 // Suppress focusout recovery until callback has run. There is one timer for all
@@ -30,20 +31,35 @@ function holdNavGuard(callback, delay) {
   }, delay)
 }
 
+// Nothing has focus and the card it was on is not coming back: take the visible
+// card closest to where it was, so the user is never left without a focus ring.
+function focusNearestCard() {
+  if (getActiveOverlay()) return
+  const container = findPageScrollContainer()
+  const nearest = container && findNearestControl(container)
+  if (!nearest) return
+  const target = findShelfCard(nearest) || nearest
+  rememberGridRow(target)
+  target.focus({ preventScroll: true })
+  tvContext.lastFocusRect = target.getBoundingClientRect()
+}
+
 // The virtualizer may remount cards during scroll, which can drop focus.
 // Re-find and re-focus the target card after the scroll settles, and wait a
 // little longer if the card is not back yet.
 function refocusAfterSettle(targetId, delay = 500, retries = 4) {
   holdNavGuard(() => {
-    if (!targetId || !isFocusLost()) return
+    if (!isFocusLost()) return
     // Prefer the visible instance (stale orphans may share the same ID)
-    const matches = Array.from(document.querySelectorAll('#' + tvContext.cssEscape(targetId)))
+    const matches = targetId ? Array.from(document.querySelectorAll('#' + tvContext.cssEscape(targetId))) : []
     const refound = matches.find((m) => isVisible(m))
     if (refound) {
       refound.focus({ preventScroll: true })
       tvContext.lastFocusRect = refound.getBoundingClientRect()
-    } else if (retries > 0) {
+    } else if (targetId && retries > 0) {
       refocusAfterSettle(targetId, 250, retries - 1)
+    } else {
+      focusNearestCard()
     }
   }, delay)
 }
@@ -124,6 +140,7 @@ export function handleGridNav(event, key) {
       if (hasPressedKeySince(checkpoint)) return
       const retryTarget = moveVertically(key)
       if (retryTarget) refocusAfterSettle(retryTarget.id)
+      else if (isFocusLost()) focusNearestCard()
     }, 500)
     return true
   }

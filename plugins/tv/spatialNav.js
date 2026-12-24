@@ -240,10 +240,24 @@ export function findShelfVerticalTarget(direction) {
   if (targetRow < 0) return null
 
   const targetIndex = targetRow * itemsPerRow + intendedCol
-  const targetCard = document.getElementById(prefix + targetIndex)
-  if (!targetCard) return null // not mounted yet / past the end — caller handles it
+  const targetCard = document.getElementById(prefix + targetIndex) || mountShelfCard(targetRow, prefix + targetIndex)
+  if (!targetCard) return null // past the end — caller handles it
 
   return { card: targetCard, index: targetIndex, col: intendedCol, prefix }
+}
+
+// LazyBookshelf mounts cards when it hears that its container scrolled, and the
+// browser reports that once per drawn frame. A held key on a slow TV sends several
+// presses per frame, so focus can reach the end of the mounted rows. Then scroll to
+// the row and tell LazyBookshelf at once, so there is a card to move focus to.
+// The row focus is on now stays mounted: it is the neighbor of the new one.
+function mountShelfCard(row, cardId) {
+  const shelf = document.getElementById('shelf-' + row)
+  const container = document.getElementById('bookshelf-wrapper')
+  if (!shelf || !container) return null
+  container.scrollTop += shelf.getBoundingClientRect().top - container.getBoundingClientRect().top - 10
+  container.dispatchEvent(new Event('scroll'))
+  return document.getElementById(cardId)
 }
 
 // Record a focused card's column as the INTENDED column (plus index + prefix).
