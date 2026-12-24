@@ -7,7 +7,7 @@ set -uo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 . "$here/lib.sh"
 . "$here/tests/common.sh"
-EXPECTED_CASES=85
+EXPECTED_CASES=88
 
 work="$1"
 [ -n "$work" ] || die 'usage: run-tests.sh NEW_WORK_DIR'
@@ -100,10 +100,12 @@ case "$*" in
 esac
 STUB
 # shellcheck disable=SC2016
-printf '#!/usr/bin/env bash\n[ -e "$2/mounted" ]\n' >"$work/bin/mountpoint"
-chmod +x "$work/bin/busctl" "$work/bin/kwallet-query" "$work/bin/mountpoint"
+# The backup drive is $work/disk, mounted while $work/disk/mounted exists; everything else is on /.
+printf '#!/usr/bin/env bash\ncase "$5/" in "%s"/*) [ ! -e "%s/mounted" ] || { echo "%s"; exit; } ;; esac\necho /\n' \
+  "$work/disk" "$work/disk" "$work/disk" >"$work/bin/findmnt"
+chmod +x "$work/bin/busctl" "$work/bin/kwallet-query" "$work/bin/findmnt"
 PATH="$work/tools:$work/bin:$PATH"
-for tool in gh busctl kwallet-query mountpoint; do
+for tool in gh busctl kwallet-query findmnt; do
   [ "$(command -v "$tool")" = "$work/bin/$tool" ] || die "the tests would use the real $tool"
 done
 
@@ -269,13 +271,16 @@ echo '== backup and GitHub secrets'
 unset "${!RELEASE_@}"
 secrets() { "$here/set-github-secrets.sh" --dir "$work/keys" --slug o/r; }
 disk="$work/disk" entry="$FAKE_WALLET/entry"
+file="$disk/local/abs-app-signing/release-keys.tar.gpg"
 mkdir "$disk"
-backup() { ENV_LOG="$work/backup-env.log" "$here/backup-signing-keys.sh" --dir "$work/keys" --disk "${1:-$disk}"; }
-check() { ENV_LOG="$work/backup-env.log" "$here/check-signing-backup.sh" --disk "$disk" --certificates "${1:-$certs}"; }
-file="$disk/abs-app-signing/release-keys.tar.gpg"
+backup() { ENV_LOG="$work/backup-env.log" "$here/backup-signing-keys.sh" --dir "$work/keys" --out "${1:-$file}"; }
+check() { ENV_LOG="$work/backup-env.log" "$here/check-signing-backup.sh" --file "$file" --certificates "${1:-$certs}"; }
 refuses 'sets no secret before a backup exists' 'back the keys up first' secrets
-refuses 'refuses when the backup disk is not mounted' 'is not mounted' backup
+refuses 'refuses when the backup drive is not mounted' 'is the backup drive mounted?' backup
 touch "$disk/mounted"
+refuses 'refuses a backup on the system disk' 'not on a separate drive' backup "$work/keys.tar.gpg"
+refuses 'refuses a relative path' 'full path' backup keys.tar.gpg
+refuses 'needs to be told where the backup goes' '--out are required' "$here/backup-signing-keys.sh" --dir "$work/keys"
 touch "$FAKE_WALLET/locked"
 refuses 'stops when the wallet is locked' 'is locked' backup
 rm "$FAKE_WALLET/locked"
@@ -291,7 +296,7 @@ accepts 'and does not change it' test "$(cat "$entry")" = 'something else'
 touch "$FAKE_WALLET/unreadable"
 refuses 'does not replace an entry it cannot read' 'cannot read the wallet entry' backup
 rm "$FAKE_WALLET/unreadable"
-accepts 'none of these wrote a backup' test ! -e "$disk/abs-app-signing"
+accepts 'none of these wrote a backup' test ! -e "$disk/local"
 rm "$entry"
 accepts 'makes a password and writes a backup' backup
 cp "$work/output" "$work/backup.output"
@@ -312,13 +317,10 @@ cp "$file" "$work/good.gpg"
 head -c 3000 "$work/good.gpg" >"$file"
 refuses 'the check refuses a damaged backup' 'does not open' check
 cp "$work/good.gpg" "$file"
-mkdir "$work/disk2"
-touch "$work/disk2/mounted"
 printf placeholder >"$entry"
-accepts 'finishes a password that was interrupted' backup "$work/disk2"
+accepts 'finishes a password that was interrupted' backup "$disk/second.tar.gpg"
 cp "$work/backup.password" "$entry"
-rm "$work/disk2/abs-app-signing/release-keys.tar.gpg"
-accepts 'a second backup' backup "$work/disk2"
+accepts 'a later backup' backup "$disk/third.tar.gpg"
 accepts 'keeps the same password' cmp "$entry" "$work/backup.password"
 accepts 'no window was opened' test ! -e "$FAKE_WALLET/prompted"
 accepts 'no decrypted key is left behind' test -z "$(find "$XDG_RUNTIME_DIR" "$disk" -name '*.p12' -o -name '*.partial' -o -name 'abs-app-backup.*')"

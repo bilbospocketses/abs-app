@@ -1,25 +1,24 @@
 #!/usr/bin/env bash
 # Proves that the key backup opens and holds the expected, working keys. Changes nothing and prints no secret.
-#   check-signing-backup.sh [--certificates FILE] [--disk DIR]
+#   check-signing-backup.sh --file FILE.tar.gpg [--certificates FILE]
 # The password comes from the KDE wallet. If the wallet is locked, it stops and says so.
-# backup-signing-keys.sh also uses --file (a backup elsewhere) and --same-as (the keys it must equal).
+# backup-signing-keys.sh also uses --same-as, the folder whose keys the backup must equal.
 set -euo pipefail
 . "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 . "$(dirname "${BASH_SOURCE[0]}")/backup-lib.sh"
 
-certificates="$(dirname "${BASH_SOURCE[0]}")/certificates.env" disk='/mnt/backups' backup_file='' same_as=''
+certificates="$(dirname "${BASH_SOURCE[0]}")/certificates.env" backup_file='' same_as=''
 while [ $# -gt 0 ]; do
   [ $# -ge 2 ] || die "missing value for $1"
   case "$1" in
     --certificates) certificates="$2" ;;
-    --disk) disk="$2" ;;
     --file) backup_file="$2" ;;
     --same-as) same_as="$2" ;;
     *) die "unknown option $1" ;;
   esac
   shift 2
 done
-[ -n "$backup_file" ] || locate_backup "$disk"
+[ -n "$backup_file" ] || die '--file is required'
 require_file "$backup_file"
 load_certificates "$certificates"
 load_backup_password

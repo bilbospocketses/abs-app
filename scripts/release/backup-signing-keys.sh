@@ -1,25 +1,25 @@
 #!/usr/bin/env bash
-# Writes the encrypted key backup to the backup disk, then opens it again to prove it works.
-#   backup-signing-keys.sh --dir KEY_DIR [--disk DIR]
-# The file is abs-app-signing/release-keys.tar.gpg on /mnt/backups. Its password is made here and kept in the
-# KDE wallet, entry Passwords/abs-app-release-key-backup. If the wallet is locked, it stops and says so.
+# Writes the encrypted key backup to the backup drive, then opens it again to prove it works.
+#   backup-signing-keys.sh --dir KEY_DIR --out FILE.tar.gpg
+# The password is made here and kept in the KDE wallet, entry Passwords/abs-app-release-key-backup.
+# If the wallet is locked or the drive is not mounted, it stops and says so.
 set -euo pipefail
 . "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 . "$(dirname "${BASH_SOURCE[0]}")/backup-lib.sh"
 
-dir='' disk='/mnt/backups'
+dir='' backup_file=''
 while [ $# -gt 0 ]; do
   [ $# -ge 2 ] || die "missing value for $1"
   case "$1" in
     --dir) dir="$2" ;;
-    --disk) disk="$2" ;;
+    --out) backup_file="$2" ;;
     *) die "unknown option $1" ;;
   esac
   shift 2
 done
-[ -n "$dir" ] || die '--dir is required'
+[ -n "$dir" ] && [ -n "$backup_file" ] || die '--dir and --out are required'
 for file in "${KEY_FILES[@]}"; do require_file "$dir/$file"; done
-locate_backup "$disk"
+require_drive "$backup_file"
 [ ! -e "$backup_file" ] || die "$backup_file already exists; a backup is never overwritten"
 
 create_backup_password

@@ -42,17 +42,20 @@ Both groups update normally. Android supports rotation from version 9, but its d
 
 ## Set up the keys (once)
 
-These commands never print a password. `KEYS` must be a new folder that nobody else can read, outside any repo.
+These commands never print a password. `KEYS` must be a new folder. Keep it in memory, as below, so that no nightly backup copies the unencrypted keys; it is gone after a logout or restart, and the encrypted backup brings it back.
+
+`BACKUP` is a file on the backup drive, in a folder that is not uploaded anywhere.
 
 ```bash
 export ANDROID_HOME=~/Android/Sdk JAVA_HOME=/path/to/jdk
-KEYS=~/.local/share/abs-app-signing
+KEYS="$XDG_RUNTIME_DIR/abs-app-signing"
+BACKUP=<backup drive>/<folder>/release-keys.tar.gpg
 
 # 1. Create the release key and the old key's proof for it.
 scripts/release/prepare-signing-keys.sh --old-keystore <old keystore> --old-password-file <file> --out "$KEYS"
 
-# 2. Back everything up to /mnt/backups. The backup is opened again as a check.
-scripts/release/backup-signing-keys.sh --dir "$KEYS"
+# 2. Back everything up to the backup drive. The backup is opened again as a check.
+scripts/release/backup-signing-keys.sh --dir "$KEYS" --out "$BACKUP"
 
 # 3. Create the GitHub environment and its five secrets.
 scripts/release/set-github-secrets.sh --dir "$KEYS" --slug bilbospocketses/abs-app
@@ -64,21 +67,21 @@ GitHub never gives a secret back, so the backup is the only copy once `KEYS` is 
 
 ## The backup
 
-The backup is `/mnt/backups/abs-app-signing/release-keys.tar.gpg`. Step 2 makes its password and keeps it in the KDE wallet, entry `Passwords/abs-app-release-key-backup`. The file is useless without that entry.
+Step 2 refuses a file that is not on a separate, mounted drive. It makes the password and keeps it in the KDE wallet, entry `Passwords/abs-app-release-key-backup`. The backup is useless without that entry.
 
 The scripts never open a window. If the wallet is locked, they stop and say so: unlock it and run them again.
 
 Check at any time that the backup opens and holds the expected, working keys (once `NEW_CERT_SHA256` is committed):
 
 ```bash
-scripts/release/check-signing-backup.sh
+scripts/release/check-signing-backup.sh --file "$BACKUP"
 ```
 
 To restore the keys to a new, private folder:
 
 ```bash
 kwallet-query -f Passwords -r abs-app-release-key-backup kdewallet |
-  gpg --batch --pinentry-mode loopback --passphrase-fd 0 --decrypt /mnt/backups/abs-app-signing/release-keys.tar.gpg |
+  gpg --batch --pinentry-mode loopback --passphrase-fd 0 --decrypt "$BACKUP" |
   tar -x -C <new folder>
 ```
 

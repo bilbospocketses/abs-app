@@ -86,8 +86,16 @@ remove_private_work() {
   find "$work" -depth -delete
 }
 
-# Sets backup_file, after checking that the backup disk is there and not just an empty folder.
-locate_backup() {
-  mountpoint -q "$1" || die "$1 is not mounted"
-  backup_file="$1/abs-app-signing/release-keys.tar.gpg"
+# require_drive FILE: stops when FILE would be on the system disk, which is also what an unmounted drive's
+# empty folder looks like.
+require_drive() {
+  local folder drive home
+  [[ "$1" == /* ]] || die "give the backup's full path, not '$1'"
+  folder="$(dirname "$1")"
+  while [ ! -d "$folder" ]; do folder="$(dirname "$folder")"; done
+  drive="$(findmnt -n -o TARGET -T "$folder")" || die "cannot tell which drive holds $1"
+  home="$(findmnt -n -o TARGET -T "$HOME")" || die 'cannot tell which drive holds the home folder'
+  if [ "$drive" = / ] || [ "$drive" = "$home" ]; then
+    die "$1 is not on a separate drive; is the backup drive mounted?"
+  fi
 }
