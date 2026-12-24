@@ -8,6 +8,10 @@ Entries below are quoted from `docs/PR_DESCRIPTION.md` where that file has a per
 
 ## [Unreleased]
 
+### Fixed
+
+- **fix(tv): leaving the app no longer breaks sign-in, folder choice, downloads or progress** — on Android TV the app closes itself when you leave it, and it also did so when it opened another screen itself. OpenID sign-in could not finish, a chosen download folder was lost, and a running download was dropped. The app now stays open, with audio paused, while it waits for a screen it opened or for a download, and closes when the last download ends. Before closing it saves the current position on the device, so up to 15 seconds of progress, or a seek made while paused, is no longer lost. (`MainActivity.kt`, `DownloadItemManager.kt`, `MediaProgressSyncer.kt`)
+
 ### Changed
 
 - **docs: open the whole upstream series instead of gating it in waves** — `docs/PR_DECOMPOSITION_PLAN.md` no longer describes the three sequential waves it was originally planned around. PRs 1-4 opened 2026-06-06 and sat 11 weeks with zero maintainer engagement, so the pacing bought nothing and kept the remaining six PRs invisible. The wave-structure section is replaced by a submission structure describing the series as fully open, with the 1/2/3 layering reframed as a merge-order dependency graph rather than a gate; the table's `Wave` column became `Layer`; the shared-file rebase pairs, the PR5/PR6 stack, and the two companion PRs are documented; the effort estimate became a status table; and a private local filesystem path was dropped from the reference list. (fork PR #66)

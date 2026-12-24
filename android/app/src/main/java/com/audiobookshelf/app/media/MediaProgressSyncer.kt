@@ -37,6 +37,7 @@ class MediaProgressSyncer(
 
   private var lastSyncTime: Long = 0
   private var failedSyncs: Int = 0
+  private var hasUnsavedSeek: Boolean = false // seeked while paused, not saved yet
 
   var currentPlaybackSession: PlaybackSession? = null // copy of pb session currently syncing
   var currentLocalMediaProgress: LocalMediaProgress? = null
@@ -68,6 +69,7 @@ class MediaProgressSyncer(
     }
 
     listeningTimerRunning = true
+    hasUnsavedSeek = false
     lastSyncTime = System.currentTimeMillis()
     currentPlaybackSession = playbackSession.clone()
     Log.d(
@@ -206,7 +208,32 @@ class MediaProgressSyncer(
       return
     }
 
+    if (!listeningTimerRunning) hasUnsavedSeek = true
+
     MediaEventManager.seekEvent(currentPlaybackSession!!, null)
+  }
+
+  /**
+   * Saves the current position on the device only, before the process is killed. A saved session is
+   * sent to the server the next time the app connects.
+   */
+  fun saveBeforeExit() {
+    val session = currentPlaybackSession ?: return
+    val currentTime = playerNotificationService.getCurrentTimeSeconds()
+
+    if (listeningTimerRunning && lastSyncTime > 0 && currentTime > 0) {
+      val timeListened = (System.currentTimeMillis() - lastSyncTime) / 1000L
+      session.syncData(MediaProgressSyncData(timeListened, currentPlaybackDuration, currentTime))
+    } else if (hasUnsavedSeek) {
+      session.updatedAt = System.currentTimeMillis()
+    } else {
+      return
+    }
+    if (session.progress.isNaN()) return
+
+    DeviceManager.dbManager.savePlaybackSession(session)
+    if (currentIsLocal) saveLocalProgress(session)
+    Log.i(tag, "saveBeforeExit: Saved $currentDisplayTitle at ${session.currentTime}")
   }
 
   // Currently unused
@@ -351,6 +378,7 @@ class MediaProgressSyncer(
   }
 
   fun reset() {
+    hasUnsavedSeek = false
     currentPlaybackSession = null
     currentLocalMediaProgress = null
     lastSyncTime = 0L

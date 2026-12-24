@@ -19,6 +19,7 @@ import com.anggrayudi.storage.SimpleStorage
 import com.anggrayudi.storage.SimpleStorageHelper
 import com.audiobookshelf.app.device.DeviceManager
 import com.audiobookshelf.app.managers.DbManager
+import com.audiobookshelf.app.managers.DownloadItemManager
 import com.audiobookshelf.app.player.PlayerNotificationService
 import com.audiobookshelf.app.plugins.AbsAudioPlayer
 import com.audiobookshelf.app.plugins.AbsDatabase
@@ -30,6 +31,15 @@ import com.getcapacitor.WebViewListener
 
 
 class MainActivity : BridgeActivity() {
+  companion object {
+    // Process-wide on purpose: a download can outlive the activity that started it.
+    private var startedActivities = 0
+
+    // True from when the app opens another activity (sign-in browser, folder picker)
+    // until this one is back in front.
+    private var isWaitingOnOpenedActivity = false
+  }
+
   private val tag = "MainActivity"
 
   private var mBounded = false
@@ -135,17 +145,54 @@ class MainActivity : BridgeActivity() {
     }
   }
 
+  override fun onStart() {
+    super.onStart()
+    startedActivities++
+  }
+
+  override fun onResume() {
+    super.onResume()
+    isWaitingOnOpenedActivity = false
+  }
+
+  // Every activity this one opens, from our code, Capacitor or a library, comes through here.
+  override fun startActivityForResult(intent: Intent, requestCode: Int, options: Bundle?) {
+    super.startActivityForResult(intent, requestCode, options)
+    isWaitingOnOpenedActivity = true
+  }
+
   override fun onStop() {
     super.onStop()
+    startedActivities--
     // On Android TV, fully terminate when the user leaves (Home button, etc.)
     // so the app always starts fresh. The WebView/JS state goes stale when
     // resumed from memory, breaking TV navigation. Mobile is unaffected.
-    // Audio is stopped and the process is killed — tester feedback indicates
-    // background audio on TV is not desired and causes confusion.
+    // Audio always stops — tester feedback indicates background audio on TV
+    // is not desired and causes confusion.
     if (DeviceManager.isAndroidTV(this) && !isChangingConfigurations) {
-      finishAndRemoveTask()
-      android.os.Process.killProcess(android.os.Process.myPid())
+      if (isWaitingOnOpenedActivity || DownloadItemManager.hasPendingDownloads) {
+        // Closing now would lose the sign-in, the chosen folder or the download.
+        Log.i(tag, "Staying open: waiting on an opened activity or a download")
+        if (isPlayerNotificationServiceInitialized()) foregroundService.pause()
+      } else {
+        closeApp()
+      }
     }
+  }
+
+  /** Closes the app on Android TV if it only stayed open to finish its downloads. */
+  fun onDownloadsFinished() {
+    if (DeviceManager.isAndroidTV(this) && startedActivities == 0 && !isWaitingOnOpenedActivity) {
+      closeApp()
+    }
+  }
+
+  private fun closeApp() {
+    if (isPlayerNotificationServiceInitialized()) {
+      foregroundService.mediaProgressSyncer.saveBeforeExit()
+    }
+    finishAndRemoveTask()
+    android.os.Process.killProcess(android.os.Process.myPid())
   }
 
   override fun onDestroy() {

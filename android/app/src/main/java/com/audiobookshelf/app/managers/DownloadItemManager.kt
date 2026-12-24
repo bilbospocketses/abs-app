@@ -21,6 +21,7 @@ import com.getcapacitor.JSObject
 import java.io.File
 import java.io.FileOutputStream
 import java.util.*
+import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.GlobalScope
 import kotlinx.coroutines.delay
@@ -63,6 +64,12 @@ class DownloadItemManager(
 
   companion object {
     var isDownloading: Boolean = false
+
+    private val pendingDownloads = AtomicInteger(0)
+
+    /** True while any item is queued, downloading, moving or being scanned. */
+    val hasPendingDownloads
+      get() = pendingDownloads.get() > 0
   }
 
   /** Adds a download item to the queue and starts processing the queue. */
@@ -71,6 +78,7 @@ class DownloadItemManager(
     Log.i(tag, "Add download item ${downloadItem.media.metadata.title}")
 
     downloadItemQueue.add(downloadItem)
+    pendingDownloads.incrementAndGet()
     clientEventEmitter.onDownloadItem(downloadItem)
     checkUpdateDownloadQueue()
   }
@@ -373,8 +381,11 @@ class DownloadItemManager(
 
           launch(Dispatchers.Main) {
             clientEventEmitter.onDownloadItemComplete(jsobj)
-            downloadItemQueue.remove(downloadItem)
+            val wasQueued = downloadItemQueue.remove(downloadItem)
             DeviceManager.dbManager.removeDownloadItem(downloadItem.id)
+            if (wasQueued && pendingDownloads.decrementAndGet() == 0) {
+              mainActivity.onDownloadsFinished()
+            }
           }
         }
       }
