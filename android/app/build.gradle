@@ -38,12 +38,6 @@ android {
     targetSdkVersion rootProject.ext.targetSdkVersion
     versionCode 117
     versionName "0.13.0-beta"
-    // The release workflow passes the fork's own version, taken from the android-tv-vX.Y.Z tag.
-    // Every other build keeps the upstream version above.
-    if (project.hasProperty('absTvVersionName')) {
-      versionCode project.property('absTvVersionCode').toString().toInteger()
-      versionName project.property('absTvVersionName').toString()
-    }
     testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
     manifestPlaceholders = [
       "appAuthRedirectScheme": "com.audiobookshelf.app"
@@ -52,6 +46,13 @@ android {
       // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.
       // Default: https://android.googlesource.com/platform/frameworks/base/+/282e181b58cf72b6ca770dc7ca5f91f135444502/tools/aapt/AaptAssets.cpp#61
       ignoreAssetsPattern '!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~'
+    }
+    // The release workflow passes the fork's own version, taken from the android-tv-vX.Y.Z tag.
+    // It replaces upstream's version above, which every other build keeps. It is down here so that
+    // upstream's next version bump merges without a conflict.
+    if (project.hasProperty('absTvVersionName')) {
+      versionCode project.property('absTvVersionCode').toString().toInteger()
+      versionName project.property('absTvVersionName').toString()
     }
   }
   signingConfigs {

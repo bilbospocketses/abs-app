@@ -103,6 +103,14 @@ signer_at() {
   echo "$digests"
 }
 
+# key_history FILE prints the certificates in an APK's or lineage file's key history, oldest first.
+key_history() {
+  local apksigner out
+  apksigner="$(build_tool apksigner)" || exit 1
+  out="$(quiet "$apksigner" lineage --in "$1" --print-certs)" || die "$1 carries no key history"
+  sed -nE 's/^.*certificate SHA-256 digest: ([0-9a-f]{64})$/\1/p' <<<"$out" | paste -sd ' '
+}
+
 # keystore_cert KEYSTORE PASSWORD_FILE ALIAS prints the certificate's SHA-256.
 keystore_cert() {
   local digest

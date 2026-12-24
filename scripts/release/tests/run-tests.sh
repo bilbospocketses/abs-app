@@ -1,30 +1,35 @@
 #!/usr/bin/env bash
-# Tests for the release scripts, with throwaway keys and a stand-in for gh. No network, no secrets.
+# Tests for the release scripts, with throwaway keys and stand-ins for gh, the KDE wallet and the backup disk.
+# No network, no secrets.
 #   ANDROID_HOME=... [JAVA_HOME=...] run-tests.sh NEW_WORK_DIR
 # The work directory is left behind, to look into a failure.
 set -uo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 . "$here/lib.sh"
 . "$here/tests/common.sh"
-EXPECTED_CASES=61
+EXPECTED_CASES=88
 
 work="$1"
 [ -n "$work" ] || die 'usage: run-tests.sh NEW_WORK_DIR'
 mkdir "$work" || exit 1
 trap 'gpgconf --homedir "$work" --kill all >/dev/null 2>&1' EXIT
 export TMPDIR="$work/tmp"
-mkdir "$TMPDIR" "$work/bin" "$work/tools" "$work/releases"
+export XDG_RUNTIME_DIR="$work/run" XDG_CONFIG_HOME="$work/config"
+mkdir "$TMPDIR" "$XDG_RUNTIME_DIR" "$XDG_CONFIG_HOME" "$work/bin" "$work/tools" "$work/releases"
 
 real_tools="$(dirname "$(build_tool apksigner)")" || exit 1
 real_keytool="$(command -v keytool)" || die 'keytool not found; set JAVA_HOME'
 PATH="$(dirname "$real_keytool"):$PATH"
 unset JAVA_HOME GITHUB_ACTIONS RUNNER_TEMP
 
-# Every argument list the scripts hand to a tool is logged, to prove no password is in one.
-for tool in apksigner aapt2 zipalign keytool; do
+# Every argument list the scripts hand to a tool is logged, and on request its environment too, to prove no
+# password is in either.
+real_gpg="$(command -v gpg)" || die 'gpg not found'
+for tool in apksigner aapt2 zipalign keytool gpg; do
   real="$real_tools/$tool"
   [ "$tool" != keytool ] || real="$real_keytool"
-  printf '#!/usr/bin/env bash\nprintf "%%s\\n" "%s $*" >>"%s"\nexec "%s" "$@"\n' "$tool" "$work/argv.log" "$real" >"$work/tools/$tool"
+  [ "$tool" != gpg ] || real="$real_gpg"
+  printf '#!/usr/bin/env bash\nprintf "%%s\\n" "%s $*" >>"%s"\n[ -z "${ENV_LOG:-}" ] || env >>"$ENV_LOG"\nexec "%s" "$@"\n' "$tool" "$work/argv.log" "$real" >"$work/tools/$tool"
   chmod +x "$work/tools/$tool"
 done
 export ANDROID_BUILD_TOOLS="$work/tools"
@@ -58,7 +63,47 @@ esac
 STUB
 chmod +x "$work/bin/gh"
 export FAKE_GH="$work/gh"
+
+# Stand-ins for the KDE wallet, with the real tools' habits: kwallet-query prints errors on stdout, cannot create an
+# entry, and opens a window when the wallet is locked (recorded here as "prompted"). The wallet is a folder.
+export FAKE_WALLET="$work/wallet"
+mkdir "$FAKE_WALLET"
+cat >"$work/bin/busctl" <<'STUB'
+#!/usr/bin/env bash
+echo "busctl $*" >>"$FAKE_WALLET/../argv.log"
+[ -z "${ENV_LOG:-}" ] || env >>"$ENV_LOG"
+[ ! -e "$FAKE_WALLET/absent" ] || exit 1
+case "$*" in
+  '--user --auto-start=no get-property org.freedesktop.secrets /org/freedesktop/secrets/collection/kdewallet org.freedesktop.Secret.Collection Locked')
+    if [ -e "$FAKE_WALLET/locked" ]; then echo 'b true'; else echo 'b false'; fi ;;
+  *' keyDoesNotExist sss kdewallet Passwords abs-app-release-key-backup')
+    if [ -e "$FAKE_WALLET/entry" ]; then echo 'b false'; else echo 'b true'; fi ;;
+  *' open sxs kdewallet 0 abs-app-release') echo 'i 7' ;;
+  *' writePassword issss 7 Passwords abs-app-release-key-backup placeholder abs-app-release')
+    printf placeholder >"$FAKE_WALLET/entry"; echo 'i 0' ;;
+  *) exit 1 ;;
+esac
+STUB
+cat >"$work/bin/kwallet-query" <<'STUB'
+#!/usr/bin/env bash
+echo "kwallet-query $*" >>"$FAKE_WALLET/../argv.log"
+[ -z "${ENV_LOG:-}" ] || env >>"$ENV_LOG"
+if [ -e "$FAKE_WALLET/locked" ]; then touch "$FAKE_WALLET/prompted"; echo 'Failed to open wallet'; exit 2; fi
+case "$*" in
+  '-f Passwords -r abs-app-release-key-backup kdewallet')
+    if [ ! -e "$FAKE_WALLET/entry" ] || [ -e "$FAKE_WALLET/unreadable" ]; then echo 'Failed to read entry'; exit 4; fi
+    cat "$FAKE_WALLET/entry"; echo ;;
+  '-f Passwords -w abs-app-release-key-backup kdewallet')
+    if [ -e "$FAKE_WALLET/entry" ]; then cat >"$FAKE_WALLET/entry"; fi ;;
+  *) exit 1 ;;
+esac
+STUB
+printf '#!/usr/bin/env bash\n[ -e "$2/mounted" ]\n' >"$work/bin/mountpoint"
+chmod +x "$work/bin/busctl" "$work/bin/kwallet-query" "$work/bin/mountpoint"
 PATH="$work/tools:$work/bin:$PATH"
+for tool in gh busctl kwallet-query mountpoint; do
+  [ "$(command -v "$tool")" = "$work/bin/$tool" ] || die "the tests would use the real $tool"
+done
 
 passed=0 failed=0
 ok() {
@@ -126,6 +171,9 @@ done
 refuses 'refuses a third number over 999' '999 or less' resolve --tag android-tv-v1.0.1000
 refuses 'refuses a first number over 2099' '1 to 2099' resolve --tag android-tv-v2100.0.0
 refuses 'refuses a first number of 0' '1 to 2099' resolve --tag android-tv-v0.14.2
+resolved_code() { "$here/resolve-version.sh" --dry-run "$1" --repo "$repo" | sed -n 's/^version_code=//p'; }
+accepts '1.0.12 is above upstream 0.13.0 (117), and 1.1.0 above both it and upstream 0.14.2 (121)' \
+  test "$(resolved_code 1.0.12) $(resolved_code 1.1.0)" = '1000012 1001000'
 accepts 'a dry run needs no changelog entry' "$here/resolve-version.sh" --dry-run 1.0.13 --repo "$repo"
 git -C "$repo" -c user.name=t -c user.email=t@example.com commit -q --allow-empty -m two
 refuses 'refuses a commit that is not on the release branch' 'not on elsewhere' \
@@ -150,6 +198,17 @@ refuses 'refuses a history from other keys' 'could not sign' \
 make_apk "$work/debuggable.apk" 1000012 1.0.12 "$PACKAGE_NAME" 'android:debuggable="true"'
 refuses 'refuses to sign a debuggable APK' 'could not sign' "$here/sign-apk.sh" "$work/debuggable.apk" "$work/no.apk"
 accepts 'signs with both keys' "$here/sign-apk.sh" "$work/raw.apk" "$work/good.apk"
+signs_quietly() {
+  ENV_LOG="$work/sign-env.log" "$here/sign-apk.sh" "$work/raw.apk" "$work/quiet.apk" && [ -s "$work/sign-env.log" ] &&
+    ! command grep -q RELEASE_ "$work/sign-env.log"
+}
+accepts 'the signing tool does not inherit the secrets' signs_quietly
+signs_from_folder() {
+  env -u RELEASE_OLD_KEYSTORE_B64 -u RELEASE_OLD_KEYSTORE_PASSWORD -u RELEASE_NEW_KEYSTORE_B64 -u RELEASE_NEW_KEYSTORE_PASSWORD \
+    -u RELEASE_LINEAGE_B64 "$here/sign-apk.sh" "$work/raw.apk" "$work/folder.apk" "$work/keys" &&
+    "$here/verify-apk.sh" "$work/folder.apk" 1.0.12 "$certs" && [ -s "$work/keys/old.p12" ]
+}
+accepts 'signs from a key folder too, and keeps the folder' signs_from_folder
 accepts 'leaves no key files behind' test -z "$(find "$TMPDIR" -name 'signing.*')"
 
 echo '== verifying'
@@ -196,6 +255,7 @@ refuses 'refuses when the last release has an unknown signer' 'not a pinned cert
 cp "$work/good.apk" "$work/releases/abs-android-tv-release-1.0.12.apk"
 echo android-tv-v1.0.12 >"$FAKE_GH/tags"
 accepts 'accepts a last release that already has both keys' previous 1.0.13
+accepts 'accepts 1.1.0 after 1.0.12' previous 1.1.0
 : >"$FAKE_GH/tags"
 refuses 'refuses an empty release list' 'found no published' previous 1.0.12
 touch "$FAKE_GH/fail"
@@ -203,18 +263,68 @@ refuses 'refuses when GitHub does not answer' 'cannot list' previous 1.0.12
 rm "$FAKE_GH/fail"
 
 echo '== backup and GitHub secrets'
-echo 'a throwaway passphrase' >"$work/passphrase"
-echo short >"$work/short"
 secrets() { "$here/set-github-secrets.sh" --dir "$work/keys" --slug o/r; }
+disk="$work/disk" entry="$FAKE_WALLET/entry"
+mkdir "$disk"
+backup() { ENV_LOG="$work/backup-env.log" "$here/backup-signing-keys.sh" --dir "$work/keys" --disk "${1:-$disk}"; }
+check() { ENV_LOG="$work/backup-env.log" "$here/check-signing-backup.sh" --disk "$disk" --certificates "${1:-$certs}"; }
+file="$disk/abs-app-signing/release-keys.tar.gpg"
 refuses 'sets no secret before a backup exists' 'back the keys up first' secrets
-refuses 'refuses a short passphrase' 'at least 16' "$here/backup-signing-keys.sh" --dir "$work/keys" --out "$work/b.gpg" --passphrase-file "$work/short"
-accepts 'writes a backup' "$here/backup-signing-keys.sh" --dir "$work/keys" --out "$work/b.gpg" --passphrase-file "$work/passphrase"
+refuses 'refuses when the backup disk is not mounted' 'is not mounted' backup
+touch "$disk/mounted"
+touch "$FAKE_WALLET/locked"
+refuses 'stops when the wallet is locked' 'is locked' backup
+rm "$FAKE_WALLET/locked"
+touch "$FAKE_WALLET/absent"
+refuses 'stops when there is no wallet service' 'cannot reach the KDE wallet' backup
+rm "$FAKE_WALLET/absent"
+printf '[Wallet]\nPrompt on Open=true\n' >"$XDG_CONFIG_HOME/kwalletrc"
+refuses 'stops when the wallet would ask on the screen' 'would open a window' backup
+rm "$XDG_CONFIG_HOME/kwalletrc"
+echo 'something else' >"$entry"
+refuses 'leaves a foreign wallet entry alone' 'does not hold a backup password' backup
+accepts 'and does not change it' test "$(cat "$entry")" = 'something else'
+touch "$FAKE_WALLET/unreadable"
+refuses 'does not replace an entry it cannot read' 'cannot read the wallet entry' backup
+rm "$FAKE_WALLET/unreadable"
+accepts 'none of these wrote a backup' test ! -e "$disk/abs-app-signing"
+rm "$entry"
+accepts 'makes a password and writes a backup' backup
+cp "$work/output" "$work/backup.output"
+cp "$entry" "$work/backup.password"
+accepts 'the password is 64 random characters' command grep -qE '^[0-9a-f]{64}$' "$entry"
+refuses 'never overwrites a backup' 'never overwritten' backup
+accepts 'the check opens the backup and finds both keys' check
+cp "$work/output" "$work/check.output"
+touch "$FAKE_WALLET/locked"
+refuses 'the check stops when the wallet is locked' 'is locked' check
+rm "$FAKE_WALLET/locked"
+refuses 'the check refuses other certificates' "the old key's certificate is" check "$work/other-keys/certificates.env"
+refuses 'the check needs a pinned release key' 'NEW_CERT_SHA256 is not set' check "$work/unpinned.env"
+tr '0-9a-f' '1-9a-f0' <"$work/backup.password" >"$entry"
+refuses 'the check refuses a wrong password' 'does not open' check
+cp "$work/backup.password" "$entry"
+cp "$file" "$work/good.gpg"
+head -c 3000 "$work/good.gpg" >"$file"
+refuses 'the check refuses a damaged backup' 'does not open' check
+cp "$work/good.gpg" "$file"
+mkdir "$work/disk2"
+touch "$work/disk2/mounted"
+printf placeholder >"$entry"
+accepts 'finishes a password that was interrupted' backup "$work/disk2"
+cp "$work/backup.password" "$entry"
+rm "$work/disk2/abs-app-signing/release-keys.tar.gpg"
+accepts 'a second backup' backup "$work/disk2"
+accepts 'keeps the same password' cmp "$entry" "$work/backup.password"
+accepts 'no window was opened' test ! -e "$FAKE_WALLET/prompted"
+accepts 'no decrypted key is left behind' test -z "$(find "$XDG_RUNTIME_DIR" "$disk" -name '*.p12' -o -name '*.partial' -o -name 'abs-app-backup.*')"
 mkdir "$work/restored"
 restore() {
-  gpg --homedir "$work" --batch --quiet --pinentry-mode loopback --passphrase-file "$work/passphrase" --decrypt "$work/b.gpg" |
+  kwallet-query -f Passwords -r abs-app-release-key-backup kdewallet |
+    gpg --homedir "$work" --batch --quiet --pinentry-mode loopback --passphrase-fd 0 --decrypt "$file" |
     tar -x -C "$work/restored" && cmp "$work/keys/new.p12" "$work/restored/new.p12" && cmp "$work/keys/new.password" "$work/restored/new.password"
 }
-accepts 'the backup restores the release key' restore
+accepts 'the restore command in the guide works' restore
 echo 'branch *' >"$FAKE_GH/rules"
 refuses 'refuses an environment open to branches' 'allows more than release tags' secrets
 rm "$FAKE_GH/rules"
@@ -233,12 +343,14 @@ echo '== secrecy'
 no_password_seen() {
   local secret
   [ "$(wc -l <"$work/argv.log")" -gt 50 ] || return 1
-  for secret in "$work"/keys/*.password "$work/passphrase"; do
-    if command grep -qF -- "$(cat "$secret")" "$work/argv.log" "$work/prepare.output" "$work/seen"; then return 1; fi
+  [ -s "$work/backup-env.log" ] && [ -s "$work/backup.password" ] || return 1
+  for secret in "$work"/keys/*.password "$work/backup.password"; do
+    if command grep -qF -- "$(cat "$secret")" "$work/argv.log" "$work/prepare.output" "$work/seen" \
+      "$work/backup.output" "$work/check.output" "$work/backup-env.log"; then return 1; fi
   done
 }
 "$here/sign-apk.sh" "$work/raw.apk" "$work/again.apk" >"$work/seen" 2>&1 || die 'cannot sign again'
-accepts 'no password in any argument list or output' no_password_seen
+accepts 'no password in any argument list, output or backup environment' no_password_seen
 
 echo
 echo "$passed passed, $failed failed, 0 skipped"

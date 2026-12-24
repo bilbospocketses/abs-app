@@ -41,9 +41,9 @@ done
 
 # Without the old key's proof inside the APK, Android 13 and later would refuse the update.
 apksigner="$(build_tool apksigner)" || exit 1
-lineage="$(quiet "$apksigner" lineage --in "$apk" --print-certs)" || die 'the APK carries no key history'
-chain="$(sed -nE 's/^.*certificate SHA-256 digest: ([0-9a-f]{64})$/\1/p' <<<"$lineage" | paste -sd ' ')"
+chain="$(key_history "$apk")" || exit 1
 expect 'key history' "$chain" "$OLD_CERT_SHA256 $NEW_CERT_SHA256"
+lineage="$(quiet "$apksigner" lineage --in "$apk" --print-certs)" || die 'cannot read the key history'
 old_block="$(sed '/^Signer #2/,$d' <<<"$lineage")"
 command grep -qi 'installed data.*true' <<<"$old_block" || die 'the key history does not let installed copies update'
 command grep -qi 'rollback.*false' <<<"$old_block" || die 'the key history lets the old key replace the new one'
