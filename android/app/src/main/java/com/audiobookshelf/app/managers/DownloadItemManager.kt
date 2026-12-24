@@ -329,10 +329,10 @@ class DownloadItemManager(
 
     val localFolderFile =
             DocumentFileCompat.fromUri(mainActivity, Uri.parse(downloadItemPart.localFolderUrl))
-    if (localFolderFile == null) {
+    if (localFolderFile == null || file == null) {
       // Failed
       downloadItemPart.failed = true
-      Log.e(tag, "Local Folder File from uri is null")
+      Log.e(tag, "Cannot move ${downloadItemPart.filename}: folder found=${localFolderFile != null}, downloaded file found=${file != null}")
       checkDownloadItemFinished(downloadItem)
       currentDownloadItemParts.remove(downloadItemPart)
     } else {
@@ -344,7 +344,7 @@ class DownloadItemManager(
                       downloadItemPart.finalDestinationSubfolder,
                       mimetype
               )
-      file?.moveFileTo(mainActivity, localFolderFile, fileDescription, fcb)
+      file.moveFileTo(mainActivity, localFolderFile, fileDescription, fcb)
     }
   }
 

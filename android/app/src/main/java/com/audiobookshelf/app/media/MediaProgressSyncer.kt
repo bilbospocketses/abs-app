@@ -37,7 +37,8 @@ class MediaProgressSyncer(
 
   private var lastSyncTime: Long = 0
   private var failedSyncs: Int = 0
-  private var hasUnsavedSeek: Boolean = false // seeked while paused, not saved yet
+  private var lastCountedTime: Long = 0 // listening up to here is in currentPlaybackSession
+  private var unsavedSeekTime: Long = 0 // when the user seeked while paused, 0 once saved
 
   var currentPlaybackSession: PlaybackSession? = null // copy of pb session currently syncing
   var currentLocalMediaProgress: LocalMediaProgress? = null
@@ -69,8 +70,9 @@ class MediaProgressSyncer(
     }
 
     listeningTimerRunning = true
-    hasUnsavedSeek = false
+    unsavedSeekTime = 0L
     lastSyncTime = System.currentTimeMillis()
+    lastCountedTime = lastSyncTime
     currentPlaybackSession = playbackSession.clone()
     Log.d(
             tag,
@@ -208,9 +210,16 @@ class MediaProgressSyncer(
       return
     }
 
-    if (!listeningTimerRunning) hasUnsavedSeek = true
+    if (!listeningTimerRunning) unsavedSeekTime = System.currentTimeMillis()
 
     MediaEventManager.seekEvent(currentPlaybackSession!!, null)
+  }
+
+  /** Whole seconds listened since the last call; the remainder counts next time. */
+  private fun takeUncountedSeconds(): Long {
+    val seconds = (System.currentTimeMillis() - lastCountedTime) / 1000L
+    lastCountedTime += seconds * 1000L
+    return seconds
   }
 
   /**
@@ -221,11 +230,11 @@ class MediaProgressSyncer(
     val session = currentPlaybackSession ?: return
     val currentTime = playerNotificationService.getCurrentTimeSeconds()
 
-    if (listeningTimerRunning && lastSyncTime > 0 && currentTime > 0) {
-      val timeListened = (System.currentTimeMillis() - lastSyncTime) / 1000L
-      session.syncData(MediaProgressSyncData(timeListened, currentPlaybackDuration, currentTime))
-    } else if (hasUnsavedSeek) {
-      session.updatedAt = System.currentTimeMillis()
+    if (listeningTimerRunning && currentTime > 0) {
+      session.syncData(MediaProgressSyncData(takeUncountedSeconds(), currentPlaybackDuration, currentTime))
+    } else if (unsavedSeekTime > 0) {
+      // The time of the seek, not of the exit, so newer progress from another device still wins
+      session.updatedAt = unsavedSeekTime
     } else {
       return
     }
@@ -263,7 +272,9 @@ class MediaProgressSyncer(
     val listeningTimeToAdd = diffSinceLastSync / 1000L
 
     val syncData = MediaProgressSyncData(listeningTimeToAdd, currentPlaybackDuration, currentTime)
-    currentPlaybackSession?.syncData(syncData)
+    // The server gets everything since the last successful sync. The session already holds what
+    // a failed or unfinished sync added, so it gets only the rest.
+    currentPlaybackSession?.syncData(syncData.copy(timeListened = takeUncountedSeconds()))
 
     if (currentPlaybackSession?.progress?.isNaN() == true) {
       Log.e(
@@ -378,7 +389,7 @@ class MediaProgressSyncer(
   }
 
   fun reset() {
-    hasUnsavedSeek = false
+    unsavedSeekTime = 0L
     currentPlaybackSession = null
     currentLocalMediaProgress = null
     lastSyncTime = 0L

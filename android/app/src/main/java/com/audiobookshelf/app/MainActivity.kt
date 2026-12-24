@@ -155,7 +155,8 @@ class MainActivity : BridgeActivity() {
     isWaitingOnOpenedActivity = false
   }
 
-  // Every activity this one opens, from our code, Capacitor or a library, comes through here.
+  // startActivity, Capacitor's Browser and the folder picker all come through here. Permission
+  // dialogs do not, but they only pause this activity.
   override fun startActivityForResult(intent: Intent, requestCode: Int, options: Bundle?) {
     super.startActivityForResult(intent, requestCode, options)
     isWaitingOnOpenedActivity = true
