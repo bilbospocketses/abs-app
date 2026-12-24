@@ -26,11 +26,24 @@ class FolderScanner(var ctx: Context) {
     return "local_" + DeviceManager.getBase64Id(mediaItemId)
   }
 
+  /**
+   * True if a part that failed is in the book saved by an earlier download. That book then stays as
+   * it is, instead of being replaced by one without that part.
+   */
+  private fun keepSavedBook(downloadItem: DownloadItem, localLibraryItemId: String): Boolean {
+    if (downloadItem.mediaType != "book") return false
+    val failedParts = downloadItem.downloadItemParts.filter { it.failed }
+    if (failedParts.isEmpty()) return false
+    val savedFiles = DeviceManager.dbManager.getLocalLibraryItem(localLibraryItemId)?.localFiles
+    return savedFiles?.any { file -> failedParts.any { it.filename == file.filename } } == true
+  }
+
   private fun scanInternalDownloadItem(
           downloadItem: DownloadItem,
           cb: (DownloadItemScanResult?) -> Unit
   ) {
     val localLibraryItemId = "local_${downloadItem.libraryItemId}"
+    if (keepSavedBook(downloadItem, localLibraryItemId)) return cb(null)
 
     var localEpisodeId: String? = null
     var localLibraryItem: LocalLibraryItem?
@@ -96,10 +109,10 @@ class FolderScanner(var ctx: Context) {
       val file = File(downloadItemPart.finalDestinationPath)
       Log.d(tag, "Scan internal storage item created file ${file.name}")
 
-      if (file == null) {
+      if (downloadItemPart.failed || !file.exists()) {
         Log.e(
                 tag,
-                "scanInternalDownloadItem: Null docFile for path ${downloadItemPart.finalDestinationPath}"
+                "scanInternalDownloadItem: Failed or missing file for path ${downloadItemPart.finalDestinationPath}"
         )
       } else {
         if (downloadItemPart.audioTrack != null) {
@@ -321,6 +334,7 @@ class FolderScanner(var ctx: Context) {
             tag,
             "scanDownloadItem starting for ${downloadItem.itemFolderPath} | ${df.uri} | Item Folder Id:$itemFolderId | LLI Id:$localLibraryItemId"
     )
+    if (keepSavedBook(downloadItem, localLibraryItemId)) return cb(null)
 
     // Search for files in media item folder
     // m4b files showing as mimeType application/octet-stream on Android 10 and earlier see #154
@@ -398,6 +412,8 @@ class FolderScanner(var ctx: Context) {
                   "scanDownloadItem: Item part not found for doc file ${docFile.name} | ${docFile.getAbsolutePath(ctx)} | ${docFile.uri}"
           )
         }
+      } else if (itemPart.failed) {
+        Log.e(tag, "scanDownloadItem: Not adding failed file ${docFile.name}")
       } else if (itemPart.audioTrack != null) { // Is audio track
         val audioTrackFromServer = itemPart.audioTrack
         Log.d(

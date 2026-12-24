@@ -29,36 +29,53 @@ class InternalDownloadManager(
    */
   @Throws(IOException::class)
   fun download(url: String) {
-    val request: Request = Request.Builder().url(url).addHeader("Accept-Encoding", "identity").build()
+    val request: Request =
+            try {
+              Request.Builder().url(url).addHeader("Accept-Encoding", "identity").build()
+            } catch (e: IllegalArgumentException) {
+              Log.e(tag, "Download URL $url is not valid", e)
+              return finish(true)
+            }
     client.newCall(request)
             .enqueue(
                     object : Callback {
                       override fun onFailure(call: Call, e: IOException) {
                         Log.e(tag, "Download URL $url FAILED", e)
-                        progressCallback.onComplete(true)
+                        finish(true)
                       }
 
                       override fun onResponse(call: Call, response: Response) {
-                        response.body?.let { responseBody ->
-                          val length: Long = response.header("Content-Length")?.toLongOrNull() ?: 0L
-                          // OkHttp does not call onFailure once a response has arrived, so a
-                          // connection lost or a disk full part-way has to be reported here
-                          val failed = try {
+                        // OkHttp does not call onFailure once a response has arrived, so a
+                        // connection lost or a disk full part-way has to be reported here
+                        val failed = try {
+                          response.use {
+                            // The body of an error answer is not the file
+                            if (!it.isSuccessful) throw IOException("Server answered ${it.code}")
+                            val responseBody = it.body ?: throw IOException("Response doesn't contain a file")
+                            val length: Long = it.header("Content-Length")?.toLongOrNull() ?: 0L
                             writer.write(responseBody.byteStream(), length)
-                            false
-                          } catch (e: Exception) {
-                            Log.e(tag, "Download URL $url broke off", e)
-                            true
                           }
-                          progressCallback.onComplete(failed)
+                          false
+                        } catch (e: Exception) {
+                          Log.e(tag, "Download URL $url broke off", e)
+                          true
                         }
-                                ?: run {
-                                  Log.e(tag, "Response doesn't contain a file")
-                                  progressCallback.onComplete(true)
-                                }
+                        finish(failed)
                       }
                     }
             )
+  }
+
+  /** Closes the file, then reports the end of the download. A file that fails to close is not complete. */
+  private fun finish(failed: Boolean) {
+    val closed = try {
+      close()
+      true
+    } catch (e: Exception) {
+      Log.e(tag, "Closing the downloaded file failed", e)
+      false
+    }
+    progressCallback.onComplete(failed || !closed)
   }
 
   /**

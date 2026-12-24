@@ -1,6 +1,7 @@
 package com.audiobookshelf.app.managers
 
 import android.app.DownloadManager
+import android.content.Context
 import android.net.Uri
 import android.util.Log
 import androidx.documentfile.provider.DocumentFile
@@ -20,8 +21,8 @@ import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
 import com.getcapacitor.JSObject
 import java.io.File
 import java.io.FileOutputStream
+import java.io.IOException
 import java.util.*
-import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.GlobalScope
 import kotlinx.coroutines.delay
@@ -31,8 +32,7 @@ import kotlinx.coroutines.launch
 class DownloadItemManager(
         var downloadManager: DownloadManager,
         private var folderScanner: FolderScanner,
-        var mainActivity: MainActivity,
-        private var clientEventEmitter: DownloadEventEmitter
+        private val context: Context
 ) {
   val tag = "DownloadItemManager"
   private val maxSimultaneousDownloads = 3
@@ -46,10 +46,17 @@ class DownloadItemManager(
     Failed
   }
 
-  var downloadItemQueue: MutableList<DownloadItem> =
+  // Several threads use the queue, the current parts and isDownloading, so only touch them while
+  // holding this lock. File work, scans and callbacks stay outside it.
+  private val lock = Any()
+  private val downloadItemQueue: MutableList<DownloadItem> =
           mutableListOf() // All pending and downloading items
-  var currentDownloadItemParts: MutableList<DownloadItemPart> =
+  private val currentDownloadItemParts: MutableList<DownloadItemPart> =
           mutableListOf() // Item parts currently being downloaded
+  private var isDownloading: Boolean = false // True while the watcher runs
+
+  /** Set by the activity in use, null while there is none. */
+  @Volatile var clientEventEmitter: DownloadEventEmitter? = null
 
   interface DownloadEventEmitter {
     fun onDownloadItem(downloadItem: DownloadItem)
@@ -63,65 +70,112 @@ class DownloadItemManager(
   }
 
   companion object {
-    var isDownloading: Boolean = false
+    // One for the whole process, because a download can outlive the activity that started it. It
+    // holds the application context only, never an activity.
+    private var instance: DownloadItemManager? = null
 
-    private val pendingDownloads = AtomicInteger(0)
+    @Synchronized
+    fun getInstance(context: Context): DownloadItemManager {
+      instance?.let { return it }
+      val appContext = context.applicationContext
+      val downloadManager = appContext.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
+      return DownloadItemManager(downloadManager, FolderScanner(appContext), appContext).also { instance = it }
+    }
 
     /** True while any item is queued, downloading, moving or being scanned. */
     val hasPendingDownloads
-      get() = pendingDownloads.get() > 0
+      get() = instance?.let { synchronized(it.lock) { it.downloadItemQueue.isNotEmpty() } } ?: false
+  }
+
+  fun isQueued(downloadItemId: String): Boolean =
+          synchronized(lock) { downloadItemQueue.any { it.id == downloadItemId } }
+
+  /** Runs a step that may fail without ending the download. */
+  private inline fun attempt(step: String, action: () -> Unit) {
+    try {
+      action()
+    } catch (e: Exception) {
+      Log.e(tag, "$step failed", e)
+    }
+  }
+
+  /** Runs a step of one part. If it throws, that part fails and the others go on. */
+  private inline fun orFailPart(downloadItemPart: DownloadItemPart, step: () -> Unit) {
+    try {
+      step()
+    } catch (e: Exception) {
+      Log.e(tag, "Download of ${downloadItemPart.filename} failed", e)
+      if (!downloadItemPart.isInternalStorage) {
+        attempt("Canceling the download") {
+          downloadItemPart.downloadId?.let { downloadManager.remove(it) }
+        }
+      }
+      finishPart(downloadItemPart, true)
+    }
   }
 
   /** Adds a download item to the queue and starts processing the queue. */
   fun addDownloadItem(downloadItem: DownloadItem) {
-    DeviceManager.dbManager.saveDownloadItem(downloadItem)
+    attempt("Saving the download item") { DeviceManager.dbManager.saveDownloadItem(downloadItem) }
     Log.i(tag, "Add download item ${downloadItem.media.metadata.title}")
 
-    downloadItemQueue.add(downloadItem)
-    pendingDownloads.incrementAndGet()
-    clientEventEmitter.onDownloadItem(downloadItem)
-    checkUpdateDownloadQueue()
+    val isWatching =
+            synchronized(lock) {
+              if (downloadItemQueue.any { it.id == downloadItem.id }) return // Asked for twice
+              downloadItemQueue.add(downloadItem)
+              isDownloading.also { isDownloading = true }
+            }
+    attempt("Sending the event") { clientEventEmitter?.onDownloadItem(downloadItem) }
+    if (!isWatching) startWatchingDownloads()
   }
 
-  /** Checks and updates the download queue. */
-  private fun checkUpdateDownloadQueue() {
-    for (downloadItem in downloadItemQueue) {
-      val numPartsToGet = maxSimultaneousDownloads - currentDownloadItemParts.size
-      val nextDownloadItemParts = downloadItem.getNextDownloadItemParts(numPartsToGet)
-      Log.d(
-              tag,
-              "checkUpdateDownloadQueue: numPartsToGet=$numPartsToGet, nextDownloadItemParts=${nextDownloadItemParts.size}"
-      )
+  /**
+   * Starts the next parts, on the watcher only. When nothing is left it ends the watch and returns
+   * false; an item added after that starts a new one.
+   */
+  private fun checkUpdateDownloadQueue(): Boolean {
+    val nextDownloadItemParts = mutableListOf<DownloadItemPart>()
+    synchronized(lock) {
+      for (downloadItem in downloadItemQueue) {
+        val numPartsToGet = maxSimultaneousDownloads - currentDownloadItemParts.size
+        val itemParts = downloadItem.getNextDownloadItemParts(numPartsToGet)
+        nextDownloadItemParts.addAll(itemParts)
+        currentDownloadItemParts.addAll(itemParts)
 
-      if (nextDownloadItemParts.isNotEmpty()) {
-        processDownloadItemParts(nextDownloadItemParts)
+        if (currentDownloadItemParts.size >= maxSimultaneousDownloads) {
+          break
+        }
       }
-
-      if (currentDownloadItemParts.size >= maxSimultaneousDownloads) {
-        break
-      }
+      isDownloading = currentDownloadItemParts.isNotEmpty()
+      if (!isDownloading) return false
     }
 
-    if (currentDownloadItemParts.isNotEmpty()) startWatchingDownloads()
+    processDownloadItemParts(nextDownloadItemParts)
+    return true
   }
 
   /** Processes the download item parts. */
   private fun processDownloadItemParts(nextDownloadItemParts: List<DownloadItemPart>) {
     nextDownloadItemParts.forEach {
-      if (it.isInternalStorage) {
-        startInternalDownload(it)
-      } else {
-        startExternalDownload(it)
+      orFailPart(it) {
+        if (it.isInternalStorage) {
+          startInternalDownload(it)
+        } else {
+          startExternalDownload(it)
+        }
       }
     }
   }
 
   /** Starts an internal download. */
   private fun startInternalDownload(downloadItemPart: DownloadItemPart) {
-    val file = File(downloadItemPart.finalDestinationPath)
+    // Only a complete file gets to the final destination, where it replaces an earlier copy
+    val file = File(downloadItemPart.destinationUri.path!!)
+    val finalFile = File(downloadItemPart.finalDestinationPath)
     file.parentFile?.mkdirs()
+    finalFile.parentFile?.mkdirs()
 
-    val fileOutputStream = FileOutputStream(downloadItemPart.finalDestinationPath)
+    val fileOutputStream = FileOutputStream(file)
     val internalProgressCallback =
             object : InternalProgressCallback {
               override fun onProgress(totalBytesWritten: Long, progress: Long) {
@@ -130,8 +184,12 @@ class DownloadItemManager(
               }
 
               override fun onComplete(failed: Boolean) {
-                downloadItemPart.failed = failed
-                downloadItemPart.completed = true
+                val saved = !failed && file.renameTo(finalFile)
+                if (!saved) file.delete()
+                synchronized(lock) {
+                  downloadItemPart.failed = !saved
+                  downloadItemPart.completed = true
+                }
               }
             }
 
@@ -139,66 +197,55 @@ class DownloadItemManager(
             tag,
             "Start internal download to destination path ${downloadItemPart.finalDestinationPath} from ${downloadItemPart.serverUrl}"
     )
+    downloadItemPart.downloadId = 1
     InternalDownloadManager(fileOutputStream, internalProgressCallback)
             .download(downloadItemPart.serverUrl)
-    downloadItemPart.downloadId = 1
-    currentDownloadItemParts.add(downloadItemPart)
   }
 
   /** Starts an external download. */
   private fun startExternalDownload(downloadItemPart: DownloadItemPart) {
+    File(downloadItemPart.destinationUri.path!!).delete() // Left over from an earlier download
     val dlRequest = downloadItemPart.getDownloadRequest()
     val downloadId = downloadManager.enqueue(dlRequest)
     downloadItemPart.downloadId = downloadId
     Log.d(tag, "checkUpdateDownloadQueue: Starting download item part, downloadId=$downloadId")
-    currentDownloadItemParts.add(downloadItemPart)
   }
 
-  /** Starts watching the downloads. */
+  /** Starts watching the downloads. Only for the caller that set isDownloading. */
   private fun startWatchingDownloads() {
-    if (isDownloading) return // Already watching
-
     GlobalScope.launch(Dispatchers.IO) {
       Log.d(tag, "Starting watching downloads")
-      isDownloading = true
 
-      while (currentDownloadItemParts.isNotEmpty()) {
-        val itemParts = currentDownloadItemParts.filter { !it.isMoving }
+      while (checkUpdateDownloadQueue()) {
+        val itemParts = synchronized(lock) { currentDownloadItemParts.filter { !it.isMoving } }
         for (downloadItemPart in itemParts) {
-          if (downloadItemPart.isInternalStorage) {
-            handleInternalDownloadPart(downloadItemPart)
-          } else {
-            handleExternalDownloadPart(downloadItemPart)
+          orFailPart(downloadItemPart) {
+            if (downloadItemPart.isInternalStorage) {
+              handleInternalDownloadPart(downloadItemPart)
+            } else {
+              handleExternalDownloadPart(downloadItemPart)
+            }
           }
         }
 
         delay(500)
-
-        if (currentDownloadItemParts.size < maxSimultaneousDownloads) {
-          checkUpdateDownloadQueue()
-        }
       }
 
       Log.d(tag, "Finished watching downloads")
-      isDownloading = false
     }
   }
 
   /** Handles an internal download part. */
   private fun handleInternalDownloadPart(downloadItemPart: DownloadItemPart) {
-    clientEventEmitter.onDownloadItemPartUpdate(downloadItemPart)
+    attempt("Sending the event") { clientEventEmitter?.onDownloadItemPartUpdate(downloadItemPart) }
 
-    if (downloadItemPart.completed) {
-      val downloadItem = downloadItemQueue.find { it.id == downloadItemPart.downloadItemId }
-      downloadItem?.let { checkDownloadItemFinished(it) }
-      currentDownloadItemParts.remove(downloadItemPart)
-    }
+    if (downloadItemPart.completed) finishPart(downloadItemPart)
   }
 
   /** Handles an external download part. */
   private fun handleExternalDownloadPart(downloadItemPart: DownloadItemPart) {
     val downloadCheckStatus = checkDownloadItemPart(downloadItemPart)
-    clientEventEmitter.onDownloadItemPartUpdate(downloadItemPart)
+    attempt("Sending the event") { clientEventEmitter?.onDownloadItemPartUpdate(downloadItemPart) }
 
     // Will move to final destination, remove current item parts, and check if download item is
     // finished
@@ -210,7 +257,8 @@ class DownloadItemManager(
     val downloadId = downloadItemPart.downloadId ?: return DownloadCheckStatus.Failed
 
     val query = DownloadManager.Query().setFilterById(downloadId)
-    downloadManager.query(query).use {
+    val cursor = downloadManager.query(query) ?: throw IOException("No answer from dlmanager")
+    cursor.use {
       if (it.moveToFirst()) {
         val bytesColumnIndex = it.getColumnIndex(DownloadManager.COLUMN_TOTAL_SIZE_BYTES)
         val statusColumnIndex = it.getColumnIndex(DownloadManager.COLUMN_STATUS)
@@ -269,24 +317,16 @@ class DownloadItemManager(
           downloadCheckStatus: DownloadCheckStatus,
           downloadItemPart: DownloadItemPart
   ) {
-    val downloadItem = downloadItemQueue.find { it.id == downloadItemPart.downloadItemId }
-    if (downloadItem == null) {
-      Log.e(
-              tag,
-              "Download item part finished but download item not found ${downloadItemPart.filename}"
-      )
-      currentDownloadItemParts.remove(downloadItemPart)
-    } else if (downloadCheckStatus == DownloadCheckStatus.Successful) {
-      moveDownloadedFile(downloadItem, downloadItemPart)
+    if (downloadCheckStatus == DownloadCheckStatus.Successful) {
+      moveDownloadedFile(downloadItemPart)
     } else if (downloadCheckStatus != DownloadCheckStatus.InProgress) {
-      checkDownloadItemFinished(downloadItem)
-      currentDownloadItemParts.remove(downloadItemPart)
+      finishPart(downloadItemPart, true)
     }
   }
 
   /** Moves the downloaded file to its final destination. */
-  private fun moveDownloadedFile(downloadItem: DownloadItem, downloadItemPart: DownloadItemPart) {
-    val file = DocumentFileCompat.fromUri(mainActivity, downloadItemPart.destinationUri)
+  private fun moveDownloadedFile(downloadItemPart: DownloadItemPart) {
+    val file = DocumentFileCompat.fromUri(context, downloadItemPart.destinationUri)
     Log.d(tag, "DOWNLOAD: DESTINATION URI ${downloadItemPart.destinationUri}")
 
     val fcb =
@@ -297,46 +337,42 @@ class DownloadItemManager(
 
               override fun onFailed(errorCode: ErrorCode) {
                 Log.e(tag, "DOWNLOAD: FAILED TO MOVE FILE $errorCode")
-                downloadItemPart.failed = true
-                downloadItemPart.isMoving = false
-                file?.delete()
-                checkDownloadItemFinished(downloadItem)
-                currentDownloadItemParts.remove(downloadItemPart)
+                attempt("Deleting the downloaded file") { file?.delete() }
+                finishPart(downloadItemPart, true)
               }
 
               override fun onCompleted(result: Any) {
                 Log.d(tag, "DOWNLOAD: FILE MOVE COMPLETED")
-                val resultDocFile = result as DocumentFile
-                Log.d(
-                        tag,
-                        "DOWNLOAD: COMPLETED FILE INFO (name=${resultDocFile.name}) ${resultDocFile.getAbsolutePath(mainActivity)}"
-                )
+                attempt("Renaming the moved file") {
+                  val resultDocFile = result as DocumentFile
+                  Log.d(
+                          tag,
+                          "DOWNLOAD: COMPLETED FILE INFO (name=${resultDocFile.name}) ${resultDocFile.getAbsolutePath(context)}"
+                  )
 
-                // Rename to fix appended .mp3 on m4b/m4a files
-                //  REF: https://github.com/anggrayudi/SimpleStorage/issues/94
-                val docNameLowerCase = resultDocFile.name?.lowercase(Locale.getDefault()) ?: ""
-                if (docNameLowerCase.endsWith(".m4b.mp3") || docNameLowerCase.endsWith(".m4a.mp3")
-                ) {
-                  resultDocFile.renameTo(downloadItemPart.filename)
+                  // Rename to fix appended .mp3 on m4b/m4a files
+                  //  REF: https://github.com/anggrayudi/SimpleStorage/issues/94
+                  val docNameLowerCase = resultDocFile.name?.lowercase(Locale.getDefault()) ?: ""
+                  if (docNameLowerCase.endsWith(".m4b.mp3") || docNameLowerCase.endsWith(".m4a.mp3")
+                  ) {
+                    resultDocFile.renameTo(downloadItemPart.filename)
+                  }
                 }
 
                 downloadItemPart.moved = true
-                downloadItemPart.isMoving = false
-                checkDownloadItemFinished(downloadItem)
-                currentDownloadItemParts.remove(downloadItemPart)
+                finishPart(downloadItemPart)
               }
             }
 
     val localFolderFile =
-            DocumentFileCompat.fromUri(mainActivity, Uri.parse(downloadItemPart.localFolderUrl))
+            DocumentFileCompat.fromUri(context, Uri.parse(downloadItemPart.localFolderUrl))
     if (localFolderFile == null || file == null) {
       // Failed
-      downloadItemPart.failed = true
       Log.e(tag, "Cannot move ${downloadItemPart.filename}: folder found=${localFolderFile != null}, downloaded file found=${file != null}")
-      checkDownloadItemFinished(downloadItem)
-      currentDownloadItemParts.remove(downloadItemPart)
+      finishPart(downloadItemPart, true)
     } else {
-      downloadItemPart.isMoving = true
+      synchronized(lock) { downloadItemPart.isMoving = true }
+      File(downloadItemPart.finalDestinationPath).delete() // An earlier copy, replaced only now
       val mimetype = if (downloadItemPart.audioTrack != null) MimeType.AUDIO else MimeType.IMAGE
       val fileDescription =
               FileDescription(
@@ -344,50 +380,73 @@ class DownloadItemManager(
                       downloadItemPart.finalDestinationSubfolder,
                       mimetype
               )
-      file.moveFileTo(mainActivity, localFolderFile, fileDescription, fcb)
+      file.moveFileTo(context, localFolderFile, fileDescription, fcb)
     }
   }
 
-  /** Checks if a download item is finished and processes it. */
-  private fun checkDownloadItemFinished(downloadItem: DownloadItem) {
-    if (downloadItem.isDownloadFinished) {
-      Log.i(tag, "Download Item finished ${downloadItem.media.metadata.title}")
+  /**
+   * Takes a part that is done or failed off the current parts. The last part of an item to come off
+   * finishes the item, so that happens once, however its parts end.
+   */
+  private fun finishPart(downloadItemPart: DownloadItemPart, failed: Boolean = false) {
+    val downloadItem =
+            synchronized(lock) {
+              if (!currentDownloadItemParts.remove(downloadItemPart)) return // Already finished
+              if (failed) downloadItemPart.failed = true
+              downloadItemPart.completed = true
+              downloadItemPart.isMoving = false
 
-      GlobalScope.launch(Dispatchers.IO) {
+              downloadItemQueue.find { it.id == downloadItemPart.downloadItemId }?.takeIf { item ->
+                item.isDownloadFinished &&
+                        currentDownloadItemParts.none { it.downloadItemId == item.id }
+              }
+            }
+    downloadItem?.let { finishDownloadItem(it) }
+  }
+
+  /** Scans a finished download item and takes it off the queue, whether or not the scan works. */
+  private fun finishDownloadItem(downloadItem: DownloadItem) {
+    Log.i(tag, "Download Item finished ${downloadItem.media.metadata.title}")
+
+    GlobalScope.launch(Dispatchers.IO) {
+      val jsobj =
+              JSObject().apply {
+                put("libraryItemId", downloadItem.id)
+                put("localFolderId", downloadItem.localFolder.id)
+              }
+
+      attempt("Scan of ${downloadItem.itemTitle}") {
         folderScanner.scanDownloadItem(downloadItem) { downloadItemScanResult ->
           Log.d(
                   tag,
                   "Item download complete ${downloadItem.itemTitle} | local library item id: ${downloadItemScanResult?.localLibraryItem?.id}"
           )
 
-          val jsobj =
-                  JSObject().apply {
-                    put("libraryItemId", downloadItem.id)
-                    put("localFolderId", downloadItem.localFolder.id)
-
-                    downloadItemScanResult?.localLibraryItem?.let { localLibraryItem ->
-                      put(
-                              "localLibraryItem",
-                              JSObject(jacksonMapper.writeValueAsString(localLibraryItem))
-                      )
-                    }
-                    downloadItemScanResult?.localMediaProgress?.let { localMediaProgress ->
-                      put(
-                              "localMediaProgress",
-                              JSObject(jacksonMapper.writeValueAsString(localMediaProgress))
-                      )
-                    }
-                  }
-
-          launch(Dispatchers.Main) {
-            clientEventEmitter.onDownloadItemComplete(jsobj)
-            val wasQueued = downloadItemQueue.remove(downloadItem)
-            DeviceManager.dbManager.removeDownloadItem(downloadItem.id)
-            if (wasQueued && pendingDownloads.decrementAndGet() == 0) {
-              mainActivity.onDownloadsFinished()
-            }
+          downloadItemScanResult?.localLibraryItem?.let { localLibraryItem ->
+            jsobj.put(
+                    "localLibraryItem",
+                    JSObject(jacksonMapper.writeValueAsString(localLibraryItem))
+            )
+          }
+          downloadItemScanResult?.localMediaProgress?.let { localMediaProgress ->
+            jsobj.put(
+                    "localMediaProgress",
+                    JSObject(jacksonMapper.writeValueAsString(localMediaProgress))
+            )
           }
         }
+      }
+
+      launch(Dispatchers.Main) {
+        attempt("Sending the event") { clientEventEmitter?.onDownloadItemComplete(jsobj) }
+        attempt("Removing the download item") {
+          DeviceManager.dbManager.removeDownloadItem(downloadItem.id)
+        }
+        val wasLast =
+                synchronized(lock) {
+                  downloadItemQueue.remove(downloadItem) && downloadItemQueue.isEmpty()
+                }
+        if (wasLast) MainActivity.onDownloadsFinished(context)
       }
     }
   }

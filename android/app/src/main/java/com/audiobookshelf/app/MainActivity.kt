@@ -38,6 +38,21 @@ class MainActivity : BridgeActivity() {
     // True from when the app opens another activity (sign-in browser, folder picker)
     // until this one is back in front.
     private var isWaitingOnOpenedActivity = false
+
+    // The activity in use, null once it is destroyed
+    private var current: MainActivity? = null
+
+    /** Closes the app on Android TV if it only stayed open to finish its downloads. */
+    fun onDownloadsFinished(context: Context) {
+      if (!DeviceManager.isAndroidTV(context) || startedActivities > 0 || isWaitingOnOpenedActivity) return
+      val activity = current
+      if (activity != null) {
+        activity.closeApp()
+      } else {
+        // Already left with Back, onStop saved the position
+        android.os.Process.killProcess(android.os.Process.myPid())
+      }
+    }
   }
 
   private val tag = "MainActivity"
@@ -57,6 +72,7 @@ class MainActivity : BridgeActivity() {
   )
 
   public override fun onCreate(savedInstanceState: Bundle?) {
+    current = this
     DbManager.initialize(applicationContext)
 
     registerPlugin(AbsAudioPlayer::class.java)
@@ -174,17 +190,14 @@ class MainActivity : BridgeActivity() {
       if (isWaitingOnOpenedActivity || DownloadItemManager.hasPendingDownloads) {
         // Closing now would lose the sign-in, the chosen folder or the download.
         Log.i(tag, "Staying open: waiting on an opened activity or a download")
-        if (isPlayerNotificationServiceInitialized()) foregroundService.pause()
+        if (isPlayerNotificationServiceInitialized()) {
+          foregroundService.pause()
+          // This activity may be gone by the time the app closes
+          foregroundService.mediaProgressSyncer.saveBeforeExit()
+        }
       } else {
         closeApp()
       }
-    }
-  }
-
-  /** Closes the app on Android TV if it only stayed open to finish its downloads. */
-  fun onDownloadsFinished() {
-    if (DeviceManager.isAndroidTV(this) && startedActivities == 0 && !isWaitingOnOpenedActivity) {
-      closeApp()
     }
   }
 
@@ -198,6 +211,7 @@ class MainActivity : BridgeActivity() {
 
   override fun onDestroy() {
     super.onDestroy()
+    if (current === this) current = null
   }
 
   override fun onPostCreate(savedInstanceState: Bundle?) {
