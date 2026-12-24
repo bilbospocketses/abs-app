@@ -23,7 +23,7 @@ The workflow refuses to publish when a secret is missing, the tag is not on the 
 
 The version comes from the tag. The version code is `X * 1000000 + Y * 1000 + Z`, so 1.0.12 is 1000012. Upstream counts up from 117 one at a time, so ours stays higher. `Y` and `Z` go up to 999.
 
-Released apps show the fork's version in the side drawer, in Android's app info and in the server's session list. Those are the only places it is used. Local and PR builds keep upstream's version from `build.gradle` and `package.json`, need no secrets, and are signed with the machine's debug key. Because of that, a local build cannot be installed over a released one: uninstall the app first.
+Released apps show the fork's version in the side drawer, in Android's app info and in the app's log, and in the server's session list. No code depends on its format. Local and PR builds keep upstream's version from `build.gradle` and `package.json`, need no secrets, and are signed with the machine's debug key. Because of that, a local build cannot be installed over a released one: uninstall the app first.
 
 ## The two keys
 
