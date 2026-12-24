@@ -41,7 +41,16 @@ class InternalDownloadManager(
                       override fun onResponse(call: Call, response: Response) {
                         response.body?.let { responseBody ->
                           val length: Long = response.header("Content-Length")?.toLongOrNull() ?: 0L
-                          writer.write(responseBody.byteStream(), length)
+                          // OkHttp does not call onFailure once a response has arrived, so a
+                          // connection lost or a disk full part-way has to be reported here
+                          val failed = try {
+                            writer.write(responseBody.byteStream(), length)
+                            false
+                          } catch (e: Exception) {
+                            Log.e(tag, "Download URL $url broke off", e)
+                            true
+                          }
+                          progressCallback.onComplete(failed)
                         }
                                 ?: run {
                                   Log.e(tag, "Response doesn't contain a file")
@@ -91,9 +100,8 @@ class BinaryFileWriter(
       while (input.read(dataBuffer).also { readBytes = it } != -1) {
         totalBytes += readBytes
         outputStream.write(dataBuffer, 0, readBytes)
-        progressCallback.onProgress(totalBytes, (totalBytes * 100L) / length)
+        progressCallback.onProgress(totalBytes, if (length > 0L) (totalBytes * 100L) / length else 0L)
       }
-      progressCallback.onComplete(false)
       return totalBytes
     }
   }
