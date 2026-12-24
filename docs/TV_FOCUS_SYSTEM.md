@@ -51,6 +51,7 @@ TV overlay/target detection uses dedicated `data-*` attributes rather than Tailw
 | Hook | Set on | Read by |
 |---|---|---|
 | `data-tv-overlay="side-drawer"` | side-drawer panel in `components/app/SideDrawer.vue` (bound to `show` — present only while open) | `findVisibleSideDrawer()` → `getActiveOverlay()` (`overlayFocus.js`) + drawer-open watcher (`listeners.js`) |
+| `data-tv-overlay="dropdown"` | the option list in `components/ui/Dropdown.vue` and `MultiSelect.vue` (present only while an option can have the focus) | `findOpenDropdown()` → `getActiveOverlay()` (`overlayFocus.js`) + the Back handler in `plugins/init.client.js` |
 | `data-tv-target="play-button"` | primary Play `<ui-btn>` on item / episode / playlist / collection detail pages | `findPlayButton()` → `focusFirstContentElement()` (`focusEntry.js`) + redirect handler (`listeners.js`) |
 
 When adding a new overlay or primary action that TV nav must find, add the documented `data-*` attribute rather than relying on a styling class.
@@ -150,7 +151,8 @@ Shelf-grid cards encode their position in their id (`book-card-42` → absolute 
 - **List view** is a grid with one card per row. Up/Down always land on the card, never on the play button inside it; Right goes to the play button and Left back to the card.
 - **One guard timer** — `verticalNavInProgress` keeps the focus-out recovery quiet while the virtualizer re-attaches cards. Every Up/Down restarts the same timer (`verticalNavTimeoutId`), so an earlier press can't end the guard of a later one.
 - **No card is taken off the page while it has focus.** `mountEntityCard()` (`mixins/bookshelfCardsHelpers.js`) leaves a card alone that is on its shelf already. It used to append it again, which removes and re-inserts the element and drops the focus. Only series, collection and playlist cards were affected, because the virtualizer removes book cards when they scroll out of view.
-- **Focus never runs out of rows.** `LazyBookshelf` mounts rows when it hears a scroll event, at most once per drawn frame, but a held key on a slow TV sends several presses per frame. If the target row is not mounted, `mountShelfCard()` (`spatialNav.js`) scrolls to it and dispatches the scroll event itself, so the card exists before focus moves.
+- **Focus never runs out of rows.** `LazyBookshelf` mounts only the rows on screen, and it hears about a scroll at most once per drawn frame. The row above the focused one is never mounted, because a focused card sits at the top of the container, just past the edge of the row above. The row below can be missing when a held key on a slow TV sends several presses per frame. `mountShelfCard()` (`spatialNav.js`) brings the edge of the target row into view and dispatches the scroll event itself, so the card exists before focus moves. One key event is one row, in both directions, and nothing is left to run after the key is released.
+- **A held Up stops at the first row.** Repeats (`event.repeat`) do not leave the grid. Going on to the toolbar or tab bar takes a fresh press.
 - **Last resort** — if the focused card is gone for good, the visible card nearest to where it was takes the focus (`focusNearestCard()` in `gridNav.js`).
 - **Enter on a book card whose data has not arrived yet does nothing.** It used to open `/item/undefined`, which ends on Home.
 - **Resting correction** — a `focusin` watcher in `listeners.js` re-asserts the intended column every 100 ms for ~2 s after a hijack, out-persisting the engine. Each tick no-ops once focus is already correct, only runs at rest (the keydown re-assert owns the column mid-scroll), and is time-boxed by `tvContext.lastVerticalNavAt` so it never overrides a deliberate first-card reset.
@@ -179,6 +181,12 @@ When a modal or drawer opens, the currently focused element is pushed to `focusH
 When one modal closes and another opens in quick succession (e.g., ellipsis → More Info), a debounce timer prevents the focus history from being corrupted. The original pre-modal element is preserved.
 
 When both happen in the same tick (More menu → Add to Playlist), the second modal can open before the first one closes. `mixins/modalState.js` therefore keeps track of every open modal: `isModalOpen` and the `modal-open` class are cleared only when the last one closes. If another modal is still open, it emits `modal-swapped` on the event bus, and the engine focuses the first item of that modal.
+
+### Dropdown Lists
+
+An open dropdown is an overlay: the engine keeps Up/Down inside the list and turns Enter into a click. The component moves the focus itself, only when `isAndroidTv` is set: into the list when it opens, back to the button when it closes. Back emits `close-dropdown` before anything else is closed. A held Enter neither chooses an option nor opens the list again.
+
+`MultiSelect` opens its list when its text field gets focus, so there OK stays with the field (typing, keyboard). Down goes into the list, Enter switches an option on or off, Back returns to the field with the list closed.
 
 ### Focus-out Recovery
 

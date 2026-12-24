@@ -308,7 +308,7 @@ The server connection screen has its own focus management for TV:
 
 ## Tips and Tricks
 
-- **Quick scroll:** Press and hold an arrow key to rapidly navigate through long lists
+- **Quick scroll:** Press and hold an arrow key to rapidly navigate through long lists. Holding Up stops at the first row; press Up again to go on to the toolbar or the navigation bar
 - **Escape overlays:** The Back button always closes the topmost modal or drawer
 - **Close player:** Press Back or the collapse button to close the player and stop playback
 - **Nav bar access:** Scroll to the top of any page, then press Up to reach the navigation bar
