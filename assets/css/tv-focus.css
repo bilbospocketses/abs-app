@@ -96,6 +96,12 @@
   border-radius: 2px;
 }
 
+/* ── Checkboxes: the input is invisible, so the box around it gets the ring ── */
+.android-tv [data-tv-target="checkbox"]:focus-within {
+  outline: 2px solid var(--tv-focus-color) !important;
+  outline-offset: 2px;
+}
+
 /* ── Settings dropdown wrappers: green border on the input inside when focused ── */
 .android-tv .settings-dropdown:focus {
   outline: none !important;

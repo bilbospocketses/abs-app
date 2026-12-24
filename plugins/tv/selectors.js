@@ -8,6 +8,10 @@
  * Contract (set in Vue components):
  * - [data-tv-target="play-button"]  — the primary Play button on a detail
  *   page (item / episode / playlist / collection). Static attribute.
+ * - [data-tv-target="checkbox"]     — the visible box of ui/Checkbox.vue, for
+ *   the focus ring (assets/css/tv-focus.css).
+ * - [data-tv-target="modal-back"]   — a back arrow inside a modal. Reachable, but
+ *   never the first control to get focus (recoverFocusInOverlay).
  * - [data-tv-overlay="side-drawer"] — the side-drawer panel, present ONLY
  *   while the drawer is open (bound to its `show` state in SideDrawer.vue).
  * - [data-tv-overlay="dropdown"]    — the option list of a dropdown, present

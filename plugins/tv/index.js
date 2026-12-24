@@ -17,7 +17,7 @@ import { getActiveOverlay, handleOverlayNavigation } from './overlayFocus.js'
 import { focusFirstContentElement, focusFirstContentOnLoad, focusFullscreenPlayer } from './focusEntry.js'
 import { findFullscreenPlayer, findOpenDropdown } from './selectors.js'
 import { runWithPageScan } from './spatialNav.js'
-import { noteKeyPress, usesHorizontalKeys } from './userActivity.js'
+import { isCheckbox, noteKeyPress, usesHorizontalKeys } from './userActivity.js'
 
 import { handlePlayerNav } from './pageHandlers/playerNav.js'
 import { handleEpisodeRow } from './pageHandlers/episodeRow.js'
@@ -67,6 +67,14 @@ function dispatchKey(event) {
 
   // Modal/drawer is open — trap focus within it + handle Escape/back close
   const overlay = getActiveOverlay()
+
+  // The browser does nothing on Enter in a checkbox. Switch it once per press.
+  if (key === 'Enter' && isCheckbox(activeEl) && (!overlay || overlay.contains(activeEl))) {
+    event.preventDefault()
+    if (!event.repeat) activeEl.click()
+    return
+  }
+
   if (overlay) {
     if (navigationKeys.includes(key)) {
       handleOverlayNavigation(event, overlay)
