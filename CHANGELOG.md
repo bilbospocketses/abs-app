@@ -21,7 +21,7 @@ Entries below are quoted from `docs/PR_DESCRIPTION.md` where that file has a per
   - **Seeking** lands on the exact chapter start instead of up to a second early.
   - **Switching libraries** on a playlist or collection page takes you back to the list instead of leaving the old one open.
   - **Casting:** the Cast button shows up more reliably, and the sleep timer fades out on a cast device too.
-  - **Sign-in:** a short network failure no longer signs you out.
+  - **Sign-in:** a network failure while a download or a background progress sync renews your login no longer signs you out.
   - **Languages:** Arabic, Hebrew, Korean and Slovak can be chosen.
   - The app now targets Android 16 (SDK 36). Upstream's new iOS build check runs only by hand here, because this fork ships no iOS app.
 - **docs: open the whole upstream series instead of gating it in waves** — `docs/PR_DECOMPOSITION_PLAN.md` no longer describes the three sequential waves it was originally planned around. PRs 1-4 opened 2026-06-06 and sat 11 weeks with zero maintainer engagement, so the pacing bought nothing and kept the remaining six PRs invisible. The wave-structure section is replaced by a submission structure describing the series as fully open, with the 1/2/3 layering reframed as a merge-order dependency graph rather than a gate; the table's `Wave` column became `Layer`; the shared-file rebase pairs, the PR5/PR6 stack, and the two companion PRs are documented; the effort estimate became a status table; and a private local filesystem path was dropped from the reference list. (fork PR #66)
