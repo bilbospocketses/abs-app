@@ -1,7 +1,7 @@
 <template>
-  <div v-if="show" :data-theme="ereaderTheme" class="group fixed top-0 left-0 right-0 layout-wrapper w-full z-40 pt-8 data-[theme=black]:bg-black data-[theme=black]:text-white data-[theme=dark]:bg-[#232323] data-[theme=dark]:text-white data-[theme=light]:bg-white data-[theme=light]:text-black" :class="{ 'reader-player-open': isPlayerOpen }">
+  <div v-if="show" :data-theme="ereaderTheme" data-tv-overlay="reader" class="group fixed top-0 left-0 right-0 layout-wrapper w-full z-40 pt-8 data-[theme=black]:bg-black data-[theme=black]:text-white data-[theme=dark]:bg-[#232323] data-[theme=dark]:text-white data-[theme=light]:bg-white data-[theme=light]:text-black" :class="{ 'reader-player-open': isPlayerOpen }">
     <!-- toolbar -->
-    <div class="w-full px-2 fixed top-0 left-0 z-30 transition-transform bg-bg text-fg" :class="`${showingToolbar ? 'translate-y-0' : '-translate-y-36'} ${isIos ? 'pt-14 h-36' : 'pt-10 h-32'}`" :style="{ boxShadow: showingToolbar ? '0px 8px 8px #11111155' : '' }" @touchstart.stop @mousedown.stop @touchend.stop @mouseup.stop>
+    <div class="w-full px-2 fixed top-0 left-0 z-30 transition-transform bg-bg text-fg" :class="`${showingToolbar ? 'translate-y-0' : '-translate-y-36'} ${isIos ? 'pt-14 h-36' : 'pt-10 h-32'}`" :style="{ boxShadow: showingToolbar ? '0px 8px 8px #11111155' : '' }" :data-tv-overlay="showingToolbar ? 'reader-toolbar' : null" @touchstart.stop @mousedown.stop @touchend.stop @mouseup.stop>
       <div class="flex items-center mb-2">
         <button type="button" class="inline-flex mx-2" @click.stop="show = false">
           <span class="material-symbols text-3xl text-fg">chevron_left</span>
@@ -28,7 +28,7 @@
     <modals-fullscreen-modal v-model="showTOCModal" :theme="ereaderTheme">
       <div class="flex items-end justify-between h-20 px-4 pb-2">
         <h1 class="text-lg">{{ $strings.HeaderTableOfContents }}</h1>
-        <button class="flex" @click.stop="showTOCModal = false">
+        <button class="flex" data-tv-target="modal-close" @click.stop="showTOCModal = false">
           <span class="material-symbols">close</span>
         </button>
       </div>
@@ -58,7 +58,7 @@
       <div style="box-shadow: 0px -8px 8px #11111155">
         <div class="flex items-end justify-between h-14 px-4 pb-2 mb-6">
           <h1 class="text-lg">{{ $strings.HeaderEreaderSettings }}</h1>
-          <button class="flex" @click="showSettingsModal = false">
+          <button class="flex" data-tv-target="modal-close" @click="showSettingsModal = false">
             <span class="material-symbols">close</span>
           </button>
         </div>
@@ -366,6 +366,8 @@ export default {
       }
     },
     clickMetadataBtn() {
+      // On TV, closing the info menu goes back to the page like the other menus
+      if (this.$store.state.isAndroidTv) this.hideToolbar()
       this.$refs.readerComponent?.clickShowInfoMenu()
     },
     clickTOCBtn() {
@@ -456,7 +458,19 @@ export default {
       this.handleGesture()
     },
     closeEvt() {
+      // On TV, Back closes the toolbar before the book
+      if (this.$store.state.isAndroidTv && this.showingToolbar) {
+        this.hideToolbar()
+        return
+      }
       this.show = false
+    },
+    // TV remote actions, sent by plugins/tv/pageHandlers/readerNav.js
+    remoteEvt(action) {
+      if (action === 'next') this.next()
+      else if (action === 'prev') this.prev()
+      else if (action === 'show-toolbar') this.showToolbar()
+      else if (action === 'hide-toolbar') this.hideToolbar()
     },
     loadEreaderSettings() {
       try {
@@ -510,13 +524,15 @@ export default {
     },
     registerListeners() {
       this.$eventBus.$on('close-ebook', this.closeEvt)
+      this.$eventBus.$on('ebook-remote', this.remoteEvt)
       document.body.addEventListener('touchstart', this.touchstart)
       document.body.addEventListener('touchend', this.touchend)
       this.initWatchVolume()
       this.initKeepScreenAwake()
     },
     unregisterListeners() {
-      this.$eventBus.$on('close-ebook', this.closeEvt)
+      this.$eventBus.$off('close-ebook', this.closeEvt)
+      this.$eventBus.$off('ebook-remote', this.remoteEvt)
       document.body.removeEventListener('touchstart', this.touchstart)
       document.body.removeEventListener('touchend', this.touchend)
       VolumeButtons.clearWatch().catch((error) => {

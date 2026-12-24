@@ -24,6 +24,7 @@ import { handleStatsPage } from './pageHandlers/statsPage.js'
 import { handleItemPage } from './pageHandlers/itemPage.js'
 import { handleAuthorPage } from './pageHandlers/authorPage.js'
 import { handleGridNav } from './pageHandlers/gridNav.js'
+import { registerReaderNav } from './pageHandlers/readerNav.js'
 
 import { registerAllTvListeners } from './listeners.js'
 
@@ -119,6 +120,8 @@ export default function ({ store }) {
     if (!document.documentElement.classList.contains('android-tv')) return
 
     initialized = true
+    // Before every other key listener: an open ebook takes all keys
+    registerReaderNav(store)
     document.addEventListener('keydown', handleKeyDown)
 
     // Poll for the first book card

@@ -1,0 +1,334 @@
+/**
+ * Ebook reader D-pad navigation + focus ownership.
+ *
+ * While a book is open the reader owns every key, and exactly one element (`owned`)
+ * may have focus. Both rules are enforced here instead of in the page handlers:
+ *   - Keys are taken in the capture phase, so nothing on the hidden page sees them.
+ *   - Focus that lands anywhere else (the native TV focus engine, the engine's own
+ *     recovery timers, a book page's iframe) is put back on `owned`.
+ *
+ * Keys, by the innermost layer that is open:
+ *   page    — Left/Right turn pages, Up/Enter open the toolbar. A reader without
+ *             pages (MOBI) scrolls with Up/Down instead.
+ *   toolbar — Left/Right move, Enter activates, Down closes it.
+ *   modal   — Up/Down move between rows, Left/Right change a slider or toggle,
+ *             Enter activates.
+ * Back closes the innermost layer. The remote's Back button arrives as Capacitor's
+ * `backButton` (plugins/init.client.js), which emits the same two events used here.
+ *
+ * Hooks read from the components:
+ *   [data-tv-overlay="reader"]          the open reader
+ *   [data-tv-overlay="reader-toolbar"]  its toolbar, present only while it is shown
+ *   [data-tv-target="reader-scroll"]    scroll container of a reader without pages
+ *   [data-tv-target="modal-close"]      a modal's close button (never focused first)
+ *   [data-tv-group]                     options that count as one row
+ *   [data-tv-selected]                  the chosen option of a list or group
+ */
+
+import { tvContext } from '../context.js'
+import { findScrollableParent } from '../scrollHelpers.js'
+import { focusFirstContentElement } from '../focusEntry.js'
+import { getElementFingerprint, restoreFromFingerprint } from '../focusMemory.js'
+
+const NAV_KEYS = ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Enter']
+const FOCUSABLE = '[tabindex="0"], button, a[href], input, select, textarea, li[role="option"]'
+
+// A held Left/Right turns one page per this many ms; the remote repeats much faster
+const PAGE_REPEAT_MS = 300
+// The engine's focus-recovery timers end within ~600ms of the reader closing
+const HOLD_AFTER_CLOSE_MS = 1000
+
+let owned = null
+let opener = null
+let openerFingerprint = null
+let holdOpenerUntil = 0
+let lastPageTurnAt = 0
+let lastHandledKey = null
+let scrollTarget = 0
+let lastScrollAt = 0
+let frameObserver = null
+const watchedFrames = new WeakSet()
+
+const getState = () => tvContext.store.state
+const emit = (...args) => tvContext.store.app.$eventBus.$emit(...args)
+const findReader = () => document.querySelector('[data-tv-overlay="reader"]')
+const clamp = (value, min, max) => Math.min(Math.max(value, min), max)
+
+// The fullscreen player is drawn over the reader. While it is up, it has the remote.
+function isReading() {
+  const { showReader, playerIsFullscreen, currentPlaybackSession } = getState()
+  return showReader && !(playerIsFullscreen && currentPlaybackSession)
+}
+
+// ── Layers ──
+
+function currentLayer() {
+  if (getState().globals.isModalOpen) {
+    // The newest modal is last; one that is still animating out may precede it
+    const modal = Array.from(document.querySelectorAll('body > .modal')).pop()
+    if (modal) return { name: 'modal', el: modal }
+  }
+  const reader = findReader()
+  const toolbar = reader?.querySelector('[data-tv-overlay="reader-toolbar"]')
+  if (toolbar) return { name: 'toolbar', el: toolbar }
+  return { name: 'page', el: reader }
+}
+
+function getFocusable(container) {
+  // Layout size, not getBoundingClientRect: a modal opens scaled to zero
+  return Array.from(container.querySelectorAll(FOCUSABLE)).filter((el) => !el.disabled && (el.offsetWidth > 0 || el.offsetHeight > 0))
+}
+
+// One entry per row: a group of options is entered on its chosen option
+function getRows(modal) {
+  const rows = []
+  const seenGroups = new Set()
+  for (const el of getFocusable(modal)) {
+    const group = el.closest('[data-tv-group]')
+    if (!group) {
+      rows.push(el)
+    } else if (!seenGroups.has(group)) {
+      seenGroups.add(group)
+      rows.push(group.querySelector('[data-tv-selected]') || el)
+    }
+  }
+  return rows
+}
+
+function defaultFocus({ name, el }) {
+  if (name === 'page') return el
+  if (name === 'toolbar') return getFocusable(el)[0]
+  const rows = getRows(el)
+  return rows.find((row) => row.matches('li[data-tv-selected]')) || rows.find((row) => !row.matches('[data-tv-target="modal-close"]')) || rows[0]
+}
+
+// ── Focus ownership ──
+
+function claim(el) {
+  if (!el) return
+  // The reader itself and list options are not focusable by default
+  if (el === findReader()) el.setAttribute('tabindex', '-1')
+  else if (el.matches('li[role="option"]')) el.setAttribute('tabindex', '0')
+  owned = el
+  el.focus({ preventScroll: true })
+}
+
+function syncFocus() {
+  if (!isReading()) return
+  const layer = currentLayer()
+  if (!layer.el) return
+  const inLayer = owned && (layer.name === 'page' ? owned === layer.el : layer.el.contains(owned))
+  if (!inLayer) claim(defaultFocus(layer))
+  else if (document.activeElement !== owned) owned.focus({ preventScroll: true })
+}
+
+const syncFocusSoon = () => setTimeout(syncFocus, 0)
+
+function onFocusIn(event) {
+  if (isReading()) {
+    if (event.target !== owned) syncFocus()
+  } else if (Date.now() < holdOpenerUntil && event.target !== opener && document.contains(opener)) {
+    opener.focus({ preventScroll: true })
+  }
+}
+
+// ── Key handling per layer ──
+
+function scrollPage(container, direction, repeat) {
+  const now = Date.now()
+  // Add to a scroll that is still animating instead of restarting it part-way
+  const from = now - lastScrollAt < 400 ? scrollTarget : container.scrollTop
+  const distance = repeat ? 60 : container.clientHeight * 0.6
+  scrollTarget = clamp(from + direction * distance, 0, container.scrollHeight - container.clientHeight)
+  lastScrollAt = now
+  container.scrollTo({ top: scrollTarget, behavior: repeat ? 'auto' : 'smooth' })
+}
+
+function handlePageKey(key, repeat, reader) {
+  const scroller = reader?.querySelector('[data-tv-target="reader-scroll"]')
+  if (scroller && (key === 'ArrowUp' || key === 'ArrowDown')) {
+    scrollPage(scroller, key === 'ArrowDown' ? 1 : -1, repeat)
+  } else if (key === 'ArrowLeft' || key === 'ArrowRight') {
+    if (repeat && Date.now() - lastPageTurnAt < PAGE_REPEAT_MS) return
+    lastPageTurnAt = Date.now()
+    emit('ebook-remote', key === 'ArrowRight' ? 'next' : 'prev')
+  } else if ((key === 'ArrowUp' || key === 'Enter') && !repeat) {
+    emit('ebook-remote', 'show-toolbar')
+  }
+}
+
+function handleToolbarKey(key, toolbar) {
+  if (key === 'ArrowDown') {
+    emit('ebook-remote', 'hide-toolbar')
+  } else if (key === 'ArrowLeft' || key === 'ArrowRight') {
+    const buttons = getFocusable(toolbar)
+    claim(buttons[buttons.indexOf(owned) + (key === 'ArrowRight' ? 1 : -1)])
+  }
+}
+
+// Scroll the focused row into view inside its list. Rects are only compared with
+// each other, so this also works while the modal is still sliding in.
+function revealRow(row, behavior) {
+  const list = findScrollableParent(row)
+  if (!list) return
+  const rowRect = row.getBoundingClientRect()
+  const listRect = list.getBoundingClientRect()
+  if (rowRect.top < listRect.top || rowRect.height > listRect.height) {
+    list.scrollBy({ top: rowRect.top - listRect.top - 8, behavior })
+  } else if (rowRect.bottom > listRect.bottom) {
+    list.scrollBy({ top: rowRect.bottom - listRect.bottom + 8, behavior })
+  }
+}
+
+// A row taller than its list is read by scrolling before focus moves on
+function scrollWithinTallRow(direction) {
+  const list = findScrollableParent(owned)
+  if (!list) return false
+  const rowRect = owned.getBoundingClientRect()
+  const listRect = list.getBoundingClientRect()
+  const hidden = direction > 0 ? rowRect.bottom - listRect.bottom : listRect.top - rowRect.top
+  if (rowRect.height <= listRect.height || hidden <= 1) return false
+  list.scrollBy({ top: direction * Math.min(hidden + 8, list.clientHeight * 0.6), behavior: 'auto' })
+  return true
+}
+
+function moveRow(modal, direction, repeat) {
+  if (scrollWithinTallRow(direction)) return
+  const rows = getRows(modal)
+  const group = owned.closest('[data-tv-group]')
+  const index = rows.findIndex((row) => row === owned || (group && group.contains(row)))
+  let next = index + direction
+  // Wrap like every other modal, but a held key stops at the end
+  if (next < 0 || next >= rows.length) next = repeat ? index : (next + rows.length) % rows.length
+  if (!rows[next] || next === index) return
+  claim(rows[next])
+  revealRow(owned, repeat ? 'auto' : 'smooth')
+}
+
+function changeValue(direction) {
+  if (owned.matches('input[type="range"]')) {
+    const before = owned.value
+    if (direction > 0) owned.stepUp()
+    else owned.stepDown()
+    if (owned.value !== before) owned.dispatchEvent(new Event('input', { bubbles: true }))
+    return
+  }
+  const group = owned.closest('[data-tv-group]')
+  if (!group) return
+  const options = getFocusable(group)
+  const next = options[options.indexOf(owned) + direction]
+  if (!next) return
+  claim(next)
+  next.click()
+}
+
+function handleModalKey(key, repeat, modal) {
+  if (key === 'ArrowUp' || key === 'ArrowDown') moveRow(modal, key === 'ArrowDown' ? 1 : -1, repeat)
+  else if (key === 'ArrowLeft' || key === 'ArrowRight') changeValue(key === 'ArrowRight' ? 1 : -1)
+}
+
+function onKeyDown(event) {
+  const { key, repeat } = event
+
+  if (!isReading()) {
+    if (repeat && key === lastHandledKey) {
+      // Still held from the press that closed the book: not a press on the page
+      event.preventDefault()
+      event.stopImmediatePropagation()
+    } else {
+      lastHandledKey = null
+      holdOpenerUntil = 0
+    }
+    return
+  }
+
+  lastHandledKey = key
+  event.stopImmediatePropagation()
+
+  if (key === 'Escape' || key === 'GoBack' || event.keyCode === 4) {
+    event.preventDefault()
+    if (!repeat) emit(currentLayer().name === 'modal' ? 'close-modal' : 'close-ebook')
+    return
+  }
+  if (!NAV_KEYS.includes(key)) return
+  event.preventDefault()
+
+  syncFocus()
+  const layer = currentLayer()
+  if (layer.name === 'page') {
+    handlePageKey(key, repeat, layer.el)
+  } else if (key === 'Enter') {
+    // A held Enter must not press the button that its first press brought up
+    if (!repeat) owned?.click()
+  } else if (layer.name === 'toolbar') {
+    handleToolbarKey(key, layer.el)
+  } else if (owned) {
+    handleModalKey(key, repeat, layer.el)
+  }
+  syncFocusSoon()
+}
+
+// ── Book pages in iframes (EPUB, MOBI) ──
+// A key pressed while an iframe has focus is only sent to the iframe's document.
+// Focus is pulled out at once (window blur), and until then the keys are taken there.
+
+function watchFrame(frame) {
+  if (watchedFrames.has(frame)) return
+  watchedFrames.add(frame)
+  const attach = () => frame.contentDocument?.addEventListener('keydown', onKeyDown, true)
+  attach()
+  frame.addEventListener('load', attach)
+}
+
+function watchFrames(reader) {
+  const scan = () => reader.querySelectorAll('iframe').forEach(watchFrame)
+  frameObserver = new MutationObserver(scan)
+  frameObserver.observe(reader, { childList: true, subtree: true })
+  scan()
+}
+
+// ── Open / close ──
+
+function onOpen() {
+  const active = document.activeElement
+  opener = active && active !== document.body ? active : null
+  openerFingerprint = getElementFingerprint(opener)
+  owned = null
+  // The reader is rendered after this watcher runs
+  setTimeout(() => {
+    const reader = findReader()
+    if (!reader) return
+    watchFrames(reader)
+    syncFocus()
+  }, 0)
+}
+
+function onClose() {
+  frameObserver?.disconnect()
+  frameObserver = null
+  owned = null
+  if (opener && document.contains(opener)) {
+    holdOpenerUntil = Date.now() + HOLD_AFTER_CLOSE_MS
+    opener.focus({ preventScroll: true })
+  } else if (openerFingerprint) {
+    restoreFromFingerprint(openerFingerprint)
+  } else {
+    focusFirstContentElement()
+  }
+}
+
+export function registerReaderNav(store) {
+  document.addEventListener('keydown', onKeyDown, true)
+  document.addEventListener('focusin', onFocusIn)
+  document.addEventListener('focusout', syncFocusSoon)
+  window.addEventListener('blur', syncFocusSoon)
+
+  store.watch(
+    (state) => state.showReader,
+    (isOpen) => (isOpen ? onOpen() : onClose())
+  )
+  store.watch((state) => state.globals.isModalOpen, syncFocusSoon)
+  store.watch((state) => state.playerIsFullscreen, syncFocusSoon)
+  // Back closes the toolbar without a key press reaching onKeyDown
+  store.app.$eventBus.$on('close-ebook', syncFocusSoon)
+}

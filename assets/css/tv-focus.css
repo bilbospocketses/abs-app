@@ -118,6 +118,14 @@
   outline: none !important;
 }
 
+/* ── Ebook reader toolbar: the normal button outline, not the side drawer's accent
+   (the toolbar carries the same utility classes as the drawer) ── */
+.android-tv [data-tv-overlay="reader"] [data-tv-overlay="reader-toolbar"] button:focus {
+  background-color: transparent !important;
+  border-left: 0 !important;
+  outline: 2px solid var(--tv-focus-color) !important;
+}
+
 /* ── Player controls: round focus ring ── */
 .android-tv .play-btn:focus,
 .android-tv .jump-icon:focus {

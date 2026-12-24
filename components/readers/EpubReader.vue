@@ -142,12 +142,14 @@ export default {
       return this.rendition?.display(href)
     },
     prev() {
-      if (this.rendition) {
+      // The rendition has no manager until the book file has been opened
+      if (this.rendition?.manager) {
         this.rendition.prev()
       }
     },
     next() {
-      if (this.rendition) {
+      // The rendition has no manager until the book file has been opened
+      if (this.rendition?.manager) {
         this.rendition.next()
       }
     },

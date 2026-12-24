@@ -308,7 +308,9 @@ export default ({ store, app }, inject) => {
       eventBus.$emit('close-modal')
       return
     }
-    if (store.state.showReader) {
+    // On TV the fullscreen player covers an open ebook, so it closes first
+    const isTV = document.documentElement.classList.contains('android-tv')
+    if (store.state.showReader && !(isTV && store.state.playerIsFullscreen)) {
       eventBus.$emit('close-ebook')
       return
     }
@@ -319,7 +321,6 @@ export default ({ store, app }, inject) => {
     // On Android TV, if logged out and on Home, treat as exit regardless
     // of history depth — stale history entries from before logout should
     // not prevent the user from exiting.
-    const isTV = document.documentElement.classList.contains('android-tv')
     const isLoggedOut = !store.state.user?.user
     const isHome = window.location.pathname === '/' || window.location.pathname === '/bookshelf'
     if (!canGoBack || (isTV && isLoggedOut && isHome)) {
