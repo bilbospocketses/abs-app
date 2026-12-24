@@ -21,7 +21,7 @@ The workflow refuses to publish when a secret is missing, the tag is not on the 
 
 ## Versions
 
-The version comes from the tag. The version code is `X * 1000000 + Y * 1000 + Z`, so 1.0.12 is 1000012. Upstream counts up from 117 one at a time, so ours stays higher. `Y` and `Z` go up to 999.
+The version comes from the tag. The version code is `X * 1000000 + Y * 1000 + Z`, so 1.0.12 is 1000012 and 1.1.0 is 1001000. Upstream's own number (117 for 0.13.0, 121 for 0.14.2) does not matter: the release build replaces it. `Y` and `Z` go up to 999.
 
 Released apps show the fork's version in the side drawer, in Android's app info and in the app's log, and in the server's session list. No code depends on its format. Local and PR builds keep upstream's version from `build.gradle` and `package.json`, need no secrets, and are signed with the machine's debug key. Because of that, a local build cannot be installed over a released one: uninstall the app first.
 
@@ -51,8 +51,8 @@ KEYS=~/.local/share/abs-app-signing
 # 1. Create the release key and the old key's proof for it.
 scripts/release/prepare-signing-keys.sh --old-keystore <old keystore> --old-password-file <file> --out "$KEYS"
 
-# 2. Back everything up in one encrypted file, which is then opened again as a check.
-scripts/release/backup-signing-keys.sh --dir "$KEYS" --out <file>.tar.gpg
+# 2. Back everything up to /mnt/backups. The backup is opened again as a check.
+scripts/release/backup-signing-keys.sh --dir "$KEYS"
 
 # 3. Create the GitHub environment and its five secrets.
 scripts/release/set-github-secrets.sh --dir "$KEYS" --slug bilbospocketses/abs-app
@@ -60,9 +60,35 @@ scripts/release/set-github-secrets.sh --dir "$KEYS" --slug bilbospocketses/abs-a
 
 Then commit the `NEW_CERT_SHA256` line that step 1 printed to `scripts/release/certificates.env`. Until that is merged, the workflow refuses every release tag.
 
-Keep the backup in two places, and its passphrase in a password manager. GitHub never gives a secret back, so the backup is the only copy once `KEYS` is deleted. To restore it: `gpg --decrypt <file>.tar.gpg | tar -x -C <new folder>`.
+GitHub never gives a secret back, so the backup is the only copy once `KEYS` is deleted.
+
+## The backup
+
+The backup is `/mnt/backups/abs-app-signing/release-keys.tar.gpg`. Step 2 makes its password and keeps it in the KDE wallet, entry `Passwords/abs-app-release-key-backup`. The file is useless without that entry.
+
+The scripts never open a window. If the wallet is locked, they stop and say so: unlock it and run them again.
+
+Check at any time that the backup opens and holds the expected, working keys (once `NEW_CERT_SHA256` is committed):
+
+```bash
+scripts/release/check-signing-backup.sh
+```
+
+To restore the keys to a new, private folder:
+
+```bash
+kwallet-query -f Passwords -r abs-app-release-key-backup kdewallet |
+  gpg --batch --pinentry-mode loopback --passphrase-fd 0 --decrypt /mnt/backups/abs-app-signing/release-keys.tar.gpg |
+  tar -x -C <new folder>
+```
 
 ## Tests
 
 - `scripts/release/tests/run-tests.sh NEW_DIR` tests the scripts with throwaway keys. Every release run starts with it.
 - `scripts/release/tests/emulator-update-test.sh --work NEW_DIR` installs and updates on emulators from API 24 to 36. Add `--from OLD.apk --to NEW.apk` to test real APKs. Run it before the first release with the new key, and after any change to the signing.
+
+To test a real update before the first tag, download `unsigned-apk` from a dry run and sign it on the workstation. Nothing is published:
+
+```bash
+scripts/release/sign-apk.sh unsigned.apk signed.apk "$KEYS"
+```

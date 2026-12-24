@@ -7,7 +7,7 @@ set -uo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 . "$here/lib.sh"
 . "$here/tests/common.sh"
-EXPECTED_CASES=88
+EXPECTED_CASES=85
 
 work="$1"
 [ -n "$work" ] || die 'usage: run-tests.sh NEW_WORK_DIR'
@@ -29,6 +29,7 @@ for tool in apksigner aapt2 zipalign keytool gpg; do
   real="$real_tools/$tool"
   [ "$tool" != keytool ] || real="$real_keytool"
   [ "$tool" != gpg ] || real="$real_gpg"
+  # shellcheck disable=SC2016 # the stand-in expands these, not this script
   printf '#!/usr/bin/env bash\nprintf "%%s\\n" "%s $*" >>"%s"\n[ -z "${ENV_LOG:-}" ] || env >>"$ENV_LOG"\nexec "%s" "$@"\n' "$tool" "$work/argv.log" "$real" >"$work/tools/$tool"
   chmod +x "$work/tools/$tool"
 done
@@ -98,6 +99,7 @@ case "$*" in
   *) exit 1 ;;
 esac
 STUB
+# shellcheck disable=SC2016
 printf '#!/usr/bin/env bash\n[ -e "$2/mounted" ]\n' >"$work/bin/mountpoint"
 chmod +x "$work/bin/busctl" "$work/bin/kwallet-query" "$work/bin/mountpoint"
 PATH="$work/tools:$work/bin:$PATH"
@@ -263,6 +265,8 @@ refuses 'refuses when GitHub does not answer' 'cannot list' previous 1.0.12
 rm "$FAKE_GH/fail"
 
 echo '== backup and GitHub secrets'
+# Drop what the signing tests exported, so the environment check below sees only what the scripts do.
+unset "${!RELEASE_@}"
 secrets() { "$here/set-github-secrets.sh" --dir "$work/keys" --slug o/r; }
 disk="$work/disk" entry="$FAKE_WALLET/entry"
 mkdir "$disk"
@@ -349,6 +353,7 @@ no_password_seen() {
       "$work/backup.output" "$work/check.output" "$work/backup-env.log"; then return 1; fi
   done
 }
+load_keys "$work/keys"
 "$here/sign-apk.sh" "$work/raw.apk" "$work/again.apk" >"$work/seen" 2>&1 || die 'cannot sign again'
 accepts 'no password in any argument list, output or backup environment' no_password_seen
 
