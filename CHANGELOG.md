@@ -13,6 +13,7 @@ Entries below are quoted from `docs/PR_DESCRIPTION.md` where that file has a per
 - **Synced with upstream `v0.14.2-beta`** (from `v0.13.0-beta`). What you will notice:
   - **Player:** in landscape, which is every TV, the cover now fills the left half of the screen and the title, progress bars and buttons sit on the right. On TV the cover starts below the Close button, so the button's focus ring stays whole, and long titles keep clear of the screen edge.
   - **Downloads:** the download system was rewritten. Downloads show a notification with a Cancel button, retry on their own, wait when storage is low, renew an expired login, and start again after the app was closed in the middle of one.
+  - Downloads only use the login of the server they belong to.
   - **Notifications:** on Android 13 and newer the app asks once for permission to show notifications.
   - **Podcasts:** the episode sort and filter you choose are remembered.
   - **Search:** results are no longer cut off at five.

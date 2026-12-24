@@ -228,11 +228,16 @@ class DownloadItemManager(
           return@forEach
         }
         if (completeFromExistingInternalCover(item, part)) return@forEach
+        val token = tokenFor(item)
+        if (token == null) {
+          markTerminalFailure(item, part, "No saved login for the server of this download")
+          return@forEach
+        }
         if (hasActiveDestinationConflict(part)) {
           leaveQueued(item, part)
         } else if (part.fileSize <= 0L && currentDownloadItemParts.any { it.fileSize <= 0L }) {
           leaveQueued(item, part)
-        } else if (tryReserve(part)) startDownload(item, part)
+        } else if (tryReserve(part)) startDownload(item, part, token)
         else {
           part.waitingForSpace = true
           part.lastUpdateTime = System.currentTimeMillis()
@@ -244,7 +249,13 @@ class DownloadItemManager(
     if (hasWork()) startWatchingDownloads() else notifyQueueChanged()
   }
 
-  private fun startDownload(item: DownloadItem, part: DownloadItemPart) {
+  /** The login saved for the server this item belongs to, or null when that server is not saved. */
+  private fun tokenFor(item: DownloadItem): String? =
+          DeviceManager.getServerConnectionConfig(item.serverConnectionConfigId)
+                  ?.takeIf { it.address == item.serverAddress }
+                  ?.token
+
+  private fun startDownload(item: DownloadItem, part: DownloadItemPart, token: String) {
     val stagingFile = File(part.destinationPath)
     stagingFile.parentFile?.mkdirs()
     part.downloadId = APP_MANAGED_DOWNLOAD_ID
@@ -253,12 +264,6 @@ class DownloadItemManager(
     currentDownloadItemParts.add(part)
     persist(item, force = true)
     AbsLogger.info(tag, "Starting download for ${part.filename}")
-    val activeConfig = DeviceManager.serverConnectionConfig
-    val token =
-            if (activeConfig?.id == item.serverConnectionConfigId) activeConfig.token
-            else
-                    DeviceManager.getServerConnectionConfig(item.serverConnectionConfigId)?.token
-                            ?: DeviceManager.token
     val handle =
             InternalDownloadManager(
                             stagingFile,
