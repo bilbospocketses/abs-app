@@ -208,7 +208,7 @@ The toolbar opens on its first button, which closes the book. Which other button
 - In the settings, **Left/Right** changes the value of the row right away: theme, font, size, spacing, boldness, layout and more
 - **Back** closes the menu and returns to the page
 
-Audio that is already playing keeps playing while you read.
+Audio that is already playing keeps playing while you read. The volume buttons always change the volume on a TV; turning pages with them is a phone and tablet setting.
 
 ---
 

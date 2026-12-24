@@ -100,13 +100,13 @@
               </div>
               <ui-toggle-btns v-model="ereaderSettings.spread" name="spread" :items="spreadItems" @input="settingsUpdated" />
             </div>
-            <div class="flex items-center mb-6">
+            <div v-if="!isAndroidTv" class="flex items-center mb-6">
               <div class="w-32">
                 <p class="text-sm">{{ $strings.LabelNavigateWithVolume }}</p>
               </div>
               <ui-toggle-btns v-model="ereaderSettings.navigateWithVolume" name="navigate-volume" :items="navigateWithVolumeItems" @input="settingsUpdated" />
             </div>
-            <div class="flex items-center mb-6">
+            <div v-if="!isAndroidTv" class="flex items-center mb-6">
               <div class="w-32">
                 <p class="text-sm">{{ $strings.LabelNavigateWithVolumeWhilePlaying }}</p>
               </div>
@@ -189,6 +189,9 @@ export default {
     },
     isIos() {
       return this.$platform === 'ios'
+    },
+    isAndroidTv() {
+      return this.$store.state.isAndroidTv
     },
     title() {
       return this.mediaMetadata.title || 'No Title'
@@ -367,7 +370,7 @@ export default {
     },
     clickMetadataBtn() {
       // On TV, closing the info menu goes back to the page like the other menus
-      if (this.$store.state.isAndroidTv) this.hideToolbar()
+      if (this.isAndroidTv) this.hideToolbar()
       this.$refs.readerComponent?.clickShowInfoMenu()
     },
     clickTOCBtn() {
@@ -459,7 +462,7 @@ export default {
     },
     closeEvt() {
       // On TV, Back closes the toolbar before the book
-      if (this.$store.state.isAndroidTv && this.showingToolbar) {
+      if (this.isAndroidTv && this.showingToolbar) {
         this.hideToolbar()
         return
       }
@@ -493,7 +496,8 @@ export default {
       this.isInittingWatchVolume = true
       const isWatching = await VolumeButtons.isWatching()
 
-      if (this.ereaderSettings.navigateWithVolume !== 'none' && (this.ereaderSettings.navigateWithVolumeWhilePlaying || !this.isPlayerOpen)) {
+      // On TV the volume buttons only change the volume, whatever was saved
+      if (!this.isAndroidTv && this.ereaderSettings.navigateWithVolume !== 'none' && (this.ereaderSettings.navigateWithVolumeWhilePlaying || !this.isPlayerOpen)) {
         if (!isWatching.value) {
           const options = {
             disableSystemVolumeHandler: true,
