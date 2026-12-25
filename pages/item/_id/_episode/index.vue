@@ -386,7 +386,9 @@ export default {
       }
     },
     async clickPlaybackTime(event) {
-      const startTime = event.target.closest('.time-marker').getAttribute('data-time')
+      // The Android player only takes a start time that is a number
+      const time = parseInt(event.target.closest('.time-marker').getAttribute('data-time'))
+      const startTime = isNaN(time) ? undefined : time
       if (this.playerIsStartingPlayback) return
 
       await this.$hapticsImpact()

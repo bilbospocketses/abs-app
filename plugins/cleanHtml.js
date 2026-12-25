@@ -24,7 +24,8 @@ function copyElement(element, spanClass) {
   if (tag === 'span' && spanClass && element.className === spanClass) {
     const span = document.createElement('span')
     span.className = spanClass
-    span.setAttribute('data-time', parseInt(element.getAttribute('data-time')) || 0)
+    const time = parseInt(element.getAttribute('data-time'))
+    if (!isNaN(time)) span.setAttribute('data-time', time)
     return span
   }
   if (!ALLOWED_TAGS.includes(tag)) return null
