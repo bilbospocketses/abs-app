@@ -19,8 +19,9 @@
 # auto-merge rule below. Cadence: weekly Monday 08:00 ET, capped at 5 open PRs/ecosystem.
 #
 # Auto-merge: .github/workflows/dependabot-auto-merge.yml merges a PR on green CI when
-# every bump in it is a patch, or a minor of a 1.x or later version. Everything else,
-# security updates included, is labeled needs-manual-review and left for a human.
+# every bump in it is a patch, or a minor of a 1.x or later version, and it does not touch
+# release.yml or scripts/release/. Everything else, security updates included, is labeled
+# needs-manual-review and left for a human.
 
 version: 2
 updates:
