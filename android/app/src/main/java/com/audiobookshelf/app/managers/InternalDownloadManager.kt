@@ -30,7 +30,10 @@ class InternalDownloadManager(
   @Throws(IOException::class)
   fun download(url: String) {
     val request: Request = Request.Builder().url(url).addHeader("Accept-Encoding", "identity").build()
-    client.newCall(request)
+    // A file of a server saved with https is only loaded over https
+    val callClient =
+            if (request.isHttps) client.newBuilder().followSslRedirects(false).build() else client
+    callClient.newCall(request)
             .enqueue(
                     object : Callback {
                       override fun onFailure(call: Call, e: IOException) {
@@ -39,6 +42,13 @@ class InternalDownloadManager(
                       }
 
                       override fun onResponse(call: Call, response: Response) {
+                        // The body of a redirect that was not followed is not the file
+                        if (response.isRedirect) {
+                          Log.e(tag, "Download was redirected and not followed, code ${response.code}")
+                          response.close()
+                          progressCallback.onComplete(true)
+                          return
+                        }
                         response.body?.let { responseBody ->
                           val length: Long = response.header("Content-Length")?.toLongOrNull() ?: 0L
                           writer.write(responseBody.byteStream(), length)
