@@ -45,11 +45,9 @@ jobs:
       - name: Resolve target tag
         id: tag
         run: |
-          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
-            echo "tag=${{ inputs.tag }}" >> "$GITHUB_OUTPUT"
-          else
-            echo "tag=${{ github.event.release.tag_name }}" >> "$GITHUB_OUTPUT"
-          fi
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+        env:
+          TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.event.release.tag_name }}
 
       - name: Download APK from release
         # robinraju/release-downloader@v1 pinned to commit SHA.
@@ -67,7 +65,7 @@ jobs:
           shopt -s nullglob
           apks=( release-apk/abs-android-tv-release-*.apk )
           if [ ${#apks[@]} -eq 0 ]; then
-            echo "::error::No APK matching 'abs-android-tv-release-*.apk' found in release ${{ steps.tag.outputs.tag }}"
+            echo "::error::No APK matching 'abs-android-tv-release-*.apk' found in release $TAG"
             exit 1
           fi
           if [ ${#apks[@]} -gt 1 ]; then
@@ -76,6 +74,8 @@ jobs:
           fi
           echo "path=${apks[0]}" >> "$GITHUB_OUTPUT"
           echo "Found: ${apks[0]} ($(stat -c '%s' "${apks[0]}") bytes)"
+        env:
+          TAG: ${{ steps.tag.outputs.tag }}
 
       - name: Generate build-provenance attestation
         # actions/attest-build-provenance@v2 pinned to commit SHA.
