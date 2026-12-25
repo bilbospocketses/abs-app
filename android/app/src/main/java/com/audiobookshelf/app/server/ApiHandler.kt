@@ -25,7 +25,6 @@ import okhttp3.*
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.internal.EMPTY_REQUEST
-import org.json.JSONArray
 import org.json.JSONException
 import org.json.JSONObject
 import java.io.IOException
@@ -68,7 +67,7 @@ class ApiHandler(var ctx:Context) {
       e.printStackTrace()
       val jsobj = JSObject()
       jsobj.put("error", "Request failed: ${e.message}")
-      cb(jsobj)
+      answer(cb, jsobj)
     }
   }
 
@@ -106,7 +105,7 @@ class ApiHandler(var ctx:Context) {
       e.printStackTrace()
       val jsobj = JSObject()
       jsobj.put("error", "Request failed: ${e.message}")
-      cb(jsobj)
+      answer(cb, jsobj)
     }
   }
 
@@ -124,7 +123,7 @@ class ApiHandler(var ctx:Context) {
       e.printStackTrace()
       val jsobj = JSObject()
       jsobj.put("error", "Request failed: ${e.message}")
-      cb(jsobj)
+      answer(cb, jsobj)
     }
   }
 
@@ -144,7 +143,7 @@ class ApiHandler(var ctx:Context) {
         val jsobj = JSObject()
         if (!wentOut) jsobj.put("notReceived", true)
         jsobj.put("error", "Failed to connect")
-        cb(jsobj)
+        answer(cb, jsobj)
       }
 
       override fun onResponse(call: Call, response: Response) {
@@ -160,44 +159,78 @@ class ApiHandler(var ctx:Context) {
             val jsobj = JSObject()
             if (it.code < 500) jsobj.put("notReceived", true) // from 500 on it can come from a proxy, or after the server has counted it
             jsobj.put("error", "Unexpected code $response")
-            cb(jsobj)
+            answer(cb, jsobj)
             return
           }
 
-          val bodyString = readBody(it, cb) ?: return
-          if (bodyString == "OK") {
-            cb(JSObject())
-          } else {
-            try {
-              var jsonObj = JSObject()
-              if (bodyString.startsWith("[")) {
-                val array = JSArray(bodyString)
-                jsonObj.put("value", array)
-              } else {
-                jsonObj = JSObject(bodyString)
-              }
-              cb(jsonObj)
-            } catch(je:JSONException) {
-              Log.e(tag, "Invalid JSON response ${je.localizedMessage} from body $bodyString")
-              val jsobj = JSObject()
-              jsobj.put("error", "Invalid response body")
-              cb(jsobj)
-            }
-          }
+          answer(cb, readAnswer(it))
         }
       }
     })
   }
 
-  /** The body of an answer, or null if the connection broke off. OkHttp does not report that, so [cb] is called here. */
-  private fun readBody(response: Response, cb: (JSObject) -> Unit): String? {
+  /** Gives an answer, once. A receiver that fails is only logged: it must not get a second answer or end the app. */
+  private fun <T> answer(receiver: (T) -> Unit, value: T) {
+    try {
+      receiver(value)
+    } catch (e: Exception) {
+      Log.e(tag, "The receiver of an answer failed", e)
+      AbsLogger.error(tag, "The receiver of an answer failed (error: ${e.message})")
+    }
+  }
+
+  /** What a good answer holds, or an error if the connection broke off in it or it is no JSON. */
+  private fun readAnswer(response: Response): JSObject {
+    var bodyString = ""
     return try {
-      response.body!!.string()
+      bodyString = response.body!!.string()
+      if (bodyString == "OK") {
+        JSObject()
+      } else if (bodyString.startsWith("[")) {
+        val jsonObj = JSObject()
+        jsonObj.put("value", JSArray(bodyString))
+        jsonObj
+      } else {
+        JSObject(bodyString)
+      }
     } catch (e: IOException) {
       Log.e(tag, "Connection lost while reading the answer", e)
       val jsobj = JSObject()
       jsobj.put("error", "Connection lost")
-      cb(jsobj)
+      jsobj
+    } catch (je: JSONException) {
+      Log.e(tag, "Invalid JSON response ${je.localizedMessage} from body $bodyString")
+      val jsobj = JSObject()
+      jsobj.put("error", "Invalid response body")
+      jsobj
+    }
+  }
+
+  // The functions below read an answer with these. If they threw, whoever waits would never hear of it
+
+  private inline fun <reified T> readOrNull(answer: JSObject): T? {
+    return try {
+      jacksonMapper.readValue<T>(answer.toString())
+    } catch (e: Exception) {
+      Log.e(tag, "Unexpected answer", e)
+      null
+    }
+  }
+
+  /** The list under the first of the keys that the answer has, null if there is none or it cannot be read. */
+  private inline fun <reified T> readItems(answer: JSObject, vararg keys: String): MutableList<T>? {
+    return readEach(answer, *keys) { jacksonMapper.readValue<T>(it.toString()) }
+  }
+
+  // Not a default value of readItems: the compiler does not put the real type for T there, and reading would fail
+  private inline fun <T> readEach(answer: JSObject, vararg keys: String, read: (Any) -> T): MutableList<T>? {
+    return try {
+      val array = answer.getJSONArray(keys.firstOrNull { answer.has(it) } ?: keys.last())
+      val items = mutableListOf<T>()
+      for (i in 0 until array.length()) items.add(read(array.get(i)))
+      items
+    } catch (e: Exception) {
+      Log.e(tag, "No ${keys.last()} in the answer", e)
       null
     }
   }
@@ -218,14 +251,14 @@ class ApiHandler(var ctx:Context) {
    */
   private fun handleTokenRefresh(originalRequest: Request, serverConnectionConfigId: String, httpClient: OkHttpClient?, callback: (JSObject) -> Unit) {
     if (serverConnectionConfigId.isEmpty()) {
-      callback(JSObject().put("error", "No server connection available"))
+      answer(callback, JSObject().put("error", "No server connection available"))
       return
     }
     refreshAuthTokens(serverConnectionConfigId, httpClient) { result ->
       if (result is RefreshResult.Success) {
         retryOriginalRequest(originalRequest, result.accessToken, httpClient, callback)
       } else {
-        callback(JSObject().put("error", "Authentication failed - login again"))
+        answer(callback, JSObject().put("error", "Authentication failed - login again"))
       }
     }
   }
@@ -251,7 +284,7 @@ class ApiHandler(var ctx:Context) {
     if (config == null || refreshToken.isNullOrEmpty()) {
       AbsLogger.error(tag, "No refresh token or server configuration for $serverConnectionConfigId")
       handleRefreshRejected(serverConnectionConfigId)
-      onResult(RefreshResult.Rejected)
+      answer(onResult, RefreshResult.Rejected)
       return
     }
     val request = try {
@@ -263,7 +296,7 @@ class ApiHandler(var ctx:Context) {
               .build()
     } catch (e: Exception) {
       AbsLogger.error(tag, "Could not create refresh request for ${config.name}: ${e.message}")
-      onResult(RefreshResult.Transient)
+      answer(onResult, RefreshResult.Transient)
       return
     }
     // The renewal stays on the saved host, and on https if the server is saved with https
@@ -276,7 +309,7 @@ class ApiHandler(var ctx:Context) {
     clientBuilder.build().newCall(request).enqueue(object : Callback {
       override fun onFailure(call: Call, e: IOException) {
         AbsLogger.error(tag, "Token refresh failed for ${config.name}: ${e.message}")
-        onResult(RefreshResult.Transient)
+        answer(onResult, RefreshResult.Transient)
       }
 
       override fun onResponse(call: Call, response: Response) {
@@ -284,34 +317,35 @@ class ApiHandler(var ctx:Context) {
           if (!it.isSuccessful) {
             AbsLogger.error(tag, "Token refresh returned ${it.code} for ${config.name}")
             if (it.code != 401 && it.code != 403) {
-              onResult(RefreshResult.Transient)
+              answer(onResult, RefreshResult.Transient)
               return
             }
             // Another renewal or a new sign-in may have replaced the refused refresh token in the meantime, then use that login
             val savedRefreshToken = secureStorage.getRefreshToken(serverConnectionConfigId)
             if (!savedRefreshToken.isNullOrEmpty() && savedRefreshToken != refreshToken) {
               val savedToken = DeviceManager.getServerConnectionConfig(serverConnectionConfigId)?.token
-              onResult(if (savedToken.isNullOrEmpty()) RefreshResult.Transient else RefreshResult.Success(savedToken))
+              answer(onResult, if (savedToken.isNullOrEmpty()) RefreshResult.Transient else RefreshResult.Success(savedToken))
               return
             }
             handleRefreshRejected(serverConnectionConfigId)
-            onResult(RefreshResult.Rejected)
+            answer(onResult, RefreshResult.Rejected)
             return
           }
-          try {
+          val result = try {
             val user = JSONObject(it.body!!.string()).optJSONObject("user")
             val accessToken = user?.optString("accessToken").orEmpty()
             if (accessToken.isEmpty()) {
               AbsLogger.error(tag, "Refresh response had no access token for ${config.name}")
-              onResult(RefreshResult.Transient)
-              return
+              RefreshResult.Transient
+            } else {
+              updateTokens(accessToken, user?.optString("refreshToken").orEmpty().ifEmpty { refreshToken }, serverConnectionConfigId)
+              RefreshResult.Success(accessToken)
             }
-            updateTokens(accessToken, user?.optString("refreshToken").orEmpty().ifEmpty { refreshToken }, serverConnectionConfigId)
-            onResult(RefreshResult.Success(accessToken))
           } catch (e: Exception) {
             AbsLogger.error(tag, "Could not parse refresh response for ${config.name}: ${e.message}")
-            onResult(RefreshResult.Transient)
+            RefreshResult.Transient
           }
+          answer(onResult, result)
         }
       }
     })
@@ -415,7 +449,7 @@ class ApiHandler(var ctx:Context) {
           AbsLogger.error(tag, "retryOriginalRequest: Failed to retry request after token refresh for server ${DeviceManager.serverConnectionConfigString} (error: ${e.message})")
           val errorObj = JSObject()
           errorObj.put("error", "Failed to retry request after token refresh")
-          callback(errorObj)
+          answer(callback, errorObj)
         }
 
         override fun onResponse(call: Call, response: Response) {
@@ -426,30 +460,11 @@ class ApiHandler(var ctx:Context) {
               val errorObj = JSObject()
               if (it.code < 500) errorObj.put("notReceived", true)
               errorObj.put("error", "Retry request failed with status ${it.code}")
-              callback(errorObj)
+              answer(callback, errorObj)
               return
             }
 
-            val bodyString = readBody(it, callback) ?: return
-            if (bodyString == "OK") {
-              callback(JSObject())
-            } else {
-              try {
-                var jsonObj = JSObject()
-                if (bodyString.startsWith("[")) {
-                  val array = JSArray(bodyString)
-                  jsonObj.put("value", array)
-                } else {
-                  jsonObj = JSObject(bodyString)
-                }
-                callback(jsonObj)
-              } catch(je:JSONException) {
-                Log.e(tag, "retryOriginalRequest: Invalid JSON response ${je.localizedMessage} from body $bodyString")
-                val errorObj = JSObject()
-                errorObj.put("error", "Invalid response body")
-                callback(errorObj)
-              }
-            }
+            answer(callback, readAnswer(it))
           }
         }
       })
@@ -459,7 +474,7 @@ class ApiHandler(var ctx:Context) {
       AbsLogger.error(tag, "retryOriginalRequest: Unexpected error during retry for server ${DeviceManager.serverConnectionConfigString}")
       val errorObj = JSObject()
       errorObj.put("error", "Failed to retry request")
-      callback(errorObj)
+      answer(callback, errorObj)
     }
   }
 
@@ -469,28 +484,14 @@ class ApiHandler(var ctx:Context) {
         Log.e(tag, it.getString("error") ?: "getCurrentUser Failed")
         cb(null)
       } else {
-        val user = jacksonMapper.readValue<User>(it.toString())
-        cb(user)
+        cb(readOrNull<User>(it))
       }
     }
   }
 
   fun getLibraries(cb: (List<Library>) -> Unit) {
-    val mapper = jacksonMapper
     getRequest("/api/libraries?include=stats", null,null) {
-      val libraries = mutableListOf<Library>()
-
-      var array = JSONArray()
-      if (it.has("libraries")) { // TODO: Server 2.2.9 changed to this
-        array = it.getJSONArray("libraries")
-      } else if (it.has("value")) {
-        array = it.getJSONArray("value")
-      }
-
-      for (i in 0 until array.length()) {
-        libraries.add(mapper.readValue(array.get(i).toString()))
-      }
-      cb(libraries)
+      cb(readItems<Library>(it, "libraries", "value") ?: mutableListOf()) // TODO: Server 2.2.9 changed to "libraries"
     }
   }
 
@@ -500,13 +501,7 @@ class ApiHandler(var ctx:Context) {
         Log.e(tag, it.getString("error") ?: "getLibraryStats Failed")
         cb(null)
       } else {
-        val items = mutableListOf<LibraryShelfType>()
-        val array = it.getJSONArray("value")
-        for (i in 0 until array.length()) {
-          val item = jacksonMapper.readValue<LibraryShelfType>(array.get(i).toString())
-          items.add(item)
-        }
-        cb(items)
+        cb(readItems<LibraryShelfType>(it, "value"))
       }
     }
   }
@@ -517,8 +512,7 @@ class ApiHandler(var ctx:Context) {
         Log.e(tag, it.getString("error") ?: "getLibraryItem Failed")
         cb(null)
       } else {
-        val libraryItem = jacksonMapper.readValue<LibraryItem>(it.toString())
-        cb(libraryItem)
+        cb(readOrNull<LibraryItem>(it))
       }
     }
   }
@@ -544,30 +538,14 @@ class ApiHandler(var ctx:Context) {
 
   fun getLibraryItems(libraryId:String, cb: (List<LibraryItem>) -> Unit) {
     getRequest("/api/libraries/$libraryId/items?limit=100&minified=1", null, null) {
-      val items = mutableListOf<LibraryItem>()
-      if (it.has("results")) {
-        val array = it.getJSONArray("results")
-        for (i in 0 until array.length()) {
-          val item = jacksonMapper.readValue<LibraryItem>(array.get(i).toString())
-          items.add(item)
-        }
-      }
-      cb(items)
+      cb(readItems<LibraryItem>(it, "results") ?: mutableListOf())
     }
   }
 
   fun getLibrarySeries(libraryId:String, cb: (List<LibrarySeriesItem>) -> Unit) {
     Log.d(tag, "Getting series")
     getRequest("/api/libraries/$libraryId/series?minified=1&sort=name&limit=10000", null, null) {
-      val items = mutableListOf<LibrarySeriesItem>()
-      if (it.has("results")) {
-        val array = it.getJSONArray("results")
-        for (i in 0 until array.length()) {
-          val item = jacksonMapper.readValue<LibrarySeriesItem>(array.get(i).toString())
-          items.add(item)
-        }
-      }
-      cb(items)
+      cb(readItems<LibrarySeriesItem>(it, "results") ?: mutableListOf())
     }
   }
 
@@ -575,32 +553,14 @@ class ApiHandler(var ctx:Context) {
     Log.d(tag, "Getting items for series")
     val seriesIdBase64 = Base64.encodeToString(seriesId.toByteArray(), Base64.DEFAULT)
     getRequest("/api/libraries/$libraryId/items?minified=1&sort=media.metadata.title&filter=series.${seriesIdBase64}&limit=1000", null, null) {
-      val items = mutableListOf<LibraryItem>()
-      if (it.has("results")) {
-        val array = it.getJSONArray("results")
-        for (i in 0 until array.length()) {
-          val item = jacksonMapper.readValue<LibraryItem>(array.get(i).toString())
-          items.add(item)
-        }
-      }
-      cb(items)
+      cb(readItems<LibraryItem>(it, "results") ?: mutableListOf())
     }
   }
 
   fun getLibraryAuthors(libraryId:String, cb: (List<LibraryAuthorItem>) -> Unit) {
     Log.d(tag, "Getting series")
     getRequest("/api/libraries/$libraryId/authors", null, null) {
-      val items = mutableListOf<LibraryAuthorItem>()
-      if (it.has("authors")) {
-        val array = it.getJSONArray("authors")
-        for (i in 0 until array.length()) {
-          val item = jacksonMapper.readValue<LibraryAuthorItem>(array.get(i).toString())
-          items.add(item)
-        }
-      }else{
-        Log.e(tag, "No results")
-      }
-      cb(items)
+      cb(readItems<LibraryAuthorItem>(it, "authors") ?: mutableListOf())
     }
   }
 
@@ -608,19 +568,8 @@ class ApiHandler(var ctx:Context) {
     Log.d(tag, "Getting author items")
     val authorIdBase64 = Base64.encodeToString(authorId.toByteArray(), Base64.DEFAULT)
     getRequest("/api/libraries/$libraryId/items?limit=1000&minified=1&filter=authors.${authorIdBase64}&sort=media.metadata.title&collapseseries=1", null, null) {
-      val items = mutableListOf<LibraryItem>()
-      if (it.has("results")) {
-        val array = it.getJSONArray("results")
-        for (i in 0 until array.length()) {
-          val item = jacksonMapper.readValue<LibraryItem>(array.get(i).toString())
-          if (item.collapsedSeries != null) {
-            item.collapsedSeries?.libraryId = libraryId
-          }
-          items.add(item)
-        }
-      }else{
-        Log.e(tag, "No results")
-      }
+      val items = readItems<LibraryItem>(it, "results") ?: mutableListOf()
+      items.forEach { item -> item.collapsedSeries?.libraryId = libraryId }
       cb(items)
     }
   }
@@ -628,15 +577,7 @@ class ApiHandler(var ctx:Context) {
   fun getLibraryCollections(libraryId:String, cb: (List<LibraryCollection>) -> Unit) {
     Log.d(tag, "Getting collections")
     getRequest("/api/libraries/$libraryId/collections?minified=1&sort=name&limit=1000", null, null) {
-      val items = mutableListOf<LibraryCollection>()
-      if (it.has("results")) {
-        val array = it.getJSONArray("results")
-        for (i in 0 until array.length()) {
-          val item = jacksonMapper.readValue<LibraryCollection>(array.get(i).toString())
-          items.add(item)
-        }
-      }
-      cb(items)
+      cb(readItems<LibraryCollection>(it, "results") ?: mutableListOf())
     }
   }
 
@@ -647,24 +588,14 @@ class ApiHandler(var ctx:Context) {
         Log.e(tag, it.getString("error") ?: "getSearchResults Failed")
         cb(null)
       } else {
-        val librarySearchResults = jacksonMapper.readValue<LibraryItemSearchResultType>(it.toString())
-        cb(librarySearchResults)
+        cb(readOrNull<LibraryItemSearchResultType>(it))
       }
     }
   }
 
   fun getAllItemsInProgress(cb: (List<ItemInProgress>) -> Unit) {
     getRequest("/api/me/items-in-progress", null, null) {
-      val items = mutableListOf<ItemInProgress>()
-      if (it.has("libraryItems")) {
-        val array = it.getJSONArray("libraryItems")
-        for (i in 0 until array.length()) {
-          val jsobj = array.get(i) as JSONObject
-          val itemInProgress = ItemInProgress.makeFromServerObject(jsobj, jacksonMapper)
-          items.add(itemInProgress)
-        }
-      }
-      cb(items)
+      cb(readEach(it, "libraryItems") { item -> ItemInProgress.makeFromServerObject(item as JSONObject, jacksonMapper) } ?: mutableListOf())
     }
   }
 
@@ -679,8 +610,7 @@ class ApiHandler(var ctx:Context) {
       } else {
         it.put("serverConnectionConfigId", DeviceManager.serverConnectionConfig?.id)
         it.put("serverAddress", DeviceManager.serverAddress)
-        val playbackSession = jacksonMapper.readValue<PlaybackSession>(it.toString())
-        cb(playbackSession)
+        cb(readOrNull<PlaybackSession>(it))
       }
     }
   }
@@ -728,8 +658,7 @@ class ApiHandler(var ctx:Context) {
         Log.e(tag, "getMediaProgress: Failed to get progress")
         cb(null)
       } else {
-        val progress = jacksonMapper.readValue<MediaProgress>(it.toString())
-        cb(progress)
+        cb(readOrNull<MediaProgress>(it))
       }
     }
   }
@@ -742,7 +671,7 @@ class ApiHandler(var ctx:Context) {
       if (!err.isNullOrEmpty()) {
         cb(null)
       } else {
-        cb(jacksonMapper.readValue<PlaybackSession>(it.toString()))
+        cb(readOrNull<PlaybackSession>(it))
       }
     }
   }
@@ -776,15 +705,9 @@ class ApiHandler(var ctx:Context) {
         Log.d(tag, "authorize: Authorize ${config.address} Failed: $error")
         cb(null)
       } else {
-        val mediaProgressList:MutableList<MediaProgress> = mutableListOf()
-        val user = it.getJSObject("user")
-        val mediaProgress = user?.getJSONArray("mediaProgress") ?: JSONArray()
-        for (i in 0 until mediaProgress.length()) {
-          val mediaProg = jacksonMapper.readValue<MediaProgress>(mediaProgress.getJSONObject(i).toString())
-          mediaProgressList.add(mediaProg)
-        }
         Log.d(tag, "authorize: Authorize ${config.address} Successful")
-        cb(mediaProgressList)
+        val user = it.getJSObject("user")
+        cb(if (user == null) mutableListOf() else readItems<MediaProgress>(user, "mediaProgress"))
       }
     }
   }
@@ -802,7 +725,7 @@ class ApiHandler(var ctx:Context) {
         AbsLogger.error("ApiHandler", "sendSyncLocalSessions: Failed to sync local sessions. (${it.getString("error")})")
         cb(false, it.getString("error"))
       } else {
-        val response = jacksonMapper.readValue<LocalSessionsSyncResponsePayload>(it.toString())
+        val response = readOrNull<LocalSessionsSyncResponsePayload>(it) ?: return@postRequest cb(false, "Invalid response body")
         response.results.forEach { localSessionSyncResult ->
           Log.d(tag, "Synced session result ${localSessionSyncResult.id}|${localSessionSyncResult.progressSynced}|${localSessionSyncResult.success}")
 

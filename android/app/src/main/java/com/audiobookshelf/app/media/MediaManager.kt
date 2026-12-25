@@ -638,6 +638,7 @@ class MediaManager(private var apiHandler: ApiHandler, var ctx: Context) {
   fun loadPodcastEpisodeMediaBrowserItems(libraryItemId:String, ctx:Context, cb: (MutableList<MediaBrowserCompat.MediaItem>) -> Unit) {
       loadLibraryItem(libraryItemId) { libraryItemWrapper ->
         Log.d(tag, "Loaded Podcast library item $libraryItemWrapper")
+        if (libraryItemWrapper == null) return@loadLibraryItem cb(mutableListOf())
 
         libraryItemWrapper?.let {
           if (libraryItemWrapper is LocalLibraryItem) { // Local podcast episodes
@@ -796,10 +797,11 @@ class MediaManager(private var apiHandler: ApiHandler, var ctx: Context) {
 
   }
 
-  fun loadServerUserMediaProgress(cb: () -> Unit) {
+  /** [cb] gets whether the progress was loaded. If not, the old one stays. */
+  fun loadServerUserMediaProgress(cb: (Boolean) -> Unit) {
     Log.d(tag, "Loading server media progress")
     if (DeviceManager.serverConnectionConfig == null) {
-      return cb()
+      return cb(false)
     }
 
     DeviceManager.serverConnectionConfig?.let { config ->
@@ -808,7 +810,7 @@ class MediaManager(private var apiHandler: ApiHandler, var ctx: Context) {
         if (!it.isNullOrEmpty()) {
           serverUserMediaProgress = it
         }
-        cb()
+        cb(it != null)
       }
     }
   }
@@ -861,12 +863,12 @@ class MediaManager(private var apiHandler: ApiHandler, var ctx: Context) {
    * Searches from books, series and authors
    */
   suspend fun doSearch(libraryId: String, queryString: String) : Map<String, List<MediaBrowserCompat.MediaItem>> {
-    return suspendCoroutine {
+    return suspendCoroutine { continuation ->
       apiHandler.getSearchResults(libraryId, queryString) { searchResult ->
         Log.d(tag, "searchLocalCache: $searchResult")
         // Nothing found from server
         if (searchResult === null) {
-          it.resume(mapOf())
+          continuation.resume(mapOf())
           return@getSearchResults
         }
 
@@ -874,43 +876,48 @@ class MediaManager(private var apiHandler: ApiHandler, var ctx: Context) {
 
         val serverLibrary = serverLibraries.find { sl -> sl.id == libraryId }
 
-        // Books
-        if (searchResult.book !== null && searchResult.book!!.isNotEmpty()) {
-          Log.d(tag, "searchLocalCache: found ${searchResult.book!!.size} books")
-          val children = searchResult.book!!.filter { it.libraryItem.checkHasTracks() }.map { bookResult ->
-            val libraryItem = bookResult.libraryItem
+        // The main thread waits for the answer, so it always comes, with what was found until then
+        try {
+          // Books
+          if (searchResult.book !== null && searchResult.book!!.isNotEmpty()) {
+            Log.d(tag, "searchLocalCache: found ${searchResult.book!!.size} books")
+            val children = searchResult.book!!.filter { it.libraryItem.checkHasTracks() }.map { bookResult ->
+              val libraryItem = bookResult.libraryItem
 
-            if (serverLibraryItems.find { li -> li.id == libraryItem.id } == null) {
-              serverLibraryItems.add(libraryItem)
+              if (serverLibraryItems.find { li -> li.id == libraryItem.id } == null) {
+                serverLibraryItems.add(libraryItem)
+              }
+              val progress = serverUserMediaProgress.find { it.libraryItemId == libraryItem.id }
+              val localLibraryItem = DeviceManager.dbManager.getLocalLibraryItemByLId(libraryItem.id)
+              libraryItem.localLibraryItemId = localLibraryItem?.id
+              val description = libraryItem.getMediaDescription(progress, ctx, null, null, "Books (${serverLibrary?.name})")
+              MediaBrowserCompat.MediaItem(description, MediaBrowserCompat.MediaItem.FLAG_PLAYABLE)
             }
-            val progress = serverUserMediaProgress.find { it.libraryItemId == libraryItem.id }
-            val localLibraryItem = DeviceManager.dbManager.getLocalLibraryItemByLId(libraryItem.id)
-            libraryItem.localLibraryItemId = localLibraryItem?.id
-            val description = libraryItem.getMediaDescription(progress, ctx, null, null, "Books (${serverLibrary?.name})")
-            MediaBrowserCompat.MediaItem(description, MediaBrowserCompat.MediaItem.FLAG_PLAYABLE)
+            foundItems["book"] = children
           }
-          foundItems["book"] = children
-        }
-        if (searchResult.series !== null && searchResult.series!!.isNotEmpty()) {
-          Log.d(tag, "onSearch: found ${searchResult.series!!.size} series")
-          val children = searchResult.series!!.map { seriesResult ->
-            val seriesItem = seriesResult.series
-            seriesItem.books = seriesResult.books as MutableList<LibraryItem>
-            val description = seriesItem.getMediaDescription(null, ctx, "Series (${serverLibrary?.name})")
-            MediaBrowserCompat.MediaItem(description, MediaBrowserCompat.MediaItem.FLAG_BROWSABLE)
+          if (searchResult.series !== null && searchResult.series!!.isNotEmpty()) {
+            Log.d(tag, "onSearch: found ${searchResult.series!!.size} series")
+            val children = searchResult.series!!.map { seriesResult ->
+              val seriesItem = seriesResult.series
+              seriesItem.books = seriesResult.books?.toMutableList() ?: mutableListOf()
+              val description = seriesItem.getMediaDescription(null, ctx, "Series (${serverLibrary?.name})")
+              MediaBrowserCompat.MediaItem(description, MediaBrowserCompat.MediaItem.FLAG_BROWSABLE)
+            }
+            foundItems["series"] = children
           }
-          foundItems["series"] = children
-        }
-        if (searchResult.authors !== null && searchResult.authors!!.isNotEmpty()) {
-          Log.d(tag, "onSearch: found ${searchResult.authors!!.size} authors")
-          val children = searchResult.authors!!.map { authorItem ->
-            val description = authorItem.getMediaDescription(null, ctx, "Authors (${serverLibrary?.name})")
-            MediaBrowserCompat.MediaItem(description, MediaBrowserCompat.MediaItem.FLAG_BROWSABLE)
+          if (searchResult.authors !== null && searchResult.authors!!.isNotEmpty()) {
+            Log.d(tag, "onSearch: found ${searchResult.authors!!.size} authors")
+            val children = searchResult.authors!!.map { authorItem ->
+              val description = authorItem.getMediaDescription(null, ctx, "Authors (${serverLibrary?.name})")
+              MediaBrowserCompat.MediaItem(description, MediaBrowserCompat.MediaItem.FLAG_BROWSABLE)
+            }
+            foundItems["authors"] = children
           }
-          foundItems["authors"] = children
+        } catch (e: Exception) {
+          Log.e(tag, "doSearch: Could not put the whole answer together", e)
         }
 
-        it.resume(foundItems)
+        continuation.resume(foundItems)
       }
     }
   }
