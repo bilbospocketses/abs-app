@@ -19,7 +19,7 @@ class PlayerListener(var playerNotificationService:PlayerNotificationService) : 
 
     /**
      * A pause while audio buffers sends no event that onIsPlayingChanged would not ignore. Does what
-     * it does for a pause.
+     * it does for a pause, right at the pause or when it is noticed later. The syncer may be off.
      */
     fun onPausedWhileBuffering(playerNotificationService: PlayerNotificationService) {
       lazyIsPlaying = false

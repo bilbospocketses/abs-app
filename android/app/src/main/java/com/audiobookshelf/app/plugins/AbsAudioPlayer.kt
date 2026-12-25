@@ -278,10 +278,15 @@ class AbsAudioPlayer : Plugin() {
                         (player.playWhenReady && player.playbackState == Player.STATE_BUFFERING)
                 if (sessionBefore != null &&
                         syncer.currentPlaybackSession == null &&
-                        playerNotificationService.currentPlaybackSession?.id == sessionBefore.id &&
-                        stillPlaying
+                        playerNotificationService.currentPlaybackSession?.id == sessionBefore.id
                 ) {
-                  syncer.start(sessionBefore)
+                  if (stillPlaying) {
+                    syncer.start(sessionBefore)
+                  } else if (PlayerListener.lazyIsPlaying) {
+                    // Paused while it buffered, which PlayerListener has missed. The syncer is off
+                    // already, but without this the next start would be ignored too.
+                    PlayerListener.onPausedWhileBuffering(playerNotificationService)
+                  }
                 }
               }
               call.resolve(JSObject("{\"error\":\"Server play request failed\"}"))
