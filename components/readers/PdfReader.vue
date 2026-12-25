@@ -184,6 +184,7 @@ export default {
 
       // Force Vue to re-render the PDF component by creating a new object
       this.pdfDocInitParams = {
+        isEvalSupported: false, // never turn font data from the file into code
         url: this.ebookUrl,
         httpHeaders: {
           Authorization: `Bearer ${newAccessToken}`
@@ -205,6 +206,7 @@ export default {
     },
     init() {
       this.pdfDocInitParams = {
+        isEvalSupported: false, // never turn font data from the file into code
         url: this.ebookUrl,
         httpHeaders: {
           Authorization: `Bearer ${this.userToken}`
