@@ -212,6 +212,8 @@ When a modal or drawer opens, the currently focused element is pushed to `focusH
 | Sleep timer / Chapters | Modal | Save focus, focus first option | Pop focus history, restore to player button. If that button is gone (the moon icon turns into the timer), focus the player's play button |
 | More Info (from ellipsis) | Modal → Modal transition | Debounced — keeps original focus saved | Pop returns to original ellipsis, not intermediate modal |
 
+The side drawer only slides out of view when it closes. It gives up the focus at once, so that OK does not press a button in it that is no longer in view.
+
 ### Modal Transitions
 
 When one modal closes and another opens in quick succession (e.g., ellipsis → More Info), a debounce timer prevents the focus history from being corrupted. The original pre-modal element is preserved.

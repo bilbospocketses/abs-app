@@ -378,7 +378,7 @@ function registerOverlayWatchers(store) {
     (newVal) => {
       if (newVal) {
         saveFocusBeforeOverlay()
-        setTimeout(() => {
+        enterOverlay(() => {
           const drawer = findVisibleSideDrawer()
           if (drawer) {
             const first = drawer.querySelector('button, a')
@@ -386,11 +386,14 @@ function registerOverlayWatchers(store) {
           }
         }, 300)
       } else {
-        setTimeout(() => {
-          if (!restoreFocusAfterOverlay()) focusFirstContentElement()
-        }, 300)
+        // The drawer only slides out of view, so focus would stay on a button in it
+        // that the user can no longer see
+        if (document.activeElement?.closest('[data-tv-overlay="side-drawer"]')) document.activeElement.blur()
+        const checkpoint = takeCheckpoint()
+        setTimeout(() => leaveOverlay(checkpoint), 300)
       }
-    }
+    },
+    { sync: true } // before the drawer is drawn again and loses its data-tv-overlay
   )
 
   // Remember what had focus before the first modal, and go back to it after the last
