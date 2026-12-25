@@ -348,7 +348,8 @@ class FolderScanner(var ctx: Context) {
             df.search(
                     false,
                     DocumentFileType.FILE,
-                    arrayOf("audio/*", "image/*", "video/mp4", "application/*")
+                    // Android calls webm, mpg and mpeg files video, the server uses them for audio too
+                    arrayOf("audio/*", "image/*", "video/*", "application/*")
             )
     Log.d(tag, "scanDownloadItem ${filesFound.size} files found in ${downloadItem.itemFolderPath}")
     // A file that was moved but has another name is missing too
