@@ -80,6 +80,12 @@ class ApiHandler(var ctx:Context) {
     override fun isOneShot() = true
   }
 
+  // Keeps no connection, so such a request always gets a new one. The server closes an unused connection after
+  // 5 seconds, OkHttp only checks for that after 10, and what is lost in between may not be repeated.
+  // A client of its own, because emptying the shared pool closes connections on the calling thread. Over https that
+  // writes to the network, and Android ends an app that does so on the main thread, where the syncs start
+  private val sendOnceClient = defaultClient.newBuilder().connectionPool(ConnectionPool(0, 1, TimeUnit.NANOSECONDS)).build()
+
   private fun postRequest(endpoint:String, payload: JSObject?, config:ServerConnectionConfig?, once: Boolean = false, cb: (JSObject) -> Unit) {
     val server = config ?: DeviceManager.serverConnectionConfig
     val serverId = server?.id ?: ""
@@ -89,14 +95,11 @@ class ApiHandler(var ctx:Context) {
     val requestBody = payload?.toString()?.toRequestBody(mediaType) ?: EMPTY_REQUEST
     val requestUrl = "${address}$endpoint"
     Log.d(tag, "postRequest to $requestUrl")
-    // The server closes a kept connection after 5 seconds, OkHttp only checks for that after 10. In
-    // between a request would be lost that may not be repeated, so this one gets a new connection
-    if (once) defaultClient.connectionPool.evictAll()
     try {
       val request = Request.Builder().post(if (once) SendOnce(requestBody) else requestBody)
         .url(requestUrl).addHeader("Authorization", "Bearer ${token}")
         .build()
-      makeRequest(request, serverId, null, cb)
+      makeRequest(request, serverId, if (once) sendOnceClient else null, cb)
     } catch(e: Exception) {
       e.printStackTrace()
       val jsobj = JSObject()
