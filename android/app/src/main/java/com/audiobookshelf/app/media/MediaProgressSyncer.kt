@@ -47,7 +47,7 @@ class MediaProgressSyncer(
   /** Listening time of a streamed session that the server has not confirmed, in seconds. */
   private class Unconfirmed {
     var seconds: Long = 0
-    var onTheWay: Long = 0 // the part that was sent and has no answer yet
+    var onTheWay: Long = 0 // the part that was sent, unless the server surely did not count it
   }
   private val unconfirmed = mutableMapOf<String, Unconfirmed>() // by session id, a late answer may be for an older one
 
@@ -277,8 +277,14 @@ class MediaProgressSyncer(
     seconds
   }
 
-  /** The answer to a sync, however late. After an error the next sync of that session sends the seconds again. */
-  private fun confirmSeconds(sessionId: String, seconds: Long, success: Boolean): Boolean = synchronized(unconfirmed) {
+  /**
+   * The answer to a sync, however late. Seconds that the server surely did not count go out with the
+   * next sync of that session. If that is unknown they are never sent again, they could count twice:
+   * the saved session has them, and stays until it is sent as a whole.
+   * @return whether the server has all of the session's listening time
+   */
+  private fun confirmSeconds(sessionId: String, seconds: Long, success: Boolean, notReceived: Boolean): Boolean = synchronized(unconfirmed) {
+    if (!success && !notReceived) return false
     val session = unconfirmed[sessionId] ?: return true
     session.onTheWay -= seconds
     if (success) session.seconds -= seconds
@@ -402,8 +408,8 @@ class MediaProgressSyncer(
       val sessionId = currentSessionId
       // The server adds up what it gets
       val sentSeconds = takeUnsentSeconds(sessionId)
-      apiHandler.sendProgressSync(sessionId, syncData.copy(timeListened = sentSeconds)) { syncSuccess, errorMsg ->
-        val serverHasAll = confirmSeconds(sessionId, sentSeconds, syncSuccess)
+      apiHandler.sendProgressSync(sessionId, syncData.copy(timeListened = sentSeconds)) { syncSuccess, errorMsg, notReceived ->
+        val serverHasAll = confirmSeconds(sessionId, sentSeconds, syncSuccess, notReceived)
         if (syncSuccess) {
           AbsLogger.info("MediaProgressSyncer", "sync: Successfully synced progress (title: \"$currentDisplayTitle\") (currentTime: $currentTime) (session id: $sessionId) (${DeviceManager.serverConnectionConfigName})")
 
@@ -412,7 +418,7 @@ class MediaProgressSyncer(
             failedSyncs = 0
             lastSyncTime = SystemClock.elapsedRealtime()
           }
-          // Remove session from db, unless an earlier sync failed or has no answer yet
+          // Remove session from db, unless the server may lack seconds of an earlier sync
           if (serverHasAll) DeviceManager.dbManager.removePlaybackSession(sessionId, savedAs)
         } else {
           failedSyncs++
@@ -473,6 +479,13 @@ class MediaProgressSyncer(
   }
 
   fun reset() {
+    // The book may be played on from the service's own session, which is from before it played
+    currentPlaybackSession?.let { session ->
+      playerNotificationService.currentPlaybackSession?.takeIf { it.id == session.id }?.let {
+        it.currentTime = session.currentTime
+        it.timeListening = session.timeListening
+      }
+    }
     unsavedSeekTime = 0L
     currentPlaybackSession = null
     currentLocalMediaProgress = null

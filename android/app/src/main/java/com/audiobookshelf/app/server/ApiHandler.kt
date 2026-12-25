@@ -70,7 +70,15 @@ class ApiHandler(var ctx:Context) {
     }
   }
 
-  private fun postRequest(endpoint:String, payload: JSObject?, config:ServerConnectionConfig?, cb: (JSObject) -> Unit) {
+  /** OkHttp repeats a request by itself if a kept connection breaks, also after the server has read it. Not with this body. */
+  private class SendOnce(private val body: RequestBody) : RequestBody() {
+    override fun contentType() = body.contentType()
+    override fun contentLength() = body.contentLength()
+    override fun writeTo(sink: okio.BufferedSink) = body.writeTo(sink)
+    override fun isOneShot() = true
+  }
+
+  private fun postRequest(endpoint:String, payload: JSObject?, config:ServerConnectionConfig?, once: Boolean = false, cb: (JSObject) -> Unit) {
     val address = config?.address ?: DeviceManager.serverAddress
     val token = config?.token ?: DeviceManager.token
     val mediaType = "application/json; charset=utf-8".toMediaType()
@@ -78,7 +86,7 @@ class ApiHandler(var ctx:Context) {
     val requestUrl = "${address}$endpoint"
     Log.d(tag, "postRequest to $requestUrl")
     try {
-      val request = Request.Builder().post(requestBody)
+      val request = Request.Builder().post(if (once) SendOnce(requestBody) else requestBody)
         .url(requestUrl).addHeader("Authorization", "Bearer ${token}")
         .build()
       makeRequest(request, null, cb)
@@ -106,8 +114,10 @@ class ApiHandler(var ctx:Context) {
     }
   }
 
+  // An error has "notReceived" only if the server surely did not act on the request
   private fun makeRequest(request:Request, httpClient:OkHttpClient?, cb: (JSObject) -> Unit) {
-    val client = httpClient ?: defaultClient
+    var wentOut = false // there was a connection, so the server may have the request, whatever comes next
+    val client = (httpClient ?: defaultClient).newBuilder().addNetworkInterceptor { wentOut = true; it.proceed(it.request()) }.build()
 
     client.newCall(request).enqueue(object : Callback {
       override fun onFailure(call: Call, e: IOException) {
@@ -115,6 +125,7 @@ class ApiHandler(var ctx:Context) {
         e.printStackTrace()
 
         val jsobj = JSObject()
+        if (!wentOut) jsobj.put("notReceived", true)
         jsobj.put("error", "Failed to connect")
         cb(jsobj)
       }
@@ -130,6 +141,7 @@ class ApiHandler(var ctx:Context) {
 
           if (!it.isSuccessful) {
             val jsobj = JSObject()
+            if (it.code <= 500) jsobj.put("notReceived", true) // 502 and 504 come from a proxy, the server may have it
             jsobj.put("error", "Unexpected code $response")
             cb(jsobj)
             return
@@ -354,6 +366,7 @@ class ApiHandler(var ctx:Context) {
               Log.e(tag, "retryOriginalRequest: Retry request failed with status ${it.code}")
               AbsLogger.error(tag, "retryOriginalRequest: Retry request failed with status ${it.code} for server ${DeviceManager.serverConnectionConfigString}")
               val errorObj = JSObject()
+              if (it.code <= 500) errorObj.put("notReceived", true)
               errorObj.put("error", "Retry request failed with status ${it.code}")
               callback(errorObj)
               return
@@ -658,14 +671,15 @@ class ApiHandler(var ctx:Context) {
     }
   }
 
-  fun sendProgressSync(sessionId:String, syncData: MediaProgressSyncData, cb: (Boolean, String?) -> Unit) {
+  /** [cb] gets: success, the error, and whether the server surely did not count the seconds */
+  fun sendProgressSync(sessionId:String, syncData: MediaProgressSyncData, cb: (Boolean, String?, Boolean) -> Unit) {
     val payload = JSObject(jacksonMapper.writeValueAsString(syncData))
 
-    postRequest("/api/session/$sessionId/sync", payload, null) {
+    postRequest("/api/session/$sessionId/sync", payload, null, once = true) {
       if (!it.getString("error").isNullOrEmpty()) {
-        cb(false, it.getString("error"))
+        cb(false, it.getString("error"), it.has("notReceived"))
       } else {
-        cb(true, null)
+        cb(true, null, false)
       }
     }
   }

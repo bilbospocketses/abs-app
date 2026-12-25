@@ -423,6 +423,13 @@ class PlayerNotificationService : MediaBrowserServiceCompat() {
           playWhenReady: Boolean,
           playbackRate: Float?
   ) {
+    // Checked before anything changes, the book before may still play
+    val mediaItems = playbackSession.getMediaItems(ctx)
+    if (mediaItems.isEmpty()) {
+      Log.e(tag, "Invalid playback session no media items to play")
+      return
+    }
+
     // In the background of a TV the player is only made ready. The service must not start then:
     // Android ends an app whose foreground service does not show that it plays. play() starts it.
     val mayPlay = MainActivity.mayPlay(ctx)
@@ -444,7 +451,6 @@ class PlayerNotificationService : MediaBrowserServiceCompat() {
 
     val metadata = playbackSession.getMediaMetadataCompat(ctx)
     mediaSession.setMetadata(metadata)
-    val mediaItems = playbackSession.getMediaItems(ctx)
     val playbackRateToUse = playbackRate ?: initialPlaybackRate ?: 1f
     initialPlaybackRate = playbackRate
 
@@ -477,12 +483,6 @@ class PlayerNotificationService : MediaBrowserServiceCompat() {
 
     // Update widget
     DeviceManager.widgetUpdater?.onPlayerChanged(this)
-
-    if (mediaItems.isEmpty()) {
-      Log.e(tag, "Invalid playback session no media items to play")
-      currentPlaybackSession = null
-      return
-    }
 
     // The syncer may still have the book before this one, because it was played again while this one
     // was loading, or because Android Auto does not stop it. It would save this book's position for
@@ -700,6 +700,8 @@ class PlayerNotificationService : MediaBrowserServiceCompat() {
 
   fun switchToPlayer(useCastPlayer: Boolean) {
     val wasPlaying = currentPlayer.isPlaying
+    // 0 if the cast device is gone already or nothing is loaded, then the session's own time is the best there is
+    val placeNow = if (currentPlayer.currentPosition > 0) getCurrentTimeSeconds() else null
     if (useCastPlayer) {
       if (currentPlayer == castPlayer) {
         Log.d(tag, "switchToPlayer: Already using Cast Player " + castPlayer?.deviceInfo)
@@ -735,6 +737,7 @@ class PlayerNotificationService : MediaBrowserServiceCompat() {
     if (mediaProgressSyncer.currentPlaybackSession != null) {
       currentPlaybackSession = mediaProgressSyncer.currentPlaybackSession?.clone()
     }
+    placeNow?.let { currentPlaybackSession?.currentTime = it }
 
     currentPlayer =
             if (useCastPlayer) {
