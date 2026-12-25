@@ -269,7 +269,7 @@ class AbsAudioPlayer : Plugin() {
         val sessionBefore = syncer.currentPlaybackSession
         syncer.stop {
           apiHandler.playLibraryItem(libraryItemId, episodeId, playItemRequestPayload) {
-            if (it == null) {
+            if (it == null || it.audioTracks.isEmpty()) {
               // The book before is still in the player, so the syncer gets its session back. Only a book
               // that really plays starts the timer: here, or in PlayerListener with the next start.
               Handler(Looper.getMainLooper()).post {

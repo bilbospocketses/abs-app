@@ -63,6 +63,8 @@ class PlayerListener(var playerNotificationService:PlayerNotificationService) : 
       return
     }
 
+    playerNotificationService.mediaProgressSyncer.countListening(player.isPlaying)
+
     // Goal of these 2 if statements and the lazyIsPlaying is to ignore this event when it is triggered by a seek
     //  When a seek occurs the player is paused and buffering, then plays again right afterwards.
     if (!isPlaying && player.playbackState == Player.STATE_BUFFERING) {
