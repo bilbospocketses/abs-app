@@ -24,6 +24,8 @@ permissions: {}
 concurrency:
   group: release
   cancel-in-progress: false
+  # Without this, a newer run would cancel a waiting one, for example a dry run a release.
+  queue: max
 
 defaults:
   run:
@@ -177,6 +179,15 @@ jobs:
         with:
           name: signed-apk
           path: signed
+
+      # Again, because "Re-run failed jobs" skips the first check, and a newer release may be out by now.
+      - name: Compare with the last release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SLUG: ${{ github.repository }}
+        run: >-
+          scripts/release/check-previous-release.sh --slug "$SLUG" --version "$VERSION"
+          --work "$RUNNER_TEMP/last-release" --certificates scripts/release/certificates.env
 
       - name: Attest the APK this run built
         id: attest

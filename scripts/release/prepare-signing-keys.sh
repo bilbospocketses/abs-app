@@ -35,6 +35,10 @@ apksigner="$(build_tool apksigner)" || exit 1
 actual="$(keystore_cert "$old_keystore" "$old_password" "$old_alias")" || exit 1
 [ "$actual" = "$old_cert" ] ||
   die "the old keystore's certificate is $actual, not $old_cert, so it did not sign today's releases"
+real_new="$(sed -n 's/^NEW_CERT_SHA256=//p' "$(dirname "${BASH_SOURCE[0]}")/certificates.env")"
+[ "$old_cert" != "$real_cert" ] || [ -z "$real_new" ] ||
+  die "a release key already exists, certificate $real_new. Users of the first could never update to a second one. If its
+backup is lost: GitHub still signs releases with it, so change nothing there (docs/RELEASING.md)"
 
 umask 077
 mkdir "$out"

@@ -4,13 +4,14 @@
 #   ANDROID_HOME=... [JAVA_HOME=...] run-tests.sh NEW_WORK_DIR
 # The work directory is left behind, to look into a failure.
 # shellcheck disable=SC2016 # stand-ins and test children expand these, not this script
+# shellcheck disable=SC2015 # "A && B || C" is meant: C reports when either A or B fails
 # shellcheck disable=SC2329 # some functions are there for the scripts under test to find, or to ignore
 # shellcheck disable=SC2030,SC2031 # XDG_RUNTIME_DIR is changed for one command only, on purpose
 set -uo pipefail
 scripts="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 . "$scripts/lib.sh"
 . "$scripts/tests/common.sh"
-EXPECTED_CASES=268
+EXPECTED_CASES=297
 
 work="$1"
 [ -n "$work" ] || die 'usage: run-tests.sh NEW_WORK_DIR'
@@ -52,7 +53,15 @@ echo "gh $*" >>"$FAKE_GH/../argv.log"
 echo "${GH_HOST:-the default host} $*" >>"$FAKE_GH/hosts"
 [ ! -e "$FAKE_GH/fail" ] || exit 1
 case "$1 $2" in
-  'api --paginate') cat "$FAKE_GH/tags" ;;
+  'api --paginate')
+    case "$3" in
+      repos/o/r/releases\?*) cat "$FAKE_GH/tags" ;;
+      repos/o/r/environments\?*) [ ! -e "$FAKE_GH/environment" ] || echo release ;;
+      repos/o/r/environments/release/variables\?*) cat "$FAKE_GH/variable" 2>/dev/null || true ;;
+      repos/o/r/environments/release/secrets\?*) (cd "$FAKE_GH" && find . -name 'secret-*' | sed 's|^./secret-||') ;;
+      *) exit 1 ;;
+    esac
+    ;;
   'release download')
     while [ $# -gt 0 ]; do
       case "$1" in -p) name="$2" ;; -O) out="$2" ;; esac
@@ -66,13 +75,23 @@ case "$1 $2" in
       POST) echo 'tag android-tv-v*' >>"$FAKE_GH/rules" ;;
     esac
     ;;
-  'secret set') cat >"$FAKE_GH/secret-$3" ;;
+  'variable set')
+    [ "$3 $4 $5 $8" = 'RELEASE_NEW_CERT_SHA256 --env release --body' ] || exit 1
+    echo "$9" >"$FAKE_GH/variable"
+    ;;
+  'secret set')
+    [ ! -e "$FAKE_GH/no-$3" ] || exit 1
+    # timing: allow -- stands in for a request that is still running; the test ends it from outside
+    [ ! -e "$FAKE_GH/hang-$3" ] || { echo "hanging" >"$FAKE_GH/hanging"; exec sleep 98768; }
+    cat >"$FAKE_GH/secret-$3"
+    ;;
   api\ *) cat "$FAKE_GH/rules" 2>/dev/null || true ;;
   *) exit 1 ;;
 esac
 STUB
 chmod +x "$work/bin/gh"
 export FAKE_GH="$work/gh"
+empty_github() { rm -f "$FAKE_GH"/secret-* "$FAKE_GH/rules" "$FAKE_GH/environment" "$FAKE_GH/variable"; }
 # with_other_host COMMAND...: with a GH_HOST left over from somewhere else.
 with_other_host() {
   : >"$FAKE_GH/hosts"
@@ -172,8 +191,19 @@ case "$*" in
 esac
 STUB
 sed -i '2i shopt -s extglob' "$work/bin/lsblk"
-printf '#!/usr/bin/env bash\nif [ "$1 $2 $3" = "-f -c %%T" ] && [[ "$4/" == "%s"/* || "$4/" == "%s"/* ]]; then echo tmpfs; else exec "%s" "$@"; fi\n' \
-  "$XDG_RUNTIME_DIR" "$work/keys" "$(command -v stat)" >"$work/bin/stat"
+printf '#!/usr/bin/env bash\nif [ "$1 $2 $3" = "-f -c %%T" ] && [[ "$4/" == "%s"/* || "$4/" == "%s"/@(keys|other-keys)/* ]]; then echo tmpfs; else exec "%s" "$@"; fi\n' \
+  "$XDG_RUNTIME_DIR" "$work" "$(command -v stat)" >"$work/bin/stat"
+# sync fails for the files and folders named in $work/sync-fails.
+cat >"$work/bin/sync" <<'STUB'
+#!/usr/bin/env bash
+echo "sync $*" >>"$FAKE_WALLET/../argv.log"
+[ $# -eq 2 ] && { [ "$1" = -d ] || [ "$1" = -f ]; } && [ -e "$2" ] || exit 1
+if [ -e "$FAKE_WALLET/../sync-fails" ] && [[ "$2" == $(cat "$FAKE_WALLET/../sync-fails") ]]; then
+  echo "error syncing '$2': Input/output error" >&2
+  exit 1
+fi
+STUB
+chmod +x "$work/bin/sync"
 # The account's home folder is $work/home, whatever HOME says.
 mkdir -p "$work/home/.config"
 cat >"$work/bin/getent" <<'STUB'
@@ -185,7 +215,7 @@ while IFS= read -r home; do echo "user:x:1:1::$home:/bin/bash"; done <"$work/acc
 STUB
 chmod +x "$work/bin/getent" "$work/bin/busctl" "$work/bin/kwallet-query" "$work/bin/findmnt" "$work/bin/lsblk" "$work/bin/stat" "$work/bin/systemd-run"
 PATH="$work/tools:$work/bin:$PATH"
-for tool in gh busctl kwallet-query findmnt getent lsblk stat systemd-run; do
+for tool in gh busctl kwallet-query findmnt getent lsblk stat sync systemd-run; do
   [ "$(command -v "$tool")" = "$work/bin/$tool" ] || die "the tests would use the real $tool"
 done
 
@@ -240,6 +270,16 @@ double_copy() {
   )
 }
 refuses 'no copy that differs elsewhere' 'the copy differs from the scripts in another file' double_copy
+
+workflow="$scripts/../../.github/workflows/release.yml"
+accepts 'a waiting release run is never dropped for a newer run' test "$(sed -n '/^concurrency:/,/^$/p' "$workflow" | command grep -c '^  queue: max$')" -eq 1
+publish_compares() {
+  sed -n '/^  publish:/,/^  dry-run-sign:/p' "$workflow" |
+    command grep -oE 'release/check-previous-release\.sh|--certificates scripts/release/certificates\.env|gh release create' | paste -sd ' ' >"$work/publish-steps"
+  cat "$work/publish-steps"
+  [ "$(cat "$work/publish-steps")" = 'release/check-previous-release.sh --certificates scripts/release/certificates.env gh release create' ]
+}
+accepts 'publish compares with the last release again, before it publishes' publish_compares
 
 echo '== what the calling shell left behind'
 own_function() { bash -c 'mine() { echo kept; }; . "$0/lib.sh"; mine' "$here"; }
@@ -571,8 +611,25 @@ refuses 'the backup refuses a memory folder that is on a disk' 'is not in memory
 accepts 'and stops before the wallet and gpg too' untouched
 accepts 'none of these wrote a backup' test ! -e "$disk/local"
 rm "$entry"
+nothing_kept() { test -z "$(find "$disk" -name '*.gpg*')" && [ ! -e "$work/keys/backup-verified" ]; }
+for lost in '*.partial' '*.certificates.env' "$disk/local/abs-app-signing"; do
+  echo "$lost" >"$work/sync-fails"
+  refuses "refuses when the drive does not confirm ${lost##*/}" 'the drive did not confirm the backup' backup
+  accepts 'and keeps nothing that looks like a backup' nothing_kept
+  find "$disk/local" -delete
+  rm -f "$work/keys/backup-verified" "$entry"
+done
+rm "$work/sync-fails"
 accepts 'makes a password and writes a backup' backup
 cp "$work/output" "$work/backup.output"
+flushed_first() {
+  command grep -nE '^(sync|gpg .*--decrypt)' "$work/argv.log" | tail -n 4 | cut -d ' ' -f 1-3 | sed 's/^[0-9]*://' >"$work/order"
+  cat "$work/order"
+  [ "$(sed -n 1p "$work/order")" = "sync -d $file.partial" ] && command grep -q '^gpg ' <(sed -n 2p "$work/order") &&
+    [ "$(sed -n 3p "$work/order")" = "sync -d $file.certificates.env" ] && [ "$(sed -n 4p "$work/order")" = "sync -f $(dirname "$file")" ]
+}
+accepts 'flushes the file, opens it again, then flushes its folder' flushed_first
+accepts 'and keeps the certificates beside it' cmp "$certs" "$file.certificates.env"
 cp "$entry" "$work/backup.password"
 traced_backup() {
   env SHELLOPTS=xtrace BASH_XTRACEFD=9 "$here/backup-signing-keys.sh" --dir "$work/keys" --out "$disk/local/traced.tar.gpg" 9>"$work/trace-file"
@@ -655,7 +712,7 @@ accepts 'and opens nothing then' untouched
 refuses 'reads no key for GitHub then either' "$unswapped" "$here/set-github-secrets.sh" --dir "$again" --slug o/r
 swap_is on max 0
 accepts 'GitHub can get its secrets from restored keys' "$here/set-github-secrets.sh" --dir "$again" --slug o/r
-rm "$FAKE_GH/rules" "$FAKE_GH"/secret-*
+empty_github
 find "$again" -depth -delete
 
 nothing_left() { test -z "$(find "$XDG_RUNTIME_DIR" -mindepth 1)"; }
@@ -703,13 +760,78 @@ github_has_new_key() {
   [ "$(keystore_cert "$work/github.p12" "$work/github.password" release)" = "$(sed -n 's/^NEW_CERT_SHA256=//p' "$work/setup.env")" ]
 }
 accepts 'GitHub has that key too' github_has_new_key
+refuses 'a second setup is refused once GitHub has a key' 'GitHub already has a signing key' setup "$disk/local/second.tar.gpg"
+accepts 'and makes no other key or backup' test ! -e "$disk/local/second.tar.gpg"
+empty_github
 accepts 'the setup works with another GH_HOST left over' with_other_host can_swap setup "$disk/local/host.tar.gpg"
 accepts 'but sends the keys, and everything else, to github.com' only_github 5 ' secret set RELEASE_'
-rm "$FAKE_GH"/secret-* "$FAKE_GH/rules"
+empty_github
 echo 'branch *' >"$FAKE_GH/rules"
 refuses 'a setup that fails at GitHub says how to finish' 'with-signing-keys.sh --file' setup "$disk/local/late.tar.gpg"
 accepts 'and leaves its keys only in the backup' nothing_left
 accepts 'which is there' test -s "$disk/local/late.tar.gpg"
+
+# A setup that breaks off between two secrets is finished from its backup, and only from that one.
+empty_github
+touch "$FAKE_GH/no-RELEASE_NEW_KEYSTORE_B64"
+refuses 'a setup that breaks off between two secrets says how to finish' 'with-signing-keys.sh --file' setup "$disk/local/broken.tar.gpg"
+command grep 'with-signing-keys.sh --file' "$work/output" >"$work/finish.sh"
+rm "$FAKE_GH/no-RELEASE_NEW_KEYSTORE_B64"
+accepts 'GitHub then has some of the secrets' test "$(find "$FAKE_GH" -name 'secret-*' | wc -l)" -eq 2
+refuses 'a new setup is refused then' 'GitHub already has a signing key' setup "$disk/local/another.tar.gpg"
+refuses 'and so is another key' 'GitHub already has the key with certificate' "$here/set-github-secrets.sh" --dir "$work/keys" --slug o/r
+accepts 'the command it printed finishes the job' bash "$work/finish.sh"
+broken_key_is_there() {
+  base64 -d "$FAKE_GH/secret-RELEASE_NEW_KEYSTORE_B64" >"$work/github.p12"
+  tr -d '\n' <"$FAKE_GH/secret-RELEASE_NEW_KEYSTORE_PASSWORD" >"$work/github.password"
+  [ "$(find "$FAKE_GH" -name 'secret-*' | wc -l)" -eq 5 ] &&
+    command grep -qx "NEW_CERT_SHA256=$(keystore_cert "$work/github.p12" "$work/github.password" release)" "$disk/local/broken.tar.gpg.certificates.env"
+}
+accepts 'with the same key' broken_key_is_there
+accepts 'and leaves none in memory' nothing_left
+rm "$FAKE_GH/variable"
+refuses 'does not replace secrets of a key it cannot name' 'does not say which key' "$here/set-github-secrets.sh" --dir "$work/keys" --slug o/r
+empty_github
+
+closed_terminal() {
+  local pid
+  touch "$FAKE_GH/hang-RELEASE_OLD_KEYSTORE_B64"
+  setsid "$here/setup-signing.sh" --old-keystore "$work/old/debug.keystore" --old-password-file "$work/old/password" \
+    --old-cert "$old_cert" --backup "$disk/local/closed.tar.gpg" --slug o/r >"$work/closed.log" 2>&1 &
+  pid=$!
+  until [ -e "$FAKE_GH/hanging" ]; do
+    kill -0 "$pid" 2>/dev/null || return 1
+    sleep 0.1
+  done
+  kill -HUP -- "-$pid"
+  wait "$pid"
+  [ $? -eq 129 ]
+}
+accepts 'the setup can be ended while it talks to GitHub' closed_terminal
+accepts 'it names the command that finishes the job' command grep -q "with-signing-keys.sh --file $disk/local/closed.tar.gpg --certificates" "$work/closed.log"
+accepts 'and leaves no key in memory even so' nothing_left
+accepts 'nor its request' gone 98768
+rm "$FAKE_GH/hang-RELEASE_OLD_KEYSTORE_B64" "$FAKE_GH/hanging"
+empty_github
+
+# Once certificates.env names a release key, there must never be a second one.
+cp -r "$here" "$work/pinned"
+printf 'OLD_CERT_SHA256=%s\nNEW_CERT_SHA256=%s\n' "$old_cert" "$new_cert" >"$work/pinned/certificates.env"
+pinned_setup() {
+  "$work/pinned/setup-signing.sh" --old-keystore "$work/old/debug.keystore" --old-password-file "$work/old/password" \
+    --backup "$disk/local/pinned.tar.gpg" --slug o/r
+}
+refuses 'a setup is refused once a release key is pinned' 'a release key already exists' without_memory pinned_setup
+no_second_key() {
+  ! command grep -qE '(-genkeypair|gh secret set|gh api -X|gh variable set)' "$work/argv.log" && nothing_left && [ ! -e "$disk/local/pinned.tar.gpg" ]
+}
+accepts 'it makes no key and changes nothing on GitHub' no_second_key
+pinned_secrets() { "$work/pinned/set-github-secrets.sh" --dir "$1" --slug o/r; }
+accepts 'the pinned key itself can be stored' pinned_secrets "$work/keys"
+(cd "$work/other-keys" && sha256sum "${KEY_FILES[@]}" >backup-verified)
+refuses 'another key is not' 'certificates.env names' without_memory pinned_secrets "$work/other-keys"
+accepts 'and nothing on GitHub changes' no_second_key
+empty_github
 
 # Without a session that really cannot swap, the setup stops before it makes any key.
 no_key_made() {
@@ -755,7 +877,7 @@ unmoved 'lending' 'did not turn swapping off' with_keys true
 unmoved 'setup' 'did not turn swapping off' setup "$disk/local/none.tar.gpg"
 rm "$work/no-scope"
 swap_is on max 0
-rm "$FAKE_GH/rules"
+empty_github
 accepts 'no window was opened' test ! -e "$FAKE_WALLET/prompted"
 accepts 'no decrypted key is left behind' test -z "$(find "$XDG_RUNTIME_DIR" "$disk" "$work/plain" -name 'abs-app-backup.*' -o -name '*.partial')"
 echo 'branch *' >"$FAKE_GH/rules"

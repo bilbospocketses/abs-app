@@ -219,3 +219,26 @@ load_certificates() {
 
 # What prepare-signing-keys.sh creates, and what the backup and the GitHub secrets need.
 KEY_FILES=(old.p12 old.password new.p12 new.password lineage.bin certificates.env)
+
+# stored_key SLUG prints which release key GitHub has: its certificate, "none", or "unknown" when there are secrets but
+# not whose. GitHub never shows a secret, so set-github-secrets.sh first notes the public certificate in a variable.
+stored_key() {
+  local environments certificate secrets
+  environments="$(gh api --paginate "repos/$1/environments?per_page=100" --jq '.environments[].name')" ||
+    die 'cannot read the environments on GitHub'
+  if ! command grep -qx release <<<"$environments"; then
+    echo none
+    return
+  fi
+  certificate="$(gh api --paginate "repos/$1/environments/release/variables?per_page=30" \
+    --jq '.variables[] | select(.name == "RELEASE_NEW_CERT_SHA256") | .value')" || die 'cannot read the variables on GitHub'
+  secrets="$(gh api --paginate "repos/$1/environments/release/secrets?per_page=100" \
+    --jq '.secrets[] | select(.name | startswith("RELEASE_")) | .name')" || die 'cannot read the names of the secrets on GitHub'
+  if [ -n "$certificate" ]; then
+    echo "$certificate"
+  elif [ -n "$secrets" ]; then
+    echo unknown
+  else
+    echo none
+  fi
+}

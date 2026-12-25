@@ -21,16 +21,31 @@ while [ $# -gt 0 ]; do
   shift 2
 done
 [ -n "$backup" ] && [ -n "$slug" ] || die '--backup and --slug are required'
-[ ! -e "$backup" ] || die "$backup already exists; a backup is never overwritten"
+[ ! -e "$backup" ] || die "$backup already exists; a backup is never overwritten. If a setup stopped after writing it,
+finish that one instead (docs/RELEASING.md)"
 gh api "repos/$slug" >/dev/null || die "GitHub does not let you read $slug; check: gh auth status"
+stored="$(stored_key "$slug")" || exit 1
+[ "$stored" = none ] || die 'GitHub already has a signing key, perhaps its last copy, and a new setup would replace it.
+If a setup stopped before its end, finish that one from its backup (docs/RELEASING.md)'
 
 make_key_session
+# Once the backup is there, say how to finish, however this ends: an error, Ctrl-C or a closed terminal.
+finish="$(printf '%q ' "$here/with-signing-keys.sh" --file "$backup" --certificates "$backup.certificates.env" -- \
+  "$here/set-github-secrets.sh" --slug "$slug" --dir)"
+finished=''
+end_setup() {
+  find "$session" -depth -delete
+  if [ -z "$finished" ] && [ -e "$backup" ]; then
+    printf '%s\n' 'The keys are in the backup, but not all on GitHub. Do not run the setup again; finish with:' "$finish" >&2
+  fi
+}
+trap end_setup EXIT
+
 "$here/prepare-signing-keys.sh" "${prepare[@]}" --out "$session/keys"
 new_cert="$(command grep '^NEW_CERT_SHA256=' "$session/keys/certificates.env")"
 "$here/backup-signing-keys.sh" --dir "$session/keys" --out "$backup"
-"$here/set-github-secrets.sh" --dir "$session/keys" --slug "$slug" || die "the keys are in the backup, but not all on GitHub.
-Put $new_cert in scripts/release/certificates.env, then finish with:
-$here/with-signing-keys.sh --file '$backup' -- $here/set-github-secrets.sh --slug $slug --dir"
+"$here/set-github-secrets.sh" --dir "$session/keys" --slug "$slug"
+finished=1
 
 echo 'The setup is done. Commit this line to scripts/release/certificates.env:'
 echo "$new_cert"
