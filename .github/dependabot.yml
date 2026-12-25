@@ -8,13 +8,15 @@
 #     here until it is PR'd upstream.
 #
 # Why the dev branch is the default: Dependabot SECURITY updates can only target
-# the default branch (the target-branch setting below governs only VERSION
-# updates). Making the dev branch the default routes security PRs onto the dev
-# line too, so fixes reach shipped code and master stays a clean mirror.
+# the default branch. Making the dev branch the default routes security PRs onto
+# the dev line too, so fixes reach shipped code and master stays a clean mirror.
 #
-# Every ecosystem targets android-tv-dpad-navigation explicitly so version
-# updates are unambiguous; security updates follow the default branch to the
-# same place. Cadence: weekly Monday 08:00 ET, capped at 5 open PRs/ecosystem.
+# No section sets target-branch: every update already goes to the default branch,
+# and setting it, even to that branch, stops the section's settings from applying to
+# security updates. Even so, for security updates an ignore entry works only with
+# `versions` (never `update-types`), and only for the package that has the advisory: it
+# does not stop that update from moving another package. What catches those is the
+# auto-merge rule below. Cadence: weekly Monday 08:00 ET, capped at 5 open PRs/ecosystem.
 #
 # Auto-merge: .github/workflows/dependabot-auto-merge.yml merges a PR on green CI when
 # every bump in it is a patch, or a minor of a 1.x or later version. Everything else,
@@ -25,7 +27,6 @@ updates:
   # --- Web layer (Nuxt 2 / Vue 2 / Capacitor) ---
   - package-ecosystem: "npm"
     directory: "/"
-    target-branch: "android-tv-dpad-navigation"
     schedule:
       interval: "weekly"
       day: "monday"
@@ -45,11 +46,16 @@ updates:
     # within the current majors still flow.
     ignore:
       - dependency-name: "nuxt"
-        update-types: ["version-update:semver-major"]
+        versions: [">=3.0.0"]
       - dependency-name: "vue"
-        update-types: ["version-update:semver-major"]
+        versions: [">=3.0.0"]
       - dependency-name: "@nuxtjs/*"
         update-types: ["version-update:semver-major"]
+      # epubjs 0.4.x is an abandoned 2018 rewrite with a different API: it breaks the
+      # EPUB reader. 0.3.93 (2022) is the newest usable release and npm's `latest`.
+      # A security update for @xmldom/xmldom can still move epubjs, as PR 58 did.
+      - dependency-name: "epubjs"
+        versions: [">=0.4.0"]
     # Batch all minor + patch bumps into ONE weekly PR. @capacitor/* core + plugins
     # must share a version and @nuxtjs/* move together; a split bump ERESOLVEs on
     # the peer mismatch. Grouping keeps them in lockstep. Majors still open
@@ -65,7 +71,6 @@ updates:
   # --- Android native layer ---
   - package-ecosystem: "gradle"
     directory: "/android"
-    target-branch: "android-tv-dpad-navigation"
     schedule:
       interval: "weekly"
       day: "monday"
@@ -91,7 +96,6 @@ updates:
   # --- GitHub Actions workflows (SHA pin updates) ---
   - package-ecosystem: "github-actions"
     directory: "/"
-    target-branch: "android-tv-dpad-navigation"
     schedule:
       interval: "weekly"
       day: "monday"
