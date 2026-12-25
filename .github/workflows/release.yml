@@ -1,0 +1,255 @@
+# Builds, signs and publishes a release from a tag. How to use it: docs/RELEASING.md.
+#
+#   push of android-tv-vX.Y.Z   the real release
+#   Run workflow (by hand)      a dry run: throwaway keys, nothing published
+#
+# The signing keys are in the GitHub environment "release", which only release tags can use.
+# Only one step ever sees them. npm and Gradle run in another job, without them.
+
+name: Release
+
+on:
+  push:
+    tags:
+      - 'android-tv-v*'
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Dry run: the version to try, for example 1.0.12'
+        required: true
+        type: string
+
+permissions: {}
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+  # Without this, a newer run would cancel a waiting one, for example a dry run a release.
+  queue: max
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      version_code: ${{ steps.version.outputs.version_code }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Resolve the version
+        id: version
+        env:
+          EVENT: ${{ github.event_name }}
+          TAG: ${{ github.ref_name }}
+          DRY_RUN_VERSION: ${{ inputs.version }}
+          BRANCH: origin/${{ github.event.repository.default_branch }}
+        run: |
+          if [ "$EVENT" = push ]; then
+            scripts/release/resolve-version.sh --tag "$TAG" --repo . --branch "$BRANCH" > resolved
+            scripts/release/release-notes.sh CHANGELOG.md "${TAG#android-tv-v}"
+          else
+            scripts/release/resolve-version.sh --dry-run "$DRY_RUN_VERSION" --repo . > resolved
+          fi
+          tee -a "$GITHUB_OUTPUT" < resolved
+
+      - name: Compare with the last release
+        env:
+          EVENT: ${{ github.event_name }}
+          GH_TOKEN: ${{ github.token }}
+          SLUG: ${{ github.repository }}
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          options=(--slug "$SLUG" --version "$VERSION" --work "$RUNNER_TEMP/last-release")
+          # A dry run has no real keys to compare with.
+          if [ "$EVENT" = push ]; then options+=(--certificates scripts/release/certificates.env); fi
+          scripts/release/check-previous-release.sh "${options[@]}"
+
+      - name: Test the release scripts
+        run: scripts/release/tests/run-tests.sh "$RUNNER_TEMP/release-tests"
+
+  build:
+    needs: check
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    env:
+      ABS_TV_VERSION: ${{ needs.check.outputs.version }}
+      ABS_TV_VERSION_CODE: ${{ needs.check.outputs.version_code }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 20
+          package-manager-cache: false
+
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build the web app
+        run: npm run generate
+
+      - name: Copy it to the Android project
+        run: npx cap sync
+
+      - name: Build the unsigned APK
+        run: >-
+          ./android/gradlew assembleRelease -p android --no-daemon
+          "-PabsTvVersionName=$ABS_TV_VERSION"
+          "-PabsTvVersionCode=$ABS_TV_VERSION_CODE"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: unsigned-apk
+          path: android/app/build/outputs/apk/release/abs-android-tv-release-${{ needs.check.outputs.version }}.apk
+          if-no-files-found: error
+
+  sign:
+    if: github.event_name == 'push'
+    needs: [check, build]
+    runs-on: ubuntu-24.04
+    environment: release
+    permissions:
+      contents: read
+    env:
+      VERSION: ${{ needs.check.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: unsigned-apk
+          path: unsigned
+
+      - name: Sign
+        env:
+          RELEASE_OLD_KEYSTORE_B64: ${{ secrets.RELEASE_OLD_KEYSTORE_B64 }}
+          RELEASE_OLD_KEYSTORE_PASSWORD: ${{ secrets.RELEASE_OLD_KEYSTORE_PASSWORD }}
+          RELEASE_NEW_KEYSTORE_B64: ${{ secrets.RELEASE_NEW_KEYSTORE_B64 }}
+          RELEASE_NEW_KEYSTORE_PASSWORD: ${{ secrets.RELEASE_NEW_KEYSTORE_PASSWORD }}
+          RELEASE_LINEAGE_B64: ${{ secrets.RELEASE_LINEAGE_B64 }}
+        run: |
+          mkdir signed
+          name="abs-android-tv-release-$VERSION.apk"
+          scripts/release/sign-apk.sh "unsigned/$name" "signed/$name"
+
+      - name: Verify
+        run: scripts/release/verify-apk.sh "signed/abs-android-tv-release-$VERSION.apk" "$VERSION" scripts/release/certificates.env
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: signed-apk
+          path: signed/*.apk
+          if-no-files-found: error
+
+  publish:
+    if: github.event_name == 'push'
+    needs: [check, sign]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write # create the release
+      id-token: write # sign the attestation
+      attestations: write # store the attestation
+    env:
+      VERSION: ${{ needs.check.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: signed-apk
+          path: signed
+
+      # Again, because "Re-run failed jobs" skips the first check, and a newer release may be out by now.
+      - name: Compare with the last release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SLUG: ${{ github.repository }}
+        run: >-
+          scripts/release/check-previous-release.sh --slug "$SLUG" --version "$VERSION"
+          --work "$RUNNER_TEMP/last-release" --certificates scripts/release/certificates.env
+
+      - name: Attest the APK this run built
+        id: attest
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: signed/abs-android-tv-release-${{ needs.check.outputs.version }}.apk
+
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SLUG: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+          BUNDLE: ${{ steps.attest.outputs.bundle-path }}
+        run: |
+          apk="signed/abs-android-tv-release-$VERSION.apk"
+          cp "$BUNDLE" attestation.json
+          scripts/release/release-notes.sh CHANGELOG.md "$VERSION" > notes.md
+          digest="$(sha256sum < "$apk" | cut -d ' ' -f 1)"
+          printf '\n%s\n' "**APK:** \`$(basename "$apk")\`" "SHA256: \`$digest\`" >> notes.md
+          gh release create "$TAG" "$apk" attestation.json \
+            -R "$SLUG" --verify-tag --title "Android TV v$VERSION" --notes-file notes.md
+
+  dry-run-sign:
+    if: github.event_name == 'workflow_dispatch'
+    needs: [check, build]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    env:
+      VERSION: ${{ needs.check.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: unsigned-apk
+          path: unsigned
+
+      - name: Sign with throwaway keys, then verify
+        run: |
+          old="$RUNNER_TEMP/old" keys="$RUNNER_TEMP/keys"
+          old_cert="$(scripts/release/throwaway-old-key.sh "$old")"
+          scripts/release/prepare-signing-keys.sh --old-keystore "$old/debug.keystore" \
+            --old-password-file "$old/password" --old-cert "$old_cert" --out "$keys"
+          RELEASE_OLD_KEYSTORE_B64="$(base64 -w0 "$keys/old.p12")"
+          RELEASE_OLD_KEYSTORE_PASSWORD="$(cat "$keys/old.password")"
+          RELEASE_NEW_KEYSTORE_B64="$(base64 -w0 "$keys/new.p12")"
+          RELEASE_NEW_KEYSTORE_PASSWORD="$(cat "$keys/new.password")"
+          RELEASE_LINEAGE_B64="$(base64 -w0 "$keys/lineage.bin")"
+          export RELEASE_OLD_KEYSTORE_B64 RELEASE_OLD_KEYSTORE_PASSWORD RELEASE_LINEAGE_B64
+          export RELEASE_NEW_KEYSTORE_B64 RELEASE_NEW_KEYSTORE_PASSWORD
+          mkdir signed
+          name="abs-android-tv-release-$VERSION.apk"
+          scripts/release/sign-apk.sh "unsigned/$name" "signed/$name"
+          scripts/release/verify-apk.sh "signed/$name" "$VERSION" "$keys/certificates.env"
+          mv "signed/$name" "signed/DRY-RUN-$name"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: dry-run-apk
+          path: signed/*.apk
+          if-no-files-found: error
+          retention-days: 7
