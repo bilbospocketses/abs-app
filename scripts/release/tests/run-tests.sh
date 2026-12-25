@@ -10,7 +10,7 @@ set -uo pipefail
 scripts="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 . "$scripts/lib.sh"
 . "$scripts/tests/common.sh"
-EXPECTED_CASES=258
+EXPECTED_CASES=268
 
 work="$1"
 [ -n "$work" ] || die 'usage: run-tests.sh NEW_WORK_DIR'
@@ -353,24 +353,60 @@ signs_quietly() {
     ! command grep -q RELEASE_ "$work/sign-env.log"
 }
 accepts 'the signing tool does not inherit the secrets' signs_quietly
-# no_secret_in FILE...: no password and no part of a key, as it is or in base64.
-no_secret_in() {
-  local secret
-  for secret in "$work"/keys/*.password; do
-    if command grep -qF -- "$(cat "$secret")" "$@"; then echo "found $(basename "$secret")"; return 1; fi
+# absent PATTERN FILE...: true only when every file has content, was read, and does not hold PATTERN.
+absent() {
+  local pattern="$1" file status
+  shift
+  [ -n "$pattern" ] && [ $# -gt 0 ] || { echo 'nothing to compare'; return 1; }
+  for file in "$@"; do
+    [ -s "$file" ] || { echo "missing or empty: $file"; return 1; }
+    status=0
+    command grep -qF -- "$pattern" "$file" || status=$?
+    case "$status" in
+      1) ;; # read, and not there
+      0) echo "found in $file"; return 1 ;;
+      *) echo "cannot read $file"; return 1 ;;
+    esac
   done
-  for secret in "$work/keys/old.p12" "$work/keys/new.p12"; do
-    if command grep -qF -- "$(base64 -w0 "$secret" | cut -c 200-260)" "$@"; then echo "found $(basename "$secret")"; return 1; fi
-  done
-  if [ -s "$work/wallet/entry" ] && command grep -qF -- "$(cat "$work/wallet/entry")" "$@"; then echo 'found the backup password'; return 1; fi
 }
+# no_secret_in FILE...: no password, and no piece of a key in base64.
+no_secret_in() {
+  local name secret
+  for name in old.password new.password; do
+    secret="$(cat "$work/keys/$name")" && absent "$secret" "$@" || { echo "checked for: $name"; return 1; }
+  done
+  for name in old.p12 new.p12; do
+    secret="$(base64 -w0 "$work/keys/$name" | cut -c 200-260)" && absent "$secret" "$@" || { echo "checked for: $name"; return 1; }
+  done
+}
+# traced_without_secret TRACE...: the first one shows that tracing was on at the start, and none holds a secret.
+traced_without_secret() {
+  command grep -qF 'set -euo pipefail' "$1" || { echo "no trace in $1"; return 1; }
+  no_secret_in "$@"
+}
+echo 'nothing special' >"$work/clean"
+: >"$work/empty"
+cat "$work/clean" "$work/keys/new.password" >"$work/planted-password"
+{ cat "$work/clean"; base64 -w0 "$work/keys/new.p12"; } >"$work/planted-key"
+mkdir -p "$work/blank/keys"
+touch "$work/blank/keys"/{old,new}.{p12,password}
+secrets_from() { (work="$1"; no_secret_in "$2"); }
+accepts 'the secrecy check accepts a file without secrets' no_secret_in "$work/clean"
+refuses 'and refuses one with a password' 'checked for: new.password' no_secret_in "$work/clean" "$work/planted-password"
+refuses 'and one with a piece of a key' 'checked for: new.p12' no_secret_in "$work/clean" "$work/planted-key"
+refuses 'and a missing file' 'missing or empty' no_secret_in "$work/clean" "$work/none"
+refuses 'and an empty file' 'missing or empty' no_secret_in "$work/clean" "$work/empty"
+refuses 'and one it cannot read, here a folder' 'cannot read' no_secret_in "$work/clean" "$work/blank"
+refuses 'and no file at all' 'nothing to compare' no_secret_in
+refuses 'and stops when it cannot read the secrets' 'checked for: old.password' secrets_from "$work/none" "$work/clean"
+refuses 'or when they are empty' 'nothing to compare' secrets_from "$work/blank" "$work/clean"
 traced_sign() { env SHELLOPTS=xtrace "$here/sign-apk.sh" "$work/raw.apk" "$work/traced.apk"; }
 accepts 'signs while the calling shell exports its tracing' traced_sign
-cp "$work/output" "$work/trace-1"
-accepts 'and prints no password and no key' no_secret_in "$work/trace-1"
+cp "$work/output" "$work/trace-1" || die 'cannot keep the trace'
+accepts 'and prints no password and no key' traced_without_secret "$work/trace-1"
 accepts 'signs under bash -x' bash -x "$here/sign-apk.sh" "$work/raw.apk" "$work/traced.apk"
-cp "$work/output" "$work/trace-2"
-accepts 'and prints no password and no key then' no_secret_in "$work/trace-2"
+cp "$work/output" "$work/trace-2" || die 'cannot keep the trace'
+accepts 'and prints no password and no key then' traced_without_secret "$work/trace-2"
 java_options() {
   JAVA_TOOL_OPTIONS=-Dleft=over ENV_LOG="$work/java-env.log" "$here/sign-apk.sh" "$work/raw.apk" "$work/traced.apk" &&
     [ -s "$work/java-env.log" ] && ! command grep -q 'left=over' "$work/java-env.log"
@@ -542,11 +578,19 @@ traced_backup() {
   env SHELLOPTS=xtrace BASH_XTRACEFD=9 "$here/backup-signing-keys.sh" --dir "$work/keys" --out "$disk/local/traced.tar.gpg" 9>"$work/trace-file"
 }
 accepts 'backs up while the calling shell exports its tracing' traced_backup
-cp "$work/output" "$work/trace-3"
-accepts 'and prints no password and no key, nor into the trace file' no_secret_in "$work/trace-3" "$work/trace-file"
+cp "$work/output" "$work/trace-3" || die 'cannot keep the trace'
+# Here the backup's password counts too, so the wallet must have one.
+no_backup_secret_in() {
+  local secret
+  secret="$(cat "$entry")" && absent "$secret" "$@" || { echo 'checked for: the backup password'; return 1; }
+  traced_without_secret "$@"
+}
+accepts 'and prints no password and no key, nor into the trace file' no_backup_secret_in "$work/trace-file" "$work/trace-3"
+cat "$work/trace-file" "$entry" >"$work/planted-entry"
+refuses 'and the check would find the backup password' 'checked for: the backup password' no_backup_secret_in "$work/planted-entry"
 accepts 'checks a backup under bash -x' bash -x "$here/check-signing-backup.sh" --file "$file" --certificates "$certs"
-cp "$work/output" "$work/trace-4"
-accepts 'and prints no password and no key even then' no_secret_in "$work/trace-4"
+cp "$work/output" "$work/trace-4" || die 'cannot keep the trace'
+accepts 'and prints no password and no key even then' no_backup_secret_in "$work/trace-4"
 tar_options() { TAR_OPTIONS="-f $work/leak.tar" backup "$disk/local/tar.tar.gpg"; }
 accepts 'backs up with TAR_OPTIONS left over' tar_options
 accepts 'and tar writes no unencrypted file' test ! -e "$work/leak.tar"
@@ -743,13 +787,13 @@ refuses 'refuses keys changed after the backup' 'changed after the backup' secre
 
 echo '== secrecy'
 no_password_seen() {
-  local secret
+  local file secret
   cat "$work/argv.log" >>"$work/argv.log.saved"
   [ "$(wc -l <"$work/argv.log.saved")" -gt 50 ] || return 1
-  [ -s "$work/backup-env.log" ] && [ -s "$work/backup.password" ] || return 1
-  for secret in "$work"/keys/*.password "$work/backup.password"; do
-    if command grep -qF -- "$(cat "$secret")" "$work/argv.log.saved" "$work/restore.output" "$work/setup.output" "$work/ended.log" "$work/prepare.output" "$work/seen" \
-      "$work/backup.output" "$work/check.output" "$work/backup-env.log"; then return 1; fi
+  for file in "$work/keys/old.password" "$work/keys/new.password" "$work/backup.password"; do
+    secret="$(cat "$file")" && absent "$secret" "$work/argv.log.saved" "$work/restore.output" "$work/setup.output" "$work/ended.log" \
+      "$work/prepare.output" "$work/seen" "$work/backup.output" "$work/check.output" "$work/backup-env.log" ||
+      { echo "checked for: $file"; return 1; }
   done
 }
 load_keys "$work/keys"
