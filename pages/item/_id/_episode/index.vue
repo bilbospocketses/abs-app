@@ -122,8 +122,7 @@ export default {
   mixins: [cellularPermissionHelpers],
   computed: {
     transformedDescription() {
-      // Cleaned last: the time markers are put in with a text replacement
-      return cleanHtml(this.parseDescription(this.description), { spanClass: TIME_MARKER_CLASS })
+      return cleanHtml(this.description, { timeMarks: { className: TIME_MARKER_CLASS, duration: this.episode.duration } })
     },
     bookCoverAspectRatio() {
       return this.$store.getters['libraries/getBookCoverAspectRatio']
@@ -319,27 +318,6 @@ export default {
     }
   },
   methods: {
-    parseDescription(description) {
-      const timeMarkerLinkRegex = /<a href="#[^"]*?\b(\d{1,2}:\d{1,2}(?::\d{1,2})?)">(.*?)<\/a>/g
-      const timeMarkerRegex = /\b\d{1,2}:\d{1,2}(?::\d{1,2})?\b/g
-
-      function convertToSeconds(time) {
-        const timeParts = time.split(':').map(Number)
-        return timeParts.reduce((acc, part, index) => acc * 60 + part, 0)
-      }
-
-      return description
-        .replace(timeMarkerLinkRegex, (match, linkTime, displayTime) => {
-          // A link without a time in its text plays from the time in its address
-          const time = displayTime.match(timeMarkerRegex)?.[0] || linkTime
-          const seekTimeInSeconds = convertToSeconds(time)
-          return `<span class="${TIME_MARKER_CLASS}" data-time="${seekTimeInSeconds}">${displayTime}</span>`
-        })
-        .replace(timeMarkerRegex, (match) => {
-          const seekTimeInSeconds = convertToSeconds(match)
-          return `<span class="${TIME_MARKER_CLASS}" data-time="${seekTimeInSeconds}">${match}</span>`
-        })
-    },
     async deleteLocalEpisode() {
       await this.$hapticsImpact()
 
