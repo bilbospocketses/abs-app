@@ -269,24 +269,29 @@ class ApiHandler(var ctx:Context) {
   sealed interface RefreshResult {
     data class Success(val accessToken: String) : RefreshResult
 
-    /** The server rejected the refresh token, so the session has already been cleared. */
+    /** The server rejected the refresh token. The session has already been cleared, unless the caller did not want that. */
     data object Rejected : RefreshResult
 
     /** The refresh could not be completed. Credentials are untouched and the caller may retry. */
     data object Transient : RefreshResult
   }
 
-  /** Refreshes tokens for a specific saved server, including downloads queued while another server is active. */
+  /**
+   * Refreshes tokens for a specific saved server, including downloads queued while another server is active.
+   *
+   * @param signOutIfRefused Whether to sign out from that server if it refuses the refresh token
+   */
   fun refreshAuthTokens(
           serverConnectionConfigId: String,
           httpClient: OkHttpClient? = null,
+          signOutIfRefused: Boolean = true,
           onResult: (RefreshResult) -> Unit
   ) {
     val config = DeviceManager.getServerConnectionConfig(serverConnectionConfigId)
     val refreshToken = secureStorage.getRefreshToken(serverConnectionConfigId)
     if (config == null || refreshToken.isNullOrEmpty()) {
       AbsLogger.error(tag, "No refresh token or server configuration for $serverConnectionConfigId")
-      handleRefreshRejected(serverConnectionConfigId)
+      if (signOutIfRefused) handleRefreshRejected(serverConnectionConfigId)
       answer(onResult, RefreshResult.Rejected)
       return
     }
@@ -330,7 +335,7 @@ class ApiHandler(var ctx:Context) {
               answer(onResult, if (savedToken.isNullOrEmpty()) RefreshResult.Transient else RefreshResult.Success(savedToken))
               return
             }
-            handleRefreshRejected(serverConnectionConfigId)
+            if (signOutIfRefused) handleRefreshRejected(serverConnectionConfigId)
             answer(onResult, RefreshResult.Rejected)
             return
           }

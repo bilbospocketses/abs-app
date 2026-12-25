@@ -69,6 +69,7 @@ class DownloadItemManager(
   private val isIdle
     get() = downloadItemQueue.isEmpty() && requests.isEmpty()
   private val renewingLogins = mutableSetOf<String>() // Servers whose login is being renewed
+  private val refusedLogins = mutableMapOf<String, String>() // Server to the login it does not renew
 
   private val apiHandler by lazy { ApiHandler(context) }
   // Parts wait for the renewal, so it has to end
@@ -94,6 +95,7 @@ class DownloadItemManager(
 
   companion object {
     private const val REQUEST_LIMIT_MS = 120_000L
+    private const val LOGIN_WAIT_MS = 10_000L
 
     // One for the whole process, because a download can outlive the activity that started it. It
     // holds the application context only, never an activity.
@@ -285,22 +287,41 @@ class DownloadItemManager(
     synchronized(lock) {
       // A renewal that ended just now has already decided about this part
       if (!downloadItemPart.canStartAgain || serverConfig.token != downloadItemPart.usedToken) return
+      if (refusedLogins[serverConnectionConfigId] == serverConfig.token) {
+        downloadItemPart.canStartAgain = false
+        return
+      }
       if (!renewingLogins.add(serverConnectionConfigId)) return // Wait for the one that runs
     }
     try {
-      apiHandler.refreshAuthTokens(serverConnectionConfigId, renewalClient) {
-        synchronized(lock) {
-          renewingLogins.remove(serverConnectionConfigId)
-          // Without a newer login the parts that were refused with this one fail
-          val token = DeviceManager.getServerConnectionConfig(serverConnectionConfigId)?.token
-          currentDownloadItemParts.filter { it.isRefused && it.usedToken == token }.forEach {
-            it.canStartAgain = false
+      // If the login is really over, the next request of the page signs out, not a download
+      apiHandler.refreshAuthTokens(serverConnectionConfigId, renewalClient, signOutIfRefused = false) { result ->
+        if (result is ApiHandler.RefreshResult.Rejected) {
+          // The page may have renewed the login at the same moment. A server can take a refresh token
+          // only once, so it refuses this one, and the page is about to save the new login.
+          GlobalScope.launch(Dispatchers.IO) {
+            delay(LOGIN_WAIT_MS)
+            endRenewal(serverConnectionConfigId, true)
           }
+        } else {
+          endRenewal(serverConnectionConfigId, false)
         }
       }
     } catch (e: Exception) {
       synchronized(lock) { renewingLogins.remove(serverConnectionConfigId) }
       throw e
+    }
+  }
+
+  /** Without a newer login by now, the parts that were refused with the saved one fail. */
+  private fun endRenewal(serverConnectionConfigId: String, isRefused: Boolean) {
+    synchronized(lock) {
+      renewingLogins.remove(serverConnectionConfigId)
+      val token = DeviceManager.getServerConnectionConfig(serverConnectionConfigId)?.token ?: return
+      val refusedParts = currentDownloadItemParts.filter { it.isRefused && it.usedToken == token }
+      refusedParts.forEach { it.canStartAgain = false }
+      // Later parts with this login then fail at once
+      if (isRefused && refusedParts.isNotEmpty()) refusedLogins[serverConnectionConfigId] = token
     }
   }
 
