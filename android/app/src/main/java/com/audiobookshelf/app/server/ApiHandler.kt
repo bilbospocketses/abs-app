@@ -231,10 +231,14 @@ class ApiHandler(var ctx:Context) {
       onResult(RefreshResult.Transient)
       return
     }
-    // A server saved with https is only asked over https
-    var client = httpClient ?: defaultClient
-    if (config.address.startsWith("https:", ignoreCase = true)) client = client.newBuilder().followSslRedirects(false).build()
-    client.newCall(request).enqueue(object : Callback {
+    // The renewal stays on the saved host, and on https if the server is saved with https
+    val clientBuilder = (httpClient ?: defaultClient).newBuilder()
+    clientBuilder.addNetworkInterceptor { chain ->
+      if (chain.request().url.host != request.url.host) throw IOException("The server redirected to another host")
+      chain.proceed(chain.request())
+    }
+    if (request.isHttps) clientBuilder.followSslRedirects(false)
+    clientBuilder.build().newCall(request).enqueue(object : Callback {
       override fun onFailure(call: Call, e: IOException) {
         AbsLogger.error(tag, "Token refresh failed for ${config.name}: ${e.message}")
         onResult(RefreshResult.Transient)

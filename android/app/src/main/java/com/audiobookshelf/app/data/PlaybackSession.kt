@@ -159,6 +159,12 @@ class PlaybackSession(
     return DeviceManager.isServerVersionGreaterThanOrEqualTo(compareVersion)
   }
 
+  /** The login for an address of this session, empty if the session belongs to another server than the connected one */
+  private fun tokenQuery(): String {
+    if (DeviceManager.serverConnectionConfigId != serverConnectionConfigId) return ""
+    return "?token=${DeviceManager.token}"
+  }
+
   @JsonIgnore
   fun getCoverUri(ctx: Context): Uri {
     if (localLibraryItem?.coverContentUrl != null) {
@@ -183,7 +189,7 @@ class PlaybackSession(
     if (checkIsServerVersionGte("2.17.0")) {
       return Uri.parse("$serverAddress/api/items/$libraryItemId/cover")
     }
-    return Uri.parse("$serverAddress/api/items/$libraryItemId/cover?token=${DeviceManager.token}")
+    return Uri.parse("$serverAddress/api/items/$libraryItemId/cover${tokenQuery()}")
   }
 
   @JsonIgnore
@@ -199,7 +205,7 @@ class PlaybackSession(
         Uri.parse("$serverAddress${audioTrack.contentUrl}")
       }
     }
-    return Uri.parse("$serverAddress${audioTrack.contentUrl}?token=${DeviceManager.token}")
+    return Uri.parse("$serverAddress${audioTrack.contentUrl}${tokenQuery()}")
   }
 
   @JsonIgnore
@@ -293,7 +299,7 @@ class PlaybackSession(
     val coverUri = if (checkIsServerVersionGte("2.17.0")) {
       Uri.parse("$serverAddress/api/items/$libraryItemId/cover")
     } else {
-      Uri.parse("$serverAddress/api/items/$libraryItemId/cover?token=${DeviceManager.token}")
+      Uri.parse("$serverAddress/api/items/$libraryItemId/cover${tokenQuery()}")
     }
 
     // Cast always uses server cover uri

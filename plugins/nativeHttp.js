@@ -189,6 +189,8 @@ export default function ({ store, $db, $socket }, inject) {
             'x-refresh-token': refreshToken
           },
           data: {},
+          // The renewal stays on the saved server
+          disableRedirects: true,
           // Every request to this server waits for the renewal, so it must end. iOS only uses connectTimeout, for the whole wait
           connectTimeout: 30000,
           readTimeout: 30000
