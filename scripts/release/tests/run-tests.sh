@@ -11,7 +11,7 @@ set -uo pipefail
 scripts="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 . "$scripts/lib.sh"
 . "$scripts/tests/common.sh"
-EXPECTED_CASES=297
+EXPECTED_CASES=303
 
 work="$1"
 [ -n "$work" ] || die 'usage: run-tests.sh NEW_WORK_DIR'
@@ -198,12 +198,14 @@ STUB
 sed -i '2i shopt -s extglob' "$work/bin/lsblk"
 printf '#!/usr/bin/env bash\nif [ "$1 $2 $3" = "-f -c %%T" ] && [[ "$4/" == "%s"/* || "$4/" == "%s"/@(keys|other-keys)/* ]]; then echo tmpfs; else exec "%s" "$@"; fi\n' \
   "$XDG_RUNTIME_DIR" "$work" "$(command -v stat)" >"$work/bin/stat"
-# sync fails for the files and folders named in $work/sync-fails.
+# sync fails for the files and folders named in $work/sync-fails; while $work/sync-protects exists, such a folder is
+# read-only from then on, as on a drive that gives up.
 cat >"$work/bin/sync" <<'STUB'
 #!/usr/bin/env bash
 echo "sync $*" >>"$FAKE_WALLET/../argv.log"
 [ $# -eq 2 ] && { [ "$1" = -d ] || [ "$1" = -f ]; } && [ -e "$2" ] || exit 1
 if [ -e "$FAKE_WALLET/../sync-fails" ] && [[ "$2" == $(cat "$FAKE_WALLET/../sync-fails") ]]; then
+  [ ! -e "$FAKE_WALLET/../sync-protects" ] || chmod a-w "$2"
   echo "error syncing '$2': Input/output error" >&2
   exit 1
 fi
@@ -757,6 +759,23 @@ setup() {
   "$here/setup-signing.sh" --old-keystore "$work/old/debug.keystore" --old-password-file "$work/old/password" \
     --old-cert "$old_cert" --backup "$1" --slug o/r
 }
+# The drive fails at the last moment, and the backup cannot even be removed.
+stuck="$disk/local/stuck/release-keys.tar.gpg"
+echo "$disk/local/stuck" >"$work/sync-fails"
+touch "$work/sync-protects"
+refuses 'a setup stops when the drive does not confirm the backup' 'the drive did not confirm the backup' setup "$stuck"
+rm "$work/sync-fails" "$work/sync-protects"
+cp "$work/output" "$work/stuck.output"
+accepts 'and the backup really could not be removed' test -s "$stuck"
+says_so() { command grep -F 'it is not a proven backup' "$work/stuck.output" && ! command grep -F 'was removed' "$work/stuck.output"; }
+accepts 'it says that, and not that it was removed' says_so
+no_claim() { ! command grep -F -e 'The keys are in the backup' -e 'with-signing-keys.sh' "$work/stuck.output"; }
+accepts 'it does not call the keys backed up, nor say how to finish' no_claim
+accepts 'and leaves no key and no private folder' nothing_left
+accepts 'nor anything on GitHub' test -z "$(find "$FAKE_GH" -name 'secret-*' -o -name variable)"
+chmod u+w "$disk/local/stuck"
+find "$disk/local/stuck" "$XDG_RUNTIME_DIR" -mindepth 1 -delete
+
 whole="$disk/local/whole/release-keys.tar.gpg"
 accepts 'one command does the whole setup' can_swap setup "$whole"
 cp "$work/output" "$work/setup.output"

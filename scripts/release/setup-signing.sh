@@ -29,13 +29,13 @@ stored="$(stored_key "$slug")" || exit 1
 If a setup stopped before its end, finish that one from its backup (docs/RELEASING.md)'
 
 make_key_session
-# Once the backup is there, say how to finish, however this ends: an error, Ctrl-C or a closed terminal.
+# Once the backup is confirmed, say how to finish, however this ends: an error, Ctrl-C or a closed terminal.
 finish="$(printf '%q ' "$here/with-signing-keys.sh" --file "$backup" --certificates "$backup.certificates.env" -- \
   "$here/set-github-secrets.sh" --slug "$slug" --dir)"
-finished=''
+backed_up='' finished=''
 end_setup() {
   find "$session" -depth -delete
-  if [ -z "$finished" ] && [ -e "$backup" ]; then
+  if [ -n "$backed_up" ] && [ -z "$finished" ]; then
     printf '%s\n' 'The keys are in the backup, but not all on GitHub. Do not run the setup again; finish with:' "$finish" >&2
   fi
 }
@@ -44,6 +44,7 @@ trap end_setup EXIT
 "$here/prepare-signing-keys.sh" "${prepare[@]}" --out "$session/keys"
 new_cert="$(command grep '^NEW_CERT_SHA256=' "$session/keys/certificates.env")"
 "$here/backup-signing-keys.sh" --dir "$session/keys" --out "$backup"
+backed_up=1
 "$here/set-github-secrets.sh" --dir "$session/keys" --slug "$slug"
 finished=1
 

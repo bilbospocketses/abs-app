@@ -36,12 +36,16 @@ rm -f "$partial"
 # Whatever goes wrong before the end, no file may stay that looks like a good backup.
 unproven=("$partial")
 clean_up() {
-  rm -f "${unproven[@]}"
+  rm -f "${unproven[@]}" || echo "cannot remove ${unproven[*]}; it is not a proven backup" >&2
   remove_private_work
 }
 trap clean_up EXIT
 # sync -d and -f report a failed write; plain sync does not on every system.
-flush() { sync "$1" "$2" || die 'the drive did not confirm the backup, so it was removed'; }
+flush() {
+  if sync "$1" "$2"; then return; fi
+  if rm -f "${unproven[@]}"; then die 'the drive did not confirm the backup, so it was removed'; fi
+  die 'the drive did not confirm the backup'
+}
 
 tar -c -C "$dir" "${KEY_FILES[@]}" |
   backup_gpg --symmetric --cipher-algo AES256 --s2k-digest-algo SHA512 --s2k-count 65011712 --output "$partial" ||
