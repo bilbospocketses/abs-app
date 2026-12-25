@@ -291,6 +291,8 @@ class AbsDatabase : Plugin() {
     }
 
     apiHandler.syncLocalMediaProgressForUser {
+      // Read before the sessions, so that whatever is saved from here on is not removed below
+      val savedAs = DeviceManager.dbManager.lastPlaybackSessionSave
       val savedSessions = DeviceManager.dbManager.getPlaybackSessions().filter { it.serverConnectionConfigId == DeviceManager.serverConnectionConfigId }
 
       if (savedSessions.isNotEmpty()) {
@@ -299,9 +301,9 @@ class AbsDatabase : Plugin() {
             call.resolve(JSObject("{\"error\":\"$errorMsg\"}"))
           } else {
             AbsLogger.info("AbsDatabase", "syncLocalSessionsWithServer: Finished sending local playback sessions to server. Removing ${savedSessions.size} saved sessions.")
-            // Remove all local sessions
+            // Remove all local sessions that were not saved again in the meantime
             savedSessions.forEach {
-              DeviceManager.dbManager.removePlaybackSession(it.id)
+              DeviceManager.dbManager.removePlaybackSession(it.id, savedAs)
             }
             call.resolve()
           }

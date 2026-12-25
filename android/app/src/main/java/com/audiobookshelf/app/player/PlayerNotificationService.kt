@@ -948,7 +948,8 @@ class PlayerNotificationService : MediaBrowserServiceCompat() {
       Log.i(tag, "Not playing, the TV app is in the background")
       return
     }
-    if (startServiceOnPlay) {
+    // Not for an empty player, which shows nothing: Android would end the app
+    if (startServiceOnPlay && currentPlaybackSession != null) {
       startServiceOnPlay = false
       startServiceIfNeeded()
     }

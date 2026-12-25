@@ -264,7 +264,7 @@ class MediaProgressSyncer(
     }
     if (session.progress.isNaN()) return
 
-    DeviceManager.dbManager.savePlaybackSession(session, beforeExit = true)
+    DeviceManager.dbManager.savePlaybackSession(session)
     unsavedSeekTime = 0L
     if (currentIsLocal) saveLocalProgress(session)
     Log.i(tag, "saveBeforeExit: Saved $currentDisplayTitle at ${session.currentTime}")
@@ -313,7 +313,7 @@ class MediaProgressSyncer(
 
     // Save playback session to db (server linked sessions only)
     //   Sessions are removed once successfully synced with the server
-    currentPlaybackSession?.let { DeviceManager.dbManager.savePlaybackSession(it) }
+    val savedAs = currentPlaybackSession?.let { DeviceManager.dbManager.savePlaybackSession(it) } ?: 0L
 
     if (currentIsLocal) {
       // Save local progress sync
@@ -340,7 +340,7 @@ class MediaProgressSyncer(
             if (syncSuccess) {
               failedSyncs = 0
               playerNotificationService.alertSyncSuccess()
-              DeviceManager.dbManager.removePlaybackSession(it.id) // Remove session from db
+              DeviceManager.dbManager.removePlaybackSession(it.id, savedAs) // Remove session from db
               AbsLogger.info("MediaProgressSyncer", "sync: Successfully synced local progress (title: \"$currentDisplayTitle\") (currentTime: $currentTime) (session id: ${it.id})")
             } else {
               failedSyncs++
@@ -372,14 +372,14 @@ class MediaProgressSyncer(
             failedSyncs = 0
             lastSyncTime = SystemClock.elapsedRealtime()
           }
-          DeviceManager.dbManager.removePlaybackSession(sessionId) // Remove session from db
+          DeviceManager.dbManager.removePlaybackSession(sessionId, savedAs) // Remove session from db
         } else {
           failedSyncs++
           if (failedSyncs == 2) {
             playerNotificationService.alertSyncFailing() // Show alert in client
             failedSyncs = 0
           }
-          AbsLogger.error("MediaProgressSyncer", "sync: Progress sync failed (count: $failedSyncs) (title: \"$currentDisplayTitle\") (currentTime: $currentTime) (session id: $currentSessionId) (${DeviceManager.serverConnectionConfigName})")
+          AbsLogger.error("MediaProgressSyncer", "sync: Progress sync failed (count: $failedSyncs) (title: \"$currentDisplayTitle\") (currentTime: $currentTime) (session id: $sessionId) (${DeviceManager.serverConnectionConfigName})")
         }
         cb(SyncResult(true, syncSuccess, errorMsg))
       }
