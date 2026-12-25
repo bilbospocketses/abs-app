@@ -797,10 +797,11 @@ class MediaManager(private var apiHandler: ApiHandler, var ctx: Context) {
 
   }
 
-  fun loadServerUserMediaProgress(cb: () -> Unit) {
+  /** [cb] gets whether the progress was loaded. If not, the old one stays. */
+  fun loadServerUserMediaProgress(cb: (Boolean) -> Unit) {
     Log.d(tag, "Loading server media progress")
     if (DeviceManager.serverConnectionConfig == null) {
-      return cb()
+      return cb(false)
     }
 
     DeviceManager.serverConnectionConfig?.let { config ->
@@ -809,7 +810,7 @@ class MediaManager(private var apiHandler: ApiHandler, var ctx: Context) {
         if (!it.isNullOrEmpty()) {
           serverUserMediaProgress = it
         }
-        cb()
+        cb(it != null)
       }
     }
   }

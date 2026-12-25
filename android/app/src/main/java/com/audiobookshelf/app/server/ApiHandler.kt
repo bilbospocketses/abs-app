@@ -206,7 +206,7 @@ class ApiHandler(var ctx:Context) {
     }
   }
 
-  // The functions below read an answer with these two. If they threw, whoever waits would never hear of it
+  // The functions below read an answer with these. If they threw, whoever waits would never hear of it
 
   private inline fun <reified T> readOrNull(answer: JSObject): T? {
     return try {
@@ -218,7 +218,12 @@ class ApiHandler(var ctx:Context) {
   }
 
   /** The list under the first of the keys that the answer has, null if there is none or it cannot be read. */
-  private inline fun <reified T> readItems(answer: JSObject, vararg keys: String, read: (Any) -> T = { jacksonMapper.readValue(it.toString()) }): MutableList<T>? {
+  private inline fun <reified T> readItems(answer: JSObject, vararg keys: String): MutableList<T>? {
+    return readEach(answer, *keys) { jacksonMapper.readValue<T>(it.toString()) }
+  }
+
+  // Not a default value of readItems: the compiler does not put the real type for T there, and reading would fail
+  private inline fun <T> readEach(answer: JSObject, vararg keys: String, read: (Any) -> T): MutableList<T>? {
     return try {
       val array = answer.getJSONArray(keys.firstOrNull { answer.has(it) } ?: keys.last())
       val items = mutableListOf<T>()
@@ -590,7 +595,7 @@ class ApiHandler(var ctx:Context) {
 
   fun getAllItemsInProgress(cb: (List<ItemInProgress>) -> Unit) {
     getRequest("/api/me/items-in-progress", null, null) {
-      cb(readItems(it, "libraryItems") { item -> ItemInProgress.makeFromServerObject(item as JSONObject, jacksonMapper) } ?: mutableListOf())
+      cb(readEach(it, "libraryItems") { item -> ItemInProgress.makeFromServerObject(item as JSONObject, jacksonMapper) } ?: mutableListOf())
     }
   }
 

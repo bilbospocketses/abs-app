@@ -652,7 +652,12 @@ class PlayerNotificationService : MediaBrowserServiceCompat() {
       // Need to sync with server to set as finished
       mediaProgressSyncer.finished {
         // Need to reload media progress
-        mediaManager.loadServerUserMediaProgress {
+        mediaManager.loadServerUserMediaProgress { loaded ->
+          if (!loaded) {
+            // By the old progress the episode that has just ended could start again
+            Log.e(tag, "handlePlaybackEnded: Progress not loaded, so no next episode")
+            return@loadServerUserMediaProgress
+          }
           val podcast = libraryItem.media as Podcast
           val nextEpisode = podcast.getNextUnfinishedEpisode(libraryItem.id, mediaManager)
           Log.d(tag, "handlePlaybackEnded nextEpisode=$nextEpisode")
