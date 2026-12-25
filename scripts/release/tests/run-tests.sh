@@ -21,6 +21,11 @@ export TMPDIR="$work/tmp"
 export XDG_RUNTIME_DIR="$work/run" XDG_CONFIG_HOME="$work/config"
 mkdir "$TMPDIR" "$XDG_RUNTIME_DIR" "$XDG_CONFIG_HOME" "$work/bin" "$work/tools" "$work/releases"
 export RUNNER_TEMP="$TMPDIR" # as in the workflow
+# Part of the command line of every stand-in that never ends by itself, so that looking for one that was left running
+# finds those of this run only, whatever else runs on this machine.
+run_id="$(od -An -N8 -tu8 /dev/urandom | tr -d ' ')"
+[[ "$run_id" =~ ^[0-9]+$ ]] || die 'cannot make a number for this run'
+export FAKE_RUN_ID="$run_id"
 
 real_tools="$(dirname "$(build_tool apksigner)")" || exit 1
 real_keytool="$(command -v keytool)" || die 'keytool not found; set JAVA_HOME'
@@ -82,7 +87,7 @@ case "$1 $2" in
   'secret set')
     [ ! -e "$FAKE_GH/no-$3" ] || exit 1
     # timing: allow -- stands in for a request that is still running; the test ends it from outside
-    [ ! -e "$FAKE_GH/hang-$3" ] || { echo "hanging" >"$FAKE_GH/hanging"; exec sleep 98768; }
+    [ ! -e "$FAKE_GH/hang-$3" ] || { echo "hanging" >"$FAKE_GH/hanging"; exec sleep "98768.$FAKE_RUN_ID"; }
     cat >"$FAKE_GH/secret-$3"
     ;;
   api\ *) cat "$FAKE_GH/rules" 2>/dev/null || true ;;
@@ -250,7 +255,13 @@ refuses() {
   fi
 }
 
-gone() { ! pgrep -f "sleep $1\$" >/dev/null; }
+# none_running PATTERN: no process has a command line that matches. It shows the ones that do.
+none_running() {
+  pgrep -af -- "$1"
+  [ $? -eq 1 ] # 0 means it found one; anything above 1 means it could not look
+}
+# gone NUMBER: this run's stand-in with that number is not running.
+gone() { none_running "sleep $1\.$run_id\$"; }
 
 echo '== the copy these tests run'
 accepts 'the scripts take nothing that only tests set' test -z "$(command grep -nE 'TEST|FAKE|ANDROID_BUILD_TOOLS' "$scripts"/*.sh)"
@@ -728,7 +739,7 @@ accepts 'and leaves no key then either' nothing_left
 ended_from_outside() {
   local pid
   # timing: allow -- never ends by itself; the test ends it from outside, nothing waits for its time
-  setsid "$here/with-signing-keys.sh" --file "$file" --certificates "$certs" -- bash -c 'echo up; exec sleep 98767' >"$work/ended.log" 2>&1 &
+  setsid "$here/with-signing-keys.sh" --file "$file" --certificates "$certs" -- bash -c "echo up; exec sleep 98767.$run_id" >"$work/ended.log" 2>&1 &
   pid=$!
   until command grep -q up "$work/ended.log"; do
     kill -0 "$pid" 2>/dev/null || return 1
@@ -942,24 +953,24 @@ cp "$work/output" "$work/hello.output"
 accepts 'and the output' command grep -qx hello "$work/hello.output"
 stops_idle_child() {
   # timing: allow -- the child never makes progress, so load can only delay the moment it is found stuck
-  RELEASE_STALL_SECONDS=1 supervise -- sleep 98763
+  RELEASE_STALL_SECONDS=1 supervise -- sleep "98763.$run_id"
 }
 refuses 'stops a child that does nothing' 'no output and no CPU use' stops_idle_child
 accepts 'and it has ended' gone 98763
 stops_stubborn_child() {
   # timing: allow -- the child is never healthy and ignores the request to end; load only delays both steps
-  RELEASE_STALL_SECONDS=1 RELEASE_STOP_SECONDS=1 supervise -- bash -c 'trap "" TERM; exec sleep 98764'
+  RELEASE_STALL_SECONDS=1 RELEASE_STOP_SECONDS=1 supervise -- bash -c "trap '' TERM; exec sleep 98764.$run_id"
 }
 accepts 'stops a child that ignores the request to end' status_is 124 stops_stubborn_child
 accepts 'and it has ended too' gone 98764
 # timing: allow -- the leftover never ends by itself; the supervisor ends it, nothing waits for its time
-accepts 'ends what a finished child left running' supervise -- bash -c 'setsid sleep 98765 & exit 0'
+accepts 'ends what a finished child left running' supervise -- bash -c "setsid sleep 98765.$run_id & exit 0"
 accepts 'so nothing is left' gone 98765
 stops_on_request() {
   local pid
   # timing: allow -- brings the forced end of a child that ignores the request forward; load only delays it
   RELEASE_STOP_SECONDS=1 "$here/tests/supervise.py" --label 'test service' --service -- \
-    bash -c 'trap "" TERM; echo up; exec sleep 98766' >"$work/service.log" & # timing: allow -- ended by the supervisor
+    bash -c "trap '' TERM; echo up; exec sleep 98766.$run_id" >"$work/service.log" & # timing: allow -- ended by the supervisor
   pid=$!
   until command grep -q up "$work/service.log" && ! gone 98766; do
     kill -0 "$pid" 2>/dev/null || return 1
@@ -972,18 +983,19 @@ accepts 'a service ends on request' stops_on_request
 accepts 'and is gone' gone 98766
 
 echo '== emulator test script, with a stand-in SDK'
-"$here/tests/fake-sdk.sh" "$work/sdk" "$here" 33
-ln -s "$work/android/build-tools" "$work/sdk/build-tools"
+sdk="$work/sdk-$run_id"
+"$here/tests/fake-sdk.sh" "$sdk" "$here" "$run_id" 33
+ln -s "$work/android/build-tools" "$sdk/build-tools"
 run=0
 update_test() {
   run=$((run + 1))
-  ANDROID_HOME="$work/sdk" "$here/tests/emulator-update-test.sh" --work "$work/emulator-$run" --api 33 \
+  ANDROID_HOME="$sdk" "$here/tests/emulator-update-test.sh" --work "$work/emulator-$run" --api 33 \
     --from "$work/old-only.apk" --to "$work/good.apk"
 }
-no_leftovers() { gone 98760 && gone 98761 && gone 98762 && ! pgrep -f "$work/sdk" >/dev/null; }
+no_leftovers() { gone 98760 && gone 98761 && gone 98762 && none_running "/sdk-$run_id/"; }
 accepts 'updates on the stand-in emulator' update_test
 accepts 'and leaves no process' no_leftovers
-touch "$work/sdk/state/stall-boot"
+touch "$sdk/state/stall-boot"
 # Only the program that must be found stuck gets a short window; every healthy one keeps the usual window.
 stuck_update_test() {
   # timing: allow -- the labeled stand-in never makes progress, so load can only delay finding it stuck
@@ -992,19 +1004,19 @@ stuck_update_test() {
 refuses 'fails when the emulator stops working during boot' 'API 33 emulator: no output and no CPU use' \
   stuck_update_test 'API 33 emulator'
 accepts 'and leaves no process after that' no_leftovers
-rm "$work/sdk/state/stall-boot"
+rm "$sdk/state/stall-boot"
 for hanging in 'shell getprop ro.build.version.sdk' "shell pm path $PACKAGE_NAME" "uninstall $PACKAGE_NAME"; do
-  echo "$hanging" >"$work/sdk/state/hang-adb"
+  echo "$hanging" >"$sdk/state/hang-adb"
   refuses "fails when 'adb $hanging' never returns" "adb $hanging: no output and no CPU use" stuck_update_test "adb $hanging"
-  accepts 'and makes no further call' test "$(tail -n 1 "$work/sdk/state/calls")" = "$hanging"
+  accepts 'and makes no further call' test "$(tail -n 1 "$sdk/state/calls")" = "$hanging"
   accepts 'and leaves no process after that either' no_leftovers
 done
-rm "$work/sdk/state/hang-adb"
-touch "$work/sdk/state/hang-server"
+rm "$sdk/state/hang-adb"
+touch "$sdk/state/hang-server"
 refuses 'fails when the adb server never gets ready' 'adb server: no output and no CPU use' stuck_update_test 'adb server'
 accepts 'and leaves no process after that server' no_leftovers
-rm "$work/sdk/state/hang-server"
-touch "$work/sdk/state/ignore-stop"
+rm "$sdk/state/hang-server"
+touch "$sdk/state/ignore-stop"
 stubborn_update_test() {
   # timing: allow -- brings the forced end of a stand-in that ignores the request forward; load only delays it
   RELEASE_STOP_SECONDS=1 update_test
