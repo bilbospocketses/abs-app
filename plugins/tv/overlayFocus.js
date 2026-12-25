@@ -67,12 +67,16 @@ export function getActiveOverlay() {
   return modal
 }
 
-// Focus the first item of the modal on top.
+// Focus the first item of the modal on top that is displayed. A back arrow only if
+// there is nothing else. offsetWidth, unlike the rect, is not 0 while the modal is
+// still growing from scale(0).
 export function focusOpenModal() {
   const modal = findTopModal()
   if (!modal) return
   makeOptionsFocusable(modal)
-  modal.querySelector('[tabindex="0"], button, a, input')?.focus()
+  const items = Array.from(modal.querySelectorAll('[tabindex="0"], button, a, input')).filter((el) => el.offsetWidth > 0)
+  const first = items.find((el) => !el.matches('[data-tv-target="modal-back"]')) || items[0]
+  first?.focus()
 }
 
 // The focused element is gone, but the overlay is still open: its content was
