@@ -19,11 +19,11 @@
             <span class="material-symbols text-3xl">arrow_back</span>
           </div>
           <div class="flex my-2 justify-between">
-            <ui-btn @click="decreaseManualTimeout" class="w-9 h-9" :padding-x="0" small style="max-width: 36px">
+            <ui-btn data-tv-repeat @click="decreaseManualTimeout" class="w-9 h-9" :padding-x="0" small style="max-width: 36px">
               <span class="material-symbols">remove</span>
             </ui-btn>
             <p class="text-2xl font-mono text-center">{{ manualTimeoutMin }} min</p>
-            <ui-btn @click="increaseManualTimeout" class="w-9 h-9" :padding-x="0" small style="max-width: 36px">
+            <ui-btn data-tv-repeat @click="increaseManualTimeout" class="w-9 h-9" :padding-x="0" small style="max-width: 36px">
               <span class="material-symbols">add</span>
             </ui-btn>
           </div>

@@ -33,6 +33,14 @@ export function usesHorizontalKeys(el) {
   return isTextField(el) || (el?.tagName === 'INPUT' && el.type === 'range')
 }
 
+// Whether the repeats of a held Enter count: in a text field, and on a control
+// marked with data-tv-repeat (plus and minus, jumping in the player). Only while
+// focus is still where Enter went down: a control that the ring has moved to since
+// was not pressed.
+export function repeatsWhileHeld(el) {
+  return !!el && el === tvContext.enterTarget && (isTextField(el) || el.hasAttribute('data-tv-repeat'))
+}
+
 export function noteKeyPress(event) {
   // A held Enter keeps repeating after the press that opened a page or a modal.
   // Those repeats are not the user moving on.

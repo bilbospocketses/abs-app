@@ -93,8 +93,8 @@ export const tvContext = {
   // page. Content that arrives late only takes focus while this is 0.
   arrowsSinceAction: 0,
 
-  // The element that had focus when Enter went down. In an overlay, the repeats of
-  // a held Enter only count while focus is still there.
+  // The element that had focus when Enter went down. The repeats of a held Enter
+  // only count while focus is still there (repeatsWhileHeld in userActivity.js).
   enterTarget: null,
 
   // Timer + interval handles for refocusAfterContentChange's poll loop.

@@ -87,7 +87,7 @@ export default {
       this.showMenu = !this.showMenu
     },
     ignoreHeldEnter(e) {
-      // The press that chose an option must not open the list again while it is held
+      // A held Enter on a keyboard repeats and would open and close the list
       if (e.repeat) e.preventDefault()
     },
     clickedOutside() {

@@ -114,13 +114,6 @@ export function handleOverlayNavigation(event, overlay) {
     // The element has its own Enter handler, which ran already. Clicking it as
     // well would run the action twice.
     if (event.defaultPrevented) return
-    // Focus can move on while Enter is held: into the list that this press opened,
-    // or away from a button that it replaced or disabled. The new control was not
-    // pressed. A dropdown option never repeats.
-    if (event.repeat && (active !== tvContext.enterTarget || overlay === findOpenDropdown())) {
-      event.preventDefault()
-      return
-    }
     // In a text field Enter submits the form or opens the keyboard
     if (isTextField(active)) return
     // Trigger a click on the focused element (modal items use @click, not @keydown)

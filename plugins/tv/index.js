@@ -17,7 +17,7 @@ import { getActiveOverlay, handleOverlayNavigation } from './overlayFocus.js'
 import { focusFirstContentElement, focusFirstContentOnLoad, focusFullscreenPlayer } from './focusEntry.js'
 import { findFullscreenPlayer, findOpenDropdown } from './selectors.js'
 import { runWithPageScan } from './spatialNav.js'
-import { isCheckbox, noteKeyPress, usesHorizontalKeys } from './userActivity.js'
+import { isCheckbox, noteKeyPress, repeatsWhileHeld, usesHorizontalKeys } from './userActivity.js'
 
 import { handlePlayerNav } from './pageHandlers/playerNav.js'
 import { handleEpisodeRow } from './pageHandlers/episodeRow.js'
@@ -37,10 +37,18 @@ import { registerAllTvListeners } from './listeners.js'
 const navigationKeys = ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Enter']
 
 // Runs in the capture phase, before any element's own key handler, so that a
-// page hidden behind the ebook reader or the fullscreen player never reacts.
+// page hidden behind the ebook reader or the fullscreen player never reacts, and
+// a held Enter never acts twice.
 function handleKeyDownCapture(event) {
   // Ebook reader open: the page behind it must not react. Back still closes it.
   if (tvContext.store?.state?.showReader && navigationKeys.includes(event.key) && !findFullscreenPlayer() && !getActiveOverlay()) {
+    event.preventDefault()
+    event.stopPropagation()
+    return
+  }
+
+  // One press of Enter is one action, however long it is held
+  if (event.key === 'Enter' && event.repeat && !repeatsWhileHeld(document.activeElement)) {
     event.preventDefault()
     event.stopPropagation()
     return
@@ -68,10 +76,10 @@ function dispatchKey(event) {
   // Modal/drawer is open — trap focus within it + handle Escape/back close
   const overlay = getActiveOverlay()
 
-  // The browser does nothing on Enter in a checkbox. Switch it once per press.
+  // The browser does nothing on Enter in a checkbox
   if (key === 'Enter' && isCheckbox(activeEl) && (!overlay || overlay.contains(activeEl))) {
     event.preventDefault()
-    if (!event.repeat) activeEl.click()
+    activeEl.click()
     return
   }
 
