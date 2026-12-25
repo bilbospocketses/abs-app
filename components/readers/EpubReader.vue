@@ -330,6 +330,16 @@ export default {
         flow: 'paginated'
       })
 
+      // The book's page is sandboxed and cannot open a web link itself, so the app opens it
+      reader.rendition.hooks.content.register((contents) => {
+        contents.document.addEventListener('click', (event) => {
+          const href = event.target.closest?.('a[href]')?.getAttribute('href').trim() || ''
+          if (!/^https?:\/\//i.test(href)) return
+          event.preventDefault()
+          window.open(href, '_blank')
+        })
+      })
+
       reader.book.ready.then(() => {
         console.log('%c [EpubReader] Book ready', 'color:cyan;')
 
