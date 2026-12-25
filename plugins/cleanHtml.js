@@ -54,23 +54,37 @@ export function findBookLink(element) {
   return link ? getBookAddress(link).trim() : ''
 }
 
+// Without an address a link is no longer one for Tab, Enter and a screen reader
+function keepReachable(link) {
+  if (!link.hasAttribute('tabindex')) link.setAttribute('tabindex', '0')
+  if (!link.hasAttribute('role')) link.setAttribute('role', 'link')
+  link.addEventListener('keydown', (event) => {
+    if (event.key !== 'Enter' || event.target !== link) return
+    event.preventDefault()
+    link.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }))
+  })
+}
+
 /**
  * Takes the address off each link in a book's page that does not lead out of the app, so that neither a tap nor
  * a mouse button follows it. The link keeps its look. Chapter links in an EPUB go on working: epubjs has taken
  * their address over when it calls this.
  *
  * @param {Document} doc
+ * @param {(link: Element) => boolean} [leadsToChapter] these links stay reachable with the keyboard
  */
-export function disableInsideLinks(doc) {
+export function disableInsideLinks(doc, leadsToChapter) {
   // A drawing can give a link its address later on
   doc.querySelectorAll('animate, set').forEach((element) => {
     if (/href$/i.test(element.getAttribute('attributeName'))) element.remove()
   })
   doc.querySelectorAll(BOOK_LINKS).forEach((link) => {
     if (isOutsideLink(getBookAddress(link), doc.baseURI)) return
+    const isChapter = leadsToChapter?.(link)
     link.removeAttribute('href')
     link.removeAttributeNS('http://www.w3.org/1999/xlink', 'href')
     if (!link.ownerSVGElement) link.setAttribute('data-inside-link', '')
+    if (isChapter) keepReachable(link)
   })
 
   // As the browser draws a link, and as weak: the book's own style and the theme go first

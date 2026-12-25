@@ -45,8 +45,8 @@ export default {
     // with a v-if on the modal itself, Vue has taken it off already
     if (!openModals.has(this) && !this.hideTimer) return
     clearTimeout(this.hideTimer)
-    // The modal underneath only needs a new focus if this one had it
-    const hadFocus = this.el.contains(document.activeElement)
+    // The modal underneath only needs a new focus if this one had it, or if nothing has it
+    const hadFocus = this.el.contains(document.activeElement) || document.activeElement === document.body
     openModals.delete(this)
     this.removeModal()
     if (!openModals.size) this.$store.commit('globals/setIsModalOpen', false)

@@ -165,7 +165,7 @@ function registerRouterHooks(store) {
         const sc = document.getElementById('bookshelf-wrapper')
         if (!sc || hasNavigatedSince(checkpoint)) return
         // The user is already going through the new page
-        if (hasPressedKeySince(checkpoint) && sc.contains(document.activeElement)) return
+        if (hasPressedKeySince(checkpoint) && (sc.contains(document.activeElement) || tvContext.verticalNavInProgress)) return
         sc.scrollTop = 0
       }
       setTimeout(scrollToTop, 200)
@@ -249,7 +249,10 @@ function registerPlayerWatchers(store) {
             watchForPlayer() // Ensure observer is attached
             const playerContent = document.getElementById('playerContent')
             if (playerContent) playerContent.click()
-            setTimeout(() => focusFullscreenPlayer(sc), 400)
+            setTimeout(() => {
+              // Not if it was closed again or a window has opened over it
+              if (findFullscreenPlayer() === sc && !getActiveOverlay()) focusFullscreenPlayer(sc)
+            }, 400)
           }
         }, 800)
       } else if (!newVal && oldVal) {
@@ -366,10 +369,11 @@ function enterOverlay(focusInside, delay) {
 }
 
 // Returns focus to where it was before the overlay, unless the user has moved on
-// since it began to close
+// since it began to close. On a new page the place remembered for it comes first.
 function leaveOverlay(checkpoint) {
+  const hasRememberedPlace = tvContext.fingerprintRestoreActive && (hasNavigatedSince(checkpoint) || !isFocusLost())
   if (hasUserMovedSince(checkpoint)) tvContext.focusHistory.pop()
-  else if (!restoreFocusAfterOverlay()) focusFirstContentElement()
+  else if (!restoreFocusAfterOverlay() && !hasRememberedPlace) focusFirstContentElement()
 }
 
 function registerOverlayWatchers(store) {

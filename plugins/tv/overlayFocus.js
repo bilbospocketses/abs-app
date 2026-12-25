@@ -93,7 +93,7 @@ export function recoverFocusInOverlay(lostElement) {
     // Every other control is scrolled out of view: take one from there
   }
   const focusables = getAllFocusable(overlay, { ignoreViewport: true })
-  const target = focusables.find(isTextField) || focusables.find((el) => !el.matches('[data-tv-target="modal-back"]'))
+  const target = focusables.find(isTextField) || focusables.find((el) => !el.matches('[data-tv-target="modal-back"]')) || focusables[0]
   target?.focus()
 }
 

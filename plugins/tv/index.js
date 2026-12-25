@@ -17,7 +17,7 @@ import { getActiveOverlay, handleOverlayNavigation } from './overlayFocus.js'
 import { focusFirstContentElement, focusFirstContentOnLoad, focusFullscreenPlayer } from './focusEntry.js'
 import { findFullscreenPlayer, findOpenDropdown } from './selectors.js'
 import { runWithPageScan } from './spatialNav.js'
-import { isCheckbox, noteKeyPress, repeatsWhileHeld, runUnlessUserMoves, usesHorizontalKeys } from './userActivity.js'
+import { isCheckbox, isFocusLost, noteKeyPress, repeatsWhileHeld, runUnlessUserMoves, usesHorizontalKeys } from './userActivity.js'
 
 import { handlePlayerNav } from './pageHandlers/playerNav.js'
 import { handleEpisodeRow } from './pageHandlers/episodeRow.js'
@@ -75,6 +75,10 @@ function handleKeyDown(event) {
 
 function dispatchKey(event) {
   const key = event.key
+  // A window has just closed, and its opener gets the focus back a moment later: an arrow
+  // starts from there. The opener stays in the list, the overlay watcher takes it out.
+  const opener = tvContext.focusHistory[tvContext.focusHistory.length - 1]
+  if (opener && key?.startsWith('Arrow') && isFocusLost() && !getActiveOverlay()) opener.focus({ preventScroll: true })
   const activeEl = document.activeElement
 
   // Modal/drawer is open — trap focus within it + handle Escape/back close
