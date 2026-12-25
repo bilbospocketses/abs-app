@@ -11,13 +11,13 @@
             </div>
             {{ item }}
           </div>
-          <input v-show="!readonly" ref="input" v-model="textInput" :disabled="disabled" style="min-width: 40px; width: 40px" class="h-full bg-primary focus:outline-none px-1" @keydown="keydownInput" @focus="inputFocus" @blur="inputBlur" />
+          <input v-show="!readonly" ref="input" v-model="textInput" :disabled="disabled" style="min-width: 40px; width: 40px" class="h-full bg-primary focus:outline-none px-1" @keydown="keydownInput" @keydown.down="focusList" @focus="inputFocus" @blur="inputBlur" />
         </div>
       </form>
 
-      <ul ref="menu" v-show="showMenu" class="absolute z-50 mt-1 w-full bg-bg border border-gray-600 shadow-lg max-h-56 rounded-md py-1 ring-1 ring-black ring-opacity-5 overflow-auto focus:outline-none text-sm" role="listbox" aria-labelledby="listbox-label">
+      <ul ref="menu" v-show="showMenu" :data-tv-overlay="isListFocused ? 'dropdown' : null" class="absolute z-50 mt-1 w-full bg-bg border border-gray-600 shadow-lg max-h-56 rounded-md py-1 ring-1 ring-black ring-opacity-5 overflow-auto focus:outline-none text-sm" role="listbox" aria-labelledby="listbox-label">
         <template v-for="item in itemsToShow">
-          <li :key="item" class="text-gray-50 select-none relative py-2 pr-9 cursor-pointer" role="option" @click="clickedOption($event, item)" @mouseup.stop.prevent @mousedown.prevent>
+          <li :key="item" tabindex="-1" class="text-gray-50 select-none relative py-2 pr-9 cursor-pointer" role="option" @focus="isListFocused = $store.state.isAndroidTv" @click="clickedOption($event, item)" @mouseup.stop.prevent @mousedown.prevent>
             <div class="flex items-center">
               <span class="font-normal ml-3 block truncate">{{ item }}</span>
             </div>
@@ -58,6 +58,7 @@ export default {
       currentSearch: null,
       typingTimeout: null,
       isFocused: false,
+      isListFocused: false, // with a remote: an option has the focus instead of the input
       menu: null
     }
   },
@@ -156,12 +157,25 @@ export default {
       if (!this.isFocused) return
 
       setTimeout(() => {
-        if (document.activeElement === this.$refs.input) {
+        if (document.activeElement === this.$refs.input || this.isListFocused) {
           return
         }
         this.isFocused = false
         if (this.textInput) this.submitForm()
       }, 50)
+    },
+    // With a remote, Down goes from the input into the open list
+    focusList(e) {
+      if (!this.$store.state.isAndroidTv || !this.showMenu || !this.itemsToShow.length) return
+      e.preventDefault()
+      e.stopPropagation()
+      this.menu.children[0].focus()
+    },
+    closeList() {
+      if (!this.isListFocused) return
+      this.focus()
+      this.isListFocused = false
+      this.isFocused = false
     },
     focus() {
       if (this.$refs.input) this.$refs.input.focus()
@@ -170,6 +184,7 @@ export default {
       if (this.$refs.input) this.$refs.input.blur()
     },
     forceBlur() {
+      this.isListFocused = false
       this.isFocused = false
       if (this.textInput) this.submitForm()
       if (this.$refs.input) this.$refs.input.blur()
@@ -179,7 +194,8 @@ export default {
         e.stopPropagation()
         e.preventDefault()
       }
-      if (this.$refs.input) this.$refs.input.focus()
+      const optionIndex = this.itemsToShow.indexOf(itemValue)
+      if (!this.isListFocused) this.focus()
 
       var newSelected = null
       if (this.selected.includes(itemValue)) {
@@ -193,6 +209,10 @@ export default {
       this.$emit('input', newSelected)
       this.$nextTick(() => {
         this.recalcMenuPos()
+        if (!this.isListFocused) return
+        // The option can be gone now: stay in the list as long as there is one
+        if (this.itemsToShow.length) this.menu.children[Math.min(optionIndex, this.itemsToShow.length - 1)].focus()
+        else this.closeList()
       })
     },
     clickWrapper() {
@@ -243,8 +263,11 @@ export default {
       document.removeEventListener('scroll', this.scroll, true)
     }
   },
-  mounted() {},
+  mounted() {
+    this.$eventBus.$on('close-dropdown', this.closeList)
+  },
   beforeDestroy() {
+    this.$eventBus.$off('close-dropdown', this.closeList)
     if (this.menu) this.menu.remove()
   }
 }

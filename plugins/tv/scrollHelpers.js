@@ -13,9 +13,11 @@ import { tvContext } from './context.js'
 
 // ── Page scroll container lookup ──
 // Centralized lookup for the main scrollable container on the current page.
+// The two podcast ones scroll inside bookshelf-wrapper, so they come first.
 const pageScrollContainerIds = [
-  'bookshelf-wrapper', 'author-page-wrapper', 'item-page', 'episode-page',
-  'manage-files-page', 'settings-page', 'stats-page', 'account-page', 'logs-container'
+  'podcast-search-results', 'new-podcast-page', 'bookshelf-wrapper', 'author-page-wrapper', 'item-page', 'episode-page',
+  'manage-files-page', 'settings-page', 'stats-page', 'account-page', 'logs-container',
+  'playlist-page', 'collection-page', 'media-history-page', 'downloading-page'
 ]
 
 export function findPageScrollContainer(fallbackEl) {
