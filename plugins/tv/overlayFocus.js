@@ -85,12 +85,16 @@ export function isReaderOpen() {
   return !!tvContext.store?.state?.showReader && !!document.getElementById('content')
 }
 
-// Focus the first item of the modal on screen.
+// Focus the first item of the modal on screen: not a hidden one, which can't take
+// focus, and a back arrow only if there is nothing else. offsetWidth is the size in the
+// layout. The size on screen is still 0 while the modal grows from scale(0).
 export function focusOpenModal() {
   const modal = document.querySelector('body > .modal')
   if (!modal) return
   makeOptionsFocusable(modal)
-  modal.querySelector('[tabindex="0"], button, a, input')?.focus()
+  const controls = Array.from(modal.querySelectorAll('[tabindex="0"], button, a, input')).filter((el) => el.offsetWidth > 0)
+  const first = controls.find((el) => !el.matches('[data-tv-target="modal-back"]')) || controls[0]
+  first?.focus()
 }
 
 // The focused element is gone, but the overlay is still open: its content was

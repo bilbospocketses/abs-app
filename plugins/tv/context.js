@@ -60,6 +60,10 @@ export const tvContext = {
   lastGridPrefix: null,
   gridItemsPerRow: null,
   gridIntendedCol: null,
+  // The same for the wrapped grids of the author pages, whose cards have no row and
+  // column in their id and whose last row is centered: the middle of the chosen
+  // card, in px from the left of the grid.
+  gridIntendedX: null,
   lastVerticalNavAt: 0,
   gridCorrectionInterval: null,
   gridCorrectionUntil: 0,

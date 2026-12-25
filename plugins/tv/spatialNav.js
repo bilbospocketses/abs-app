@@ -14,7 +14,7 @@
 import { tvContext } from './context.js'
 import { centerOf, isSameRow, getFocusableRects } from './visibility.js'
 import { findPageScrollContainer } from './scrollHelpers.js'
-import { findShelfCard } from './selectors.js'
+import { findShelfCard, findWrappedCard } from './selectors.js'
 import { isFocusLost } from './userActivity.js'
 
 // Several handlers can look for a target during one key press. Scanning a long
@@ -32,6 +32,11 @@ export function runWithPageScan(handleKey) {
     sharePageScan = false
     pageScan = null
   }
+}
+
+// The page was scrolled during this key press: the next lookup scans again.
+export function forgetPageScan() {
+  pageScan = null
 }
 
 function scanPage() {
@@ -242,9 +247,16 @@ export function findShelfVerticalTarget(direction) {
   const targetRow = direction === 'ArrowDown' ? currentRow + 1 : currentRow - 1
   if (targetRow < 0) return null
 
-  const targetIndex = targetRow * itemsPerRow + intendedCol
-  const targetCard = document.getElementById(prefix + targetIndex) || mountShelfCard(targetRow, prefix + targetIndex)
-  if (!targetCard) return null // past the end — caller handles it
+  let targetIndex = targetRow * itemsPerRow + intendedCol
+  let targetCard = document.getElementById(prefix + targetIndex) || mountShelfCard(targetRow, prefix + targetIndex)
+  if (!targetCard) {
+    // A last row too short for this column: take its last card. The intended column
+    // stays, so Up goes back to it.
+    const lastIndex = findLastIndexInRow(targetRow, prefix)
+    if (lastIndex === null || lastIndex > targetIndex) return null // no such row, or it is not mounted — caller handles it
+    targetIndex = lastIndex
+    targetCard = document.getElementById(prefix + lastIndex)
+  }
 
   return { card: targetCard, index: targetIndex, col: intendedCol, prefix }
 }
@@ -268,15 +280,46 @@ function mountShelfCard(row, cardId) {
   return document.getElementById(cardId)
 }
 
-export function isInFirstShelfRow() {
+function findLastIndexInRow(row, prefix) {
+  const indexes = Array.from(document.querySelectorAll(`#shelf-${row} > [id^="${prefix}"]`)).map((card) => parseInt(card.id.slice(prefix.length), 10))
+  return indexes.length ? Math.max(...indexes) : null
+}
+
+// The card above or below in a wrapped grid (Authors, an author's own page), or null
+// at the first and the last row. All its cards are on the page, so the rows come from
+// the layout and not from what is on screen: during a smooth scroll the next row can
+// still be out of view. The last row is centered, so its cards are not in the columns
+// of the other rows, and the column is remembered as a position.
+export function findWrappedVerticalTarget(direction) {
+  const current = findWrappedCard(document.activeElement)
+  if (!current) return null
+  const from = current.offsetTop
+  const beyond = Array.from(current.parentElement.children).filter((card) => (direction === 'ArrowDown' ? card.offsetTop > from : card.offsetTop < from))
+  if (!beyond.length) return null
+
+  const nearest = (cards, distance) => cards.reduce((best, card) => (distance(card) < distance(best) ? card : best))
+  const rowTop = nearest(beyond, (card) => Math.abs(card.offsetTop - from)).offsetTop
+  if (tvContext.gridIntendedX == null) tvContext.gridIntendedX = middleOf(current)
+  return nearest(beyond.filter((card) => card.offsetTop === rowTop), (card) => Math.abs(middleOf(card) - tvContext.gridIntendedX))
+}
+
+function middleOf(card) {
+  return card.offsetLeft + card.offsetWidth / 2
+}
+
+export function isInFirstGridRow() {
+  const wrappedCard = findWrappedCard(document.activeElement)
+  if (wrappedCard) return wrappedCard.offsetTop === wrappedCard.parentElement.firstElementChild.offsetTop
   return findShelfCard(document.activeElement)?.parentElement.id === 'shelf-0'
 }
 
 // Record a focused card's column as the INTENDED column (plus index + prefix).
 // Called on Left/Right and on entering the grid from the toolbar or tab bar —
 // deliberate column choices — so gridIntendedCol tracks user intent and is
-// never set from a native hijack.
+// never set from a native hijack. In a wrapped grid the column is a position.
 export function rememberGridCol(card) {
+  const wrappedCard = findWrappedCard(card)
+  if (wrappedCard) tvContext.gridIntendedX = middleOf(wrappedCard)
   if (!card || !card.id) return
   const m = card.id.match(/^(.*-card-)(\d+)$/)
   if (!m) return
@@ -324,6 +367,7 @@ export function resetGridMemory() {
   tvContext.lastGridPrefix = null
   tvContext.gridItemsPerRow = null
   tvContext.gridIntendedCol = null
+  tvContext.gridIntendedX = null
   tvContext.lastVerticalNavAt = 0
   clearInterval(tvContext.gridCorrectionInterval)
   tvContext.gridCorrectionInterval = null

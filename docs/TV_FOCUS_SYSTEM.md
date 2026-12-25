@@ -62,9 +62,10 @@ TV overlay/target detection uses dedicated `data-*` attributes rather than Tailw
 |---|---|---|
 | `data-tv-overlay="side-drawer"` | side-drawer panel in `components/app/SideDrawer.vue` (bound to `show` — present only while open) | `findVisibleSideDrawer()` → `getActiveOverlay()` (`overlayFocus.js`) + drawer-open watcher (`listeners.js`) |
 | `data-tv-overlay="dropdown"` | the option list in `components/ui/Dropdown.vue` and `MultiSelect.vue` (present only while an option can have the focus) | `findOpenDropdown()` → `getActiveOverlay()` (`overlayFocus.js`) + the Back handler in `plugins/init.client.js` |
+| `data-tv-grid` | the wrapping grid in `pages/bookshelf/authors.vue` and `pages/author/_id.vue`; its children are the cards | `findWrappedCard()` → `findWrappedVerticalTarget()` (`spatialNav.js`) |
 | `data-tv-repeat` | controls that act repeatedly while Enter is held (plus/minus, player jumps) | `repeatsWhileHeld()` (`userActivity.js`) |
 | `data-tv-target="checkbox"` | the visible box of `components/ui/Checkbox.vue` | the focus ring in `assets/css/tv-focus.css` |
-| `data-tv-target="modal-back"` | a back arrow inside a modal | `recoverFocusInOverlay()` (`overlayFocus.js`), which never picks it as the first control |
+| `data-tv-target="modal-back"` | a back arrow inside a modal | `focusOpenModal()` and `recoverFocusInOverlay()` (`overlayFocus.js`), which never pick it as the first control |
 | `data-tv-target="play-button"` | primary Play `<ui-btn>` on item / episode / playlist / collection detail pages | `findPlayButton()` → `focusFirstContentElement()` (`focusEntry.js`) + redirect handler (`listeners.js`) |
 
 When adding a new overlay or primary action that TV nav must find, add the documented `data-*` attribute rather than relying on a styling class.
@@ -168,14 +169,21 @@ Shelf-grid cards encode their position in their id (`book-card-42` → absolute 
 - **List view** is a grid with one card per row. Up/Down always land on the card, never on the play button inside it; Right goes to the play button and Left back to the card.
 - **One guard timer** — `verticalNavInProgress` keeps the focus-out recovery quiet while the virtualizer re-attaches cards. Every Up/Down restarts the same timer (`verticalNavTimeoutId`), so an earlier press can't end the guard of a later one.
 - **No card is taken off the page while it has focus.** `mountEntityCard()` (`mixins/bookshelfCardsHelpers.js`) leaves a card alone that is on its shelf already. It used to append it again, which removes and re-inserts the element and drops the focus. Only series, collection and playlist cards were affected, because the virtualizer removes book cards when they scroll out of view.
-- **Focus never runs out of rows.** `LazyBookshelf` mounts only the rows on screen, and it hears about a scroll at most once per drawn frame. The row above the focused one is never mounted, because a focused card sits at the top of the container, just past the edge of the row above. The row below can be missing when a held key on a slow TV sends several presses per frame. `mountShelfCard()` (`spatialNav.js`) brings the edge of the target row into view and dispatches the scroll event itself, so the card exists before focus moves. One key event is one row, in both directions, and nothing is left to run after the key is released.
-- **A held Up stops at the first row.** Repeats (`event.repeat`) do not leave the grid. Going on to the toolbar or tab bar takes a fresh press.
+- **Focus never runs out of rows.** `LazyBookshelf` mounts only the rows on screen, and it hears about a scroll at most once per drawn frame. The row above the focused one is never mounted, because a focused card sits at the top of the container, just past the edge of the row above. The row below can be missing when a held key on a slow TV sends several presses per frame. `mountShelfCard()` (`spatialNav.js`) brings the edge of the target row into view and dispatches the scroll event itself, so the card exists before focus moves. Every key event that has a row to go to moves the focus at once, by one row, in both directions, and no move is left over for later.
+- **A short last row** has no card in some columns. Down then takes its last card and leaves `gridIntendedCol` alone, so Up returns to the column.
+- **A held Up stops at the first row** on Library, Series, Collections, Playlists and Authors. Repeats (`event.repeat`) do not leave the grid. Going on to the toolbar or tab bar takes a fresh press. That press first finishes the scroll to the top, because the bars are only a target there, and scans the page again (`forgetPageScan()`).
 - **Last resort** — if the focused card is gone for good, the visible card nearest to where it was takes the focus (`focusNearestCard()` in `gridNav.js`).
 - **Opening a book card whose data has not arrived yet does nothing**, by tap or with Enter (`clickCard()` in the card). It used to open `/item/undefined`, which ends on Home.
 - **Resting correction** — a `focusin` watcher in `listeners.js` re-asserts the intended column every 100 ms for ~2 s after a hijack, out-persisting the engine. Each tick no-ops once focus is already correct, only runs at rest (the keydown re-assert owns the column mid-scroll), and is time-boxed by `tvContext.lastVerticalNavAt` so it never overrides a deliberate first-card reset.
-- The geometric `findVerticalTarget` fallback (grid-exit ArrowUp → toolbar, non-shelf Authors flex-grid) **must not write `gridIntendedCol`** — doing so poisoned the intended column with the engine's hijacked column, which was the original bug.
+- The geometric `findVerticalTarget` fallback (grid-exit ArrowUp → toolbar) **must not write `gridIntendedCol`** — doing so poisoned the intended column with the engine's hijacked column, which was the original bug.
 
-All grid state (`gridIntendedCol`, `lastGridIndex`, `lastGridPrefix`, `gridItemsPerRow`, `lastVerticalNavAt`, `gridCorrectionInterval`/`Until`) lives on `tvContext` and resets on route change, when the user switches between grid and list view, and when the shelf gets new content: another library, sort or filter (`resetGridMemory()`).
+All grid state (`gridIntendedCol`, `gridIntendedX`, `lastGridIndex`, `lastGridPrefix`, `gridItemsPerRow`, `lastVerticalNavAt`, `gridCorrectionInterval`/`Until`) lives on `tvContext` and resets on route change, when the user switches between grid and list view, and when the shelf gets new content: another library, sort or filter (`resetGridMemory()`).
+
+### The author pages: wrapped grids
+
+Authors and an author's own page show all their cards at once in a wrapping flex grid (`data-tv-grid`), with the last row centered. Their cards have no index in the id, and the ones in the last row are not in the columns of the other rows. `findWrappedVerticalTarget()` therefore takes the rows from the cards' own positions (`offsetTop`), not from what is on screen, and remembers the chosen column as a position: `tvContext.gridIntendedX`, the middle of the card. The rules for it are those of `gridIntendedCol`: set by Left/Right and on entering the grid, never by Up/Down.
+
+Authors follows the same rules as the shelves, the stop at the first row included. On an author's own page (`itemPage.js`) a held Up goes on past the first row and scrolls the biography back into view, and while the first book is still below the screen, Down scrolls through the biography. Home does not use this: its rows scroll sideways on their own, so there is no fixed column, and a held Up goes on to the bars.
 
 ---
 
@@ -201,6 +209,7 @@ When both happen in the same tick (More menu → Add to Playlist), the second mo
 
 ### Inside an Open Overlay
 
+- When a modal opens, `focusOpenModal()` focuses its first control that is laid out (`offsetWidth`) and is not a back arrow. A hidden one can't take focus, and the size on screen says nothing yet, because the modal is still growing from `scale(0)`.
 - When the focused control goes away (a list is replaced by a form) or is disabled, `recoverFocusInOverlay()` finds a new place at once: the neighbor of a disabled control, otherwise the first text field, otherwise the first control that is not a back arrow.
 - An overlay without any control in it (More Info) scrolls with Up/Down.
 

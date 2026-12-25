@@ -15,8 +15,8 @@ import { tvContext } from '../context.js'
 import { getScrollBehavior, scrollParentToReveal, findPageScrollContainer } from '../scrollHelpers.js'
 import { isVisible } from '../visibility.js'
 import { getActiveOverlay } from '../overlayFocus.js'
-import { findShelfCard } from '../selectors.js'
-import { findHorizontalTarget, findVerticalTarget, findShelfVerticalTarget, findNearestControl, isInFirstShelfRow, rememberGridCol, rememberGridRow } from '../spatialNav.js'
+import { findShelfCard, findWrappedCard } from '../selectors.js'
+import { findHorizontalTarget, findVerticalTarget, findShelfVerticalTarget, findWrappedVerticalTarget, findNearestControl, forgetPageScan, isInFirstGridRow, rememberGridCol, rememberGridRow } from '../spatialNav.js'
 import { isFocusLost, takeCheckpoint, hasPressedKeySince } from '../userActivity.js'
 
 // Suppress focusout recovery until callback has run. There is one timer for all
@@ -70,13 +70,13 @@ function moveVertically(key) {
   // remembered grid position when focus has dropped to <body> during
   // virtualizer churn — exactly when the geometric finder sampled a
   // half-rendered row and collapsed focus to column 1 / the last column.
-  // Falls through to geometry for grid-exit moves (e.g. ArrowUp to the
-  // toolbar) and non-shelf pages; a not-yet-mounted target row takes the
-  // scroll-and-retry path in handleGridNav.
+  // The wrapped grid of Authors has a finder of its own. Falls through to
+  // geometry for grid-exit moves (e.g. ArrowUp to the toolbar) and other pages;
+  // a not-yet-mounted target row takes the scroll-and-retry path in handleGridNav.
   const shelfHit = findShelfVerticalTarget(key)
   // Geometry can land on the play button inside a list-view card. Up/Down move
   // between cards, so take the card.
-  const nearest = shelfHit ? shelfHit.card : findVerticalTarget(key)
+  const nearest = shelfHit ? shelfHit.card : findWrappedVerticalTarget(key) || findVerticalTarget(key)
   const next = findShelfCard(nearest) || nearest
   if (!next) return null
 
@@ -84,7 +84,7 @@ function moveVertically(key) {
     tvContext.lastGridIndex = shelfHit.index
     tvContext.lastGridPrefix = shelfHit.prefix
     tvContext.gridIntendedCol = shelfHit.col
-  } else if (!isFocusLost() && !findShelfCard(document.activeElement)) {
+  } else if (!isFocusLost() && !findShelfCard(document.activeElement) && !findWrappedCard(document.activeElement)) {
     // Coming into the grid from the toolbar or tab bar is a fresh choice of
     // column, not a hijack
     rememberGridCol(next)
@@ -120,7 +120,16 @@ export function handleGridNav(event, key) {
     event.preventDefault()
     // A held Up stops at the first row. Leaving the grid takes a fresh press, so
     // that fast scrolling never runs on into the toolbar and the tab bar.
-    if (key === 'ArrowUp' && event.repeat && isInFirstShelfRow()) return true
+    if (key === 'ArrowUp' && isInFirstGridRow()) {
+      if (event.repeat) return true
+      // The bars are only a target when the page is at its top, and after quick
+      // presses it is still on its way there. Finish that scroll first.
+      const container = findPageScrollContainer()
+      if (container?.scrollTop > 0) {
+        container.scrollTop = 0
+        forgetPageScan()
+      }
+    }
     // Guard: the virtualizer can't remove series/collection/playlist cards
     // (wrong ID prefix) so it re-appends them via appendChild, which briefly
     // detaches the focused element.  Suppress focusout recovery during scroll.

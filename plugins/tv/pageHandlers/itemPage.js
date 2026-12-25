@@ -13,23 +13,36 @@
  */
 
 import { getScrollBehavior, scrollParentToReveal, isGridPage } from '../scrollHelpers.js'
-import { findNearestControl, findVerticalTarget } from '../spatialNav.js'
+import { findWrappedCard } from '../selectors.js'
+import { findNearestControl, findVerticalTarget, findWrappedVerticalTarget, isInFirstGridRow, rememberGridCol } from '../spatialNav.js'
 import { isFocusLost, takeCheckpoint, hasNavigatedSince, hasPressedKeySince } from '../userActivity.js'
 import { focusAppbar } from './navBarEscape.js'
+
+function findTarget(key, itemPage) {
+  // With focus on <body> there is nothing to move from (e.g. the Play button was
+  // disabled while loading), so pick up the nearest control on screen instead
+  if (isFocusLost()) return findNearestControl(itemPage)
+  // An author's own page opens at the top, with focus on the first book. While that
+  // book is still below the screen, Down scrolls through the biography.
+  const isAboveBooks = key === 'ArrowDown' && isInFirstGridRow() && document.activeElement.getBoundingClientRect().top >= itemPage.getBoundingClientRect().bottom
+  return (!isAboveBooks && findWrappedVerticalTarget(key)) || findVerticalTarget(key)
+}
+
+function moveTo(target) {
+  // Coming into a grid from outside is a fresh choice of column
+  if (!isFocusLost() && !findWrappedCard(document.activeElement)) rememberGridCol(target)
+  target.focus({ preventScroll: true })
+  scrollParentToReveal(target)
+}
 
 export function handleItemPage(event, key, activeEl, itemPage) {
   if (isGridPage()) return false
   if (key !== 'ArrowDown' && key !== 'ArrowUp') return false
   event.preventDefault()
 
-  // With focus on <body> there is nothing to move from (e.g. the Play button was
-  // disabled while loading), so pick up the nearest control on screen instead
-  const findTarget = () => (isFocusLost() ? findNearestControl(itemPage) : findVerticalTarget(key))
-
-  const next = findTarget()
+  const next = findTarget(key, itemPage)
   if (next) {
-    next.focus({ preventScroll: true })
-    scrollParentToReveal(next)
+    moveTo(next)
     return true
   }
   // Nothing on this page can take focus (e.g. item history): Up at the top still
@@ -43,11 +56,8 @@ export function handleItemPage(event, key, activeEl, itemPage) {
     // Only the last press looks again. Otherwise every quick press would add a
     // move of its own after the key is released.
     if (hasPressedKeySince(checkpoint) || hasNavigatedSince(checkpoint)) return
-    const retryTarget = findTarget()
-    if (retryTarget) {
-      retryTarget.focus({ preventScroll: true })
-      scrollParentToReveal(retryTarget)
-    }
+    const retryTarget = findTarget(key, itemPage)
+    if (retryTarget) moveTo(retryTarget)
   }, 300)
   return true
 }

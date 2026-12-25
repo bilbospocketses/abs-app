@@ -11,9 +11,11 @@
  * - [data-tv-target="checkbox"]     — the visible box of ui/Checkbox.vue, for
  *   the focus ring (assets/css/tv-focus.css).
  * - [data-tv-target="modal-back"]   — a back arrow inside a modal. Reachable, but
- *   never the first control to get focus (recoverFocusInOverlay).
+ *   never the first control to get focus (focusOpenModal, recoverFocusInOverlay).
  * - [data-tv-repeat]               — a control that acts again and again while
  *   Enter is held. Without it, a held Enter acts once.
+ * - [data-tv-grid]                 — a wrapping grid whose children are the cards, with
+ *   the last row centered (Authors, an author's own page).
  * - [data-tv-overlay="side-drawer"] — the side-drawer panel, present ONLY
  *   while the drawer is open (bound to its `show` state in SideDrawer.vue).
  * - [data-tv-overlay="dropdown"]    — the option list of a dropdown, present
@@ -45,4 +47,9 @@ export function findFullscreenPlayer() {
 // its own play button inside, so focus can be in a card without being on it.
 export function findShelfCard(el) {
   return el?.closest?.('[id^="shelf-"] > [id*="-card-"]') || null
+}
+
+// The same for the wrapped grids of the author pages.
+export function findWrappedCard(el) {
+  return el?.closest?.('[data-tv-grid] > *') || null
 }
