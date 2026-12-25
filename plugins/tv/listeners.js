@@ -21,9 +21,9 @@ import { isVisible, getAllFocusable } from './visibility.js'
 import { scrollParentToReveal } from './scrollHelpers.js'
 import { getElementFingerprint, restoreFromFingerprint, getPageKey, forgetPageFocus } from './focusMemory.js'
 import { saveFocusBeforeOverlay, restoreFocusAfterOverlay, recoverFocusInOverlay, focusOpenModal } from './overlayFocus.js'
-import { findFullscreenPlayer, findPlayButton, findVisibleSideDrawer } from './selectors.js'
+import { findFullscreenPlayer, findPlayButton, findTopModal, findVisibleSideDrawer } from './selectors.js'
 import { resetGridMemory } from './spatialNav.js'
-import { isFocusLost, takeCheckpoint, hasNavigatedSince, hasUserMovedSince } from './userActivity.js'
+import { isFocusLost, takeCheckpoint, hasNavigatedSince, hasPressedKeySince } from './userActivity.js'
 import {
   focusFirstContentElement,
   focusAfterPlayerClose,
@@ -373,8 +373,9 @@ function registerOverlayWatchers(store) {
     }
   )
 
-  // Track modal state with debouncing to handle rapid open/close transitions
-  // (e.g. "More Info" closes one modal and opens another in quick succession)
+  // Remember what had focus before the first modal, and go back to it after the last
+  // one. Debounced to handle rapid open/close transitions (e.g. "More Info" closes
+  // one modal and opens another in quick succession).
   let modalDebounceTimer = null
   let modalWasOpen = false
   store.watch(
@@ -385,11 +386,7 @@ function registerOverlayWatchers(store) {
         // First modal opening — save focus immediately
         modalWasOpen = true
         saveFocusBeforeOverlay()
-        setTimeout(focusOpenModal, 350)
-      } else if (newVal && modalWasOpen) {
-        // Modal transition (one closed, another opened) — focus the new modal's first item
-        setTimeout(focusOpenModal, 350)
-      } else {
+      } else if (!newVal) {
         // Modal closed — wait a beat to see if another opens immediately
         modalDebounceTimer = setTimeout(() => {
           if (!store.state.globals.isModalOpen) {
@@ -401,13 +398,15 @@ function registerOverlayWatchers(store) {
     }
   )
 
-  // Another modal is on top now, while one stayed open all along (e.g. "Add to
-  // Playlist" from the More menu). isModalOpen never changed, so the watcher above
-  // did not run.
-  store.app?.$eventBus?.$on('modal-swapped', () => {
+  // Focus the first item of whichever modal is on top now (mixins/modalState.js), once
+  // it has opened. The user may have gone into it already, and then stays put.
+  let modalFocusTimer = null
+  store.app?.$eventBus?.$on('top-modal-changed', () => {
+    clearTimeout(modalFocusTimer)
     const checkpoint = takeCheckpoint()
-    setTimeout(() => {
-      if (!hasUserMovedSince(checkpoint)) focusOpenModal()
+    modalFocusTimer = setTimeout(() => {
+      if (hasPressedKeySince(checkpoint) && findTopModal()?.contains(document.activeElement)) return
+      focusOpenModal()
     }, 350)
   })
 }

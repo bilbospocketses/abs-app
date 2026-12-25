@@ -5,19 +5,19 @@ const openModals = new Set()
 // Used by Modal.vue and FullscreenModal.vue. An open modal is moved from its place in
 // the page to <body> (`this.el`), so it has to clean up after itself.
 //
-// `modal-swapped` on the event bus: a modal opened or closed while another one stays
-// open. isModalOpen does not change then, so the TV code would not notice.
+// `top-modal-changed` on the event bus: another modal is on top now, because it opened or
+// because the one above it is gone. isModalOpen cannot tell: it stays true when a modal
+// opens over another one, and when one closes and another opens in the same tick.
 export default {
   methods: {
     setModalOpen() {
       clearTimeout(this.hideTimer)
       this.el.removeAttribute('data-modal-closing')
-      const isOverAnother = openModals.size > 0
       openModals.add(this)
       this.$store.commit('globals/setIsModalOpen', true)
       document.documentElement.classList.add('modal-open')
       document.body.appendChild(this.el)
-      if (isOverAnother) this.$eventBus.$emit('modal-swapped')
+      this.$eventBus.$emit('top-modal-changed')
     },
     // slideOutMs: how long the element stays on screen for its closing animation
     setModalClosed(slideOutMs = 0) {
@@ -31,7 +31,7 @@ export default {
       } else {
         this.removeModal()
       }
-      if (openModals.size) this.$eventBus.$emit('modal-swapped')
+      if (openModals.size) this.$eventBus.$emit('top-modal-changed')
       else this.$store.commit('globals/setIsModalOpen', false)
     },
     removeModal() {
@@ -48,6 +48,6 @@ export default {
     openModals.delete(this)
     this.removeModal()
     if (!openModals.size) this.$store.commit('globals/setIsModalOpen', false)
-    else if (hadFocus) this.$eventBus.$emit('modal-swapped')
+    else if (hadFocus) this.$eventBus.$emit('top-modal-changed')
   }
 }

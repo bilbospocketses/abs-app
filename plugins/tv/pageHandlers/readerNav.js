@@ -350,7 +350,7 @@ export function registerReaderNav(store) {
     (isOpen) => (isOpen ? onOpen() : onClose())
   )
   store.watch((state) => state.globals.isModalOpen, syncFocusSoon)
-  store.app.$eventBus.$on('modal-swapped', syncFocusSoon)
+  store.app.$eventBus.$on('top-modal-changed', syncFocusSoon)
   store.watch((state) => state.playerIsFullscreen, syncFocusSoon)
   // Back closes the toolbar without a key press reaching onKeyDown
   store.app.$eventBus.$on('close-ebook', syncFocusSoon)
