@@ -16,7 +16,7 @@ The focus system has three core layers, plus a slim dispatcher and a listener/wa
 
 The Nuxt plugin entry + the slim key dispatcher live in `plugins/tv/index.js`; router hooks, player/overlay watchers, the focus-out recovery handler, and the eventBus subscribers are all registered by `registerAllTvListeners()` in `plugins/tv/listeners.js`. Shared singleton state lives in `plugins/tv/context.js` (the `tvContext` object).
 
-All TV behavior is gated behind the `android-tv` CSS class on `<html>` (injected by `MainActivity.kt` at `WebViewClient.onPageStarted` via a Capacitor `WebViewListener`, with a `webView.post` backup and a ~5s JS-side poll in `plugins/tv/index.js` — the I2 race fix) or the `isAndroidTv` Vuex state.
+All TV behavior is gated behind the `android-tv` CSS class on `<html>` (injected by `MainActivity.kt` with a document-start script where the WebView supports it, again at `onPageStarted` and `onPageLoaded` via a Capacitor `WebViewListener`, and once with `webView.post`; `plugins/tv/index.js` looks for it for ~5s and also sets it itself when the device data says that this is a TV, because an injected class can miss the page on a cold start) or the `isAndroidTv` Vuex state.
 
 ### Spatial nav rect caching (I4, v1.0.11)
 

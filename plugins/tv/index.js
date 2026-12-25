@@ -185,9 +185,9 @@ export default function ({ store }) {
   }
 
   checkAndInit()
-  // Fallback for the CSS-injection race (I2): if the native android-tv class
-  // lands after this plugin first runs, keep re-checking for up to ~5s.
-  // checkAndInit no-ops once initialized, so this is idempotent.
+  // If the native android-tv class lands after this plugin first runs, keep
+  // re-checking for up to ~5s. It may never land; the device data below covers
+  // that. checkAndInit no-ops once initialized, so this is idempotent.
   if (!initialized) {
     let initAttempts = 0
     const initPoll = setInterval(() => {

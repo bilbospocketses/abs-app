@@ -137,14 +137,10 @@ class MainActivity : BridgeActivity() {
     }
 
     // If running on Android TV, inject a CSS class for TV-specific styling.
-    // Primary path: WebViewClient.onPageStarted runs synchronously before the
-    // page's scripts (incl. the Nuxt tv plugin) execute, so the class is
-    // present before TV-mode init checks for it — fixes the CSS-injection race
-    // (I2). super.onCreate() above started the (async) page load, so this
-    // listener is registered before the first onPageStarted dispatches.
-    // Backup path: the original webView.post injection is retained — classList
-    // .add is idempotent, so a redundant late add is harmless and covers any
-    // first-load edge on flaky TV WebViews.
+    // Three ways, because each can miss the page's document: the script at the
+    // start of a document, onPageStarted and onPageLoaded, and webView.post.
+    // Adding the class again is harmless. plugins/tv/index.js does not rely on
+    // any of them: it also asks for the device data and sets the class itself.
     if (DeviceManager.isAndroidTV(this)) {
       Log.d(tag, "Android TV detected, injecting tv mode class")
       val tvClassJs = "if(document.documentElement)document.documentElement.classList.add('android-tv');"
