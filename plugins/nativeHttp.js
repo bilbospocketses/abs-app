@@ -188,7 +188,10 @@ export default function ({ store, $db, $socket }, inject) {
             'Content-Type': 'application/json',
             'x-refresh-token': refreshToken
           },
-          data: {}
+          data: {},
+          // Every request to this server waits for the renewal, so it must end. iOS only uses connectTimeout, for the whole wait
+          connectTimeout: 30000,
+          readTimeout: 30000
         })
 
         if (response.status === 401 || response.status === 403) {
