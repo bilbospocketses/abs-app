@@ -36,9 +36,10 @@ class MediaProgressSyncer(
   private var listeningTimerTask: TimerTask? = null
   var listeningTimerRunning: Boolean = false
 
+  // Both on SystemClock.elapsedRealtime(). The system may set the wall clock while playing.
   private var lastSyncTime: Long = 0
   private var failedSyncs: Int = 0
-  private var lastCountedTime: Long = 0 // listening up to here is in currentPlaybackSession (elapsedRealtime)
+  private var lastCountedTime: Long = 0 // listening up to here is in currentPlaybackSession
   private var unsavedSeekTime: Long = 0 // when the user seeked while paused, 0 once saved
 
   var currentPlaybackSession: PlaybackSession? = null // copy of pb session currently syncing
@@ -72,8 +73,8 @@ class MediaProgressSyncer(
 
     listeningTimerRunning = true
     unsavedSeekTime = 0L
-    lastSyncTime = System.currentTimeMillis()
-    lastCountedTime = SystemClock.elapsedRealtime()
+    lastSyncTime = SystemClock.elapsedRealtime()
+    lastCountedTime = lastSyncTime
     currentPlaybackSession = playbackSession.clone()
     Log.d(
             tag,
@@ -91,7 +92,7 @@ class MediaProgressSyncer(
                   // last sync time is >= 60s
                   val shouldSyncServer =
                           PlayerNotificationService.isUnmeteredNetwork ||
-                                  System.currentTimeMillis() - lastSyncTime >=
+                                  SystemClock.elapsedRealtime() - lastSyncTime >=
                                           METERED_CONNECTION_SYNC_INTERVAL
 
                   val currentTime = playerNotificationService.getCurrentTimeSeconds()
@@ -216,10 +217,7 @@ class MediaProgressSyncer(
     MediaEventManager.seekEvent(currentPlaybackSession!!, null)
   }
 
-  /**
-   * Whole seconds listened since the last call; the remainder counts next time. Not measured with the
-   * wall clock, which the system may set forward or back while playing.
-   */
+  /** Whole seconds listened since the last call; the remainder counts next time. */
   private fun takeUncountedSeconds(): Long {
     val seconds = (SystemClock.elapsedRealtime() - lastCountedTime).coerceAtLeast(0L) / 1000L
     lastCountedTime += seconds * 1000L
@@ -270,7 +268,7 @@ class MediaProgressSyncer(
       return cb(null)
     }
 
-    val diffSinceLastSync = System.currentTimeMillis() - lastSyncTime
+    val diffSinceLastSync = SystemClock.elapsedRealtime() - lastSyncTime
     if (diffSinceLastSync < 1000L) {
       return cb(null)
     }
@@ -299,7 +297,7 @@ class MediaProgressSyncer(
       // Save local progress sync
       currentPlaybackSession?.let {
         saveLocalProgress(it)
-        lastSyncTime = System.currentTimeMillis()
+        lastSyncTime = SystemClock.elapsedRealtime()
 
         Log.d(
                 tag,
@@ -347,7 +345,7 @@ class MediaProgressSyncer(
 
           failedSyncs = 0
           playerNotificationService.alertSyncSuccess()
-          lastSyncTime = System.currentTimeMillis()
+          lastSyncTime = SystemClock.elapsedRealtime()
           DeviceManager.dbManager.removePlaybackSession(currentSessionId) // Remove session from db
         } else {
           failedSyncs++
