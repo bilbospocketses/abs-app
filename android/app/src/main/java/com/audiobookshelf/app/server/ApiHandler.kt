@@ -83,8 +83,10 @@ class ApiHandler(var ctx:Context) {
   // Keeps no connection, so such a request always gets a new one. The server closes an unused connection after
   // 5 seconds, OkHttp only checks for that after 10, and what is lost in between may not be repeated.
   // A client of its own, because emptying the shared pool closes connections on the calling thread. Over https that
-  // writes to the network, and Android ends an app that does so on the main thread, where the syncs start
-  private val sendOnceClient = defaultClient.newBuilder().connectionPool(ConnectionPool(0, 1, TimeUnit.NANOSECONDS)).build()
+  // writes to the network, and Android ends an app that does so on the main thread, where the syncs start.
+  // The 0 closes each connection once it is unused. With a very short time instead, OkHttp would look for unused
+  // ones without a pause while a sync waits for its answer
+  private val sendOnceClient = defaultClient.newBuilder().connectionPool(ConnectionPool(0, 5, TimeUnit.MINUTES)).build()
 
   private fun postRequest(endpoint:String, payload: JSObject?, config:ServerConnectionConfig?, once: Boolean = false, cb: (JSObject) -> Unit) {
     val server = config ?: DeviceManager.serverConnectionConfig
@@ -156,7 +158,7 @@ class ApiHandler(var ctx:Context) {
 
           if (!it.isSuccessful) {
             val jsobj = JSObject()
-            if (it.code <= 500) jsobj.put("notReceived", true) // 502 and 504 come from a proxy, the server may have it
+            if (it.code < 500) jsobj.put("notReceived", true) // from 500 on it can come from a proxy, or after the server has counted it
             jsobj.put("error", "Unexpected code $response")
             cb(jsobj)
             return
@@ -422,7 +424,7 @@ class ApiHandler(var ctx:Context) {
               Log.e(tag, "retryOriginalRequest: Retry request failed with status ${it.code}")
               AbsLogger.error(tag, "retryOriginalRequest: Retry request failed with status ${it.code} for server ${DeviceManager.serverConnectionConfigString}")
               val errorObj = JSObject()
-              if (it.code <= 500) errorObj.put("notReceived", true)
+              if (it.code < 500) errorObj.put("notReceived", true)
               errorObj.put("error", "Retry request failed with status ${it.code}")
               callback(errorObj)
               return

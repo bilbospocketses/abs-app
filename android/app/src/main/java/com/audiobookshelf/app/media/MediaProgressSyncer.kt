@@ -41,6 +41,7 @@ class MediaProgressSyncer(
   private var failedSyncs: Int = 0
   private var lastCountedTime: Long = 0 // listening up to here is in uncountedTime, 0 while nothing plays
   private var uncountedTime: Long = 0 // listening that is not in currentPlaybackSession yet, in ms
+  private var countedSessionId: String = "" // whose listening that is, also while there is no session here
   private var unsavedSeekTime: Long = 0 // when the user seeked while paused, 0 once saved
   private var playbackRun: Int = 0 // counts the starts, see ifStillRun
 
@@ -93,8 +94,14 @@ class MediaProgressSyncer(
     synchronized(this) {
       playbackRun++
       lastSyncTime = SystemClock.elapsedRealtime()
-      lastCountedTime = lastSyncTime
-      uncountedTime = 0L
+      if (playbackSession.id == countedSessionId) {
+        // It may have played on while the server was asked for another book
+        countListening(true)
+      } else {
+        lastCountedTime = lastSyncTime
+        uncountedTime = 0L
+        countedSessionId = playbackSession.id
+      }
       currentPlaybackSession = playbackSession.clone()
     }
     Log.d(
@@ -408,6 +415,7 @@ class MediaProgressSyncer(
       val sessionId = currentSessionId
       // The server adds up what it gets
       val sentSeconds = takeUnsentSeconds(sessionId)
+      val sentAt = SystemClock.elapsedRealtime()
       apiHandler.sendProgressSync(sessionId, syncData.copy(timeListened = sentSeconds)) { syncSuccess, errorMsg, notReceived ->
         val serverHasAll = confirmSeconds(sessionId, sentSeconds, syncSuccess, notReceived)
         if (syncSuccess) {
@@ -416,7 +424,8 @@ class MediaProgressSyncer(
           playerNotificationService.alertSyncSuccess()
           ifStillRun(run) {
             failedSyncs = 0
-            lastSyncTime = SystemClock.elapsedRealtime()
+            // Not the time of the answer: what played since then is not synced. An older answer may come last
+            lastSyncTime = maxOf(lastSyncTime, sentAt)
           }
           // Remove session from db, unless the server may lack seconds of an earlier sync
           if (serverHasAll) DeviceManager.dbManager.removePlaybackSession(sessionId, savedAs)
