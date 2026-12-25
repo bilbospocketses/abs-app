@@ -15,6 +15,8 @@ import android.view.WindowInsets
 import android.webkit.WebView
 import androidx.core.app.ActivityCompat
 import androidx.core.view.updateLayoutParams
+import androidx.webkit.WebViewCompat
+import androidx.webkit.WebViewFeature
 import com.anggrayudi.storage.SimpleStorage
 import com.anggrayudi.storage.SimpleStorageHelper
 import com.audiobookshelf.app.device.DeviceManager
@@ -111,19 +113,29 @@ class MainActivity : BridgeActivity() {
     // first-load edge on flaky TV WebViews.
     if (DeviceManager.isAndroidTV(this)) {
       Log.d(tag, "Android TV detected, injecting tv mode class")
+      val tvClassJs = "if(document.documentElement)document.documentElement.classList.add('android-tv');"
+      // Most reliable path: a document-start script runs inside every new
+      // document before the page's own scripts. evaluateJavascript from
+      // onPageStarted can still execute against the previous (blank) document,
+      // which left TV mode off on some cold starts.
+      if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
+        try {
+          WebViewCompat.addDocumentStartJavaScript(bridge.webView, tvClassJs, setOf("*"))
+        } catch (e: Exception) {
+          Log.w(tag, "addDocumentStartJavaScript failed: ${e.message}")
+        }
+      }
       bridge.addWebViewListener(object : WebViewListener() {
         override fun onPageStarted(webView: WebView) {
-          webView.evaluateJavascript(
-            "document.documentElement.classList.add('android-tv');",
-            null
-          )
+          webView.evaluateJavascript(tvClassJs, null)
+        }
+
+        override fun onPageLoaded(webView: WebView) {
+          webView.evaluateJavascript(tvClassJs, null)
         }
       })
       webView.post {
-        webView.evaluateJavascript(
-          "document.documentElement.classList.add('android-tv');",
-          null
-        )
+        webView.evaluateJavascript(tvClassJs, null)
       }
     }
 
