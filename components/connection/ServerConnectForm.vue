@@ -430,7 +430,7 @@ export default {
         // Extract the state variable
         const state = urlObj.searchParams.get('state')
 
-        if (this.oauth.state !== state) {
+        if (!state || this.oauth.state !== state) {
           console.warn(`[SSO] Wrong state returned by SSO Provider`)
           this.$toast.error(`SSO: The response from the SSO Provider was invalid (wrong state)`)
           return
@@ -443,8 +443,9 @@ export default {
           return
         }
 
-        // Clear the state variable from the component config
+        // Clear the state variable and its server from the component config
         this.oauth.state = null
+        this.oauth.server = null
 
         if (authCode) {
           await this.oauthExchangeCodeForToken(authCode, state)
