@@ -141,8 +141,9 @@ trap stop_everything EXIT
 trap 'exit 130' INT TERM
 
 # An adb server of its own, held like every other program: adb would otherwise leave one running in the background.
-# It ignores USB devices and does not look for devices on the network.
-export ADB_MDNS_AUTO_CONNECT=0
+# It ignores USB devices and does not look for devices on the network. With ADB_EMU=0 it does not look for emulators on
+# ports 5555 to 5585 either, where it would find those of others. The test's own emulator reports to it.
+export ADB_MDNS_AUTO_CONNECT=0 ADB_EMU=0
 port_is_open() { (: <"/dev/tcp/127.0.0.1/$1") 2>/dev/null; }
 ANDROID_ADB_SERVER_PORT=5038
 while port_is_open "$ANDROID_ADB_SERVER_PORT"; do ANDROID_ADB_SERVER_PORT=$((ANDROID_ADB_SERVER_PORT + 1)); done

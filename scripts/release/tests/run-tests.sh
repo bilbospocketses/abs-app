@@ -11,7 +11,7 @@ set -uo pipefail
 scripts="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 . "$scripts/lib.sh"
 . "$scripts/tests/common.sh"
-EXPECTED_CASES=306
+EXPECTED_CASES=307
 
 work="$1"
 [ -n "$work" ] || die 'usage: run-tests.sh NEW_WORK_DIR'
@@ -1028,6 +1028,11 @@ own_ports() {
   [ "$option" = -port ] && [ "$port" -gt 5585 ] && [ "$port" -le 5682 ] && [ $((port % 2)) -eq 0 ] && [ "$server" -ne 5037 ]
 }
 accepts 'where no other adb server looks for emulators' own_ports
+looks_for_none() {
+  echo "ADB_EMU of the adb server: $(cat "$sdk/state/adb-emu")"
+  [ "$(cat "$sdk/state/adb-emu")" = 0 ]
+}
+accepts 'and its own adb server does not look for any' looks_for_none
 touch "$sdk/state/stall-boot"
 # Only the program that must be found stuck gets a short window; every healthy one keeps the usual window.
 stuck_update_test() {
