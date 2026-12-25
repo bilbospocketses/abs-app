@@ -43,12 +43,13 @@ Two components have a check of their own, because it also helps a hardware keybo
 
 ### Who has the focus: checkpoints
 
-Many focus moves happen on a timer: the refocus poll, the fingerprint restore, scroll-and-retry. Each takes a checkpoint when it starts (`takeCheckpoint()` in `userActivity.js`) and checks it before it acts. Any new timer that moves focus should do the same.
+Many focus moves happen on a timer: the refocus poll, the fingerprint restore, scroll-and-retry. Each takes a checkpoint when it starts (`takeCheckpoint()` in `userActivity.js`) and checks it before it acts. Any new timer that moves focus should do the same; `runUnlessUserMoves(action, delay)` does both for a single delayed move.
 
 | What happened since | Effect |
 |---|---|
 | The route changed | Every pending focus move of the old page stops |
 | The user pressed a key and is on a real element | The poll and the restore stop, focus stays where the user put it |
+| The user moved right after a window, the side menu or the player opened or closed | Focus is no longer taken to its usual place there |
 | The user pressed a key but focus is on `<body>` | The poll and the restore go on: there is nothing to take away |
 | A modal is open | The poll and the restore stop |
 | The drawer, the fullscreen player or the reader is open, or a text field has focus | The poll stops |
@@ -201,7 +202,7 @@ Authors follows the same rules as the shelves, the stop at the first row include
 
 ### Focus History Stack
 
-When a modal or drawer opens, the currently focused element is pushed to `focusHistory[]`. On close, the element is popped and re-focused. Supports nested overlays.
+When a modal or drawer opens, the currently focused element is pushed to `focusHistory[]`. On close, the element is popped and re-focused, unless the user has moved to another element since the overlay began to close (`leaveOverlay()` in `listeners.js`). Supports nested overlays.
 
 | Trigger | Overlay Type | Open Behavior | Close Behavior |
 |---|---|---|---|

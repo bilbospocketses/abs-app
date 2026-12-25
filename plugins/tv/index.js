@@ -17,7 +17,7 @@ import { getActiveOverlay, handleOverlayNavigation } from './overlayFocus.js'
 import { focusFirstContentElement, focusFirstContentOnLoad, focusFullscreenPlayer } from './focusEntry.js'
 import { findFullscreenPlayer, findOpenDropdown } from './selectors.js'
 import { runWithPageScan } from './spatialNav.js'
-import { isCheckbox, noteKeyPress, repeatsWhileHeld, usesHorizontalKeys } from './userActivity.js'
+import { isCheckbox, noteKeyPress, repeatsWhileHeld, runUnlessUserMoves, usesHorizontalKeys } from './userActivity.js'
 
 import { handlePlayerNav } from './pageHandlers/playerNav.js'
 import { handleEpisodeRow } from './pageHandlers/episodeRow.js'
@@ -101,7 +101,7 @@ function dispatchKey(event) {
       }
       // With a saved element, the overlay watcher (listeners.js) goes back to it
       const refocusAfterClose = () => {
-        setTimeout(() => {
+        runUnlessUserMoves(() => {
           if (tvContext.focusHistory.length === 0) focusFirstContentElement()
         }, 300)
       }

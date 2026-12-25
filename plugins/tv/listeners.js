@@ -23,10 +23,11 @@ import { getElementFingerprint, restoreFromFingerprint, getPageKey, forgetPageFo
 import { saveFocusBeforeOverlay, restoreFocusAfterOverlay, recoverFocusInOverlay, focusOpenModal, getActiveOverlay } from './overlayFocus.js'
 import { findFullscreenPlayer, findPlayButton, findVisibleSideDrawer } from './selectors.js'
 import { resetGridMemory } from './spatialNav.js'
-import { isFocusLost, takeCheckpoint, hasNavigatedSince, hasPressedKeySince } from './userActivity.js'
+import { isFocusLost, takeCheckpoint, hasNavigatedSince, hasPressedKeySince, hasUserMovedSince, runUnlessUserMoves } from './userActivity.js'
 import {
   focusFirstContentElement,
   focusAfterPlayerClose,
+  focusFullscreenPlayer,
   refocusAfterContentChange
 } from './focusEntry.js'
 import { applyTvFocusColor } from './focusColor.js'
@@ -200,7 +201,7 @@ function registerPlayerWatchers(store) {
       if (mutation.attributeName === 'class') {
         const sc = mutation.target
         if (sc.id === 'streamContainer' && !sc.classList.contains('fullscreen')) {
-          setTimeout(() => focusAfterPlayerClose(), 400)
+          runUnlessUserMoves(focusAfterPlayerClose, 400)
         }
       }
     }
@@ -248,16 +249,13 @@ function registerPlayerWatchers(store) {
             watchForPlayer() // Ensure observer is attached
             const playerContent = document.getElementById('playerContent')
             if (playerContent) playerContent.click()
-            setTimeout(() => {
-              const playBtn = sc.querySelector('.play-btn')
-              if (playBtn) playBtn.focus({ preventScroll: true })
-            }, 400)
+            setTimeout(() => focusFullscreenPlayer(sc), 400)
           }
         }, 800)
       } else if (!newVal && oldVal) {
         // Player closed — unified restore via focusAfterPlayerClose (tries
         // the fingerprint saved above on playback-start, then falls back).
-        setTimeout(async () => {
+        runUnlessUserMoves(async () => {
           await focusAfterPlayerClose()
           // Scroll the focused element into view
           setTimeout(() => {
@@ -366,6 +364,13 @@ function enterOverlay(focusInside, delay) {
   }, delay)
 }
 
+// Returns focus to where it was before the overlay, unless the user has moved on
+// since it began to close
+function leaveOverlay(checkpoint) {
+  if (hasUserMovedSince(checkpoint)) tvContext.focusHistory.pop()
+  else if (!restoreFocusAfterOverlay()) focusFirstContentElement()
+}
+
 function registerOverlayWatchers(store) {
   // Side drawer open/close
   store.watch(
@@ -403,10 +408,11 @@ function registerOverlayWatchers(store) {
         saveFocusBeforeOverlay()
       } else if (!newVal) {
         // Modal closed — wait a beat to see if another opens immediately
+        const checkpoint = takeCheckpoint()
         modalDebounceTimer = setTimeout(() => {
           if (!store.state.globals.isModalOpen) {
             modalWasOpen = false
-            if (!restoreFocusAfterOverlay()) focusFirstContentElement()
+            leaveOverlay(checkpoint)
           }
         }, 400)
       }

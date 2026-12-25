@@ -53,6 +53,7 @@ Found in a review of the TV navigation engine. The `fix(tv)` entries are TV-only
 - **fix(tv): Down goes straight down after you change the library, the sort or the filter** — in a library with fewer books per row it skipped rows, and after a new sort it moved sideways into the column you were in before. (`plugins/tv/listeners.js`)
 - **fix(tv): a quick Down in a window that is just opening is no longer undone** — the ring jumped back to the first item. (`plugins/tv/listeners.js`)
 - **fix(tv): going down right after opening another tab no longer loses the ring** — the page jumped back to the top under it. (`plugins/tv/listeners.js`)
+- **fix(tv): a quick move right after a window or the player opens or closes is no longer undone** — the ring jumped back to where it had been. (`plugins/tv/userActivity.js`, `listeners.js`, `index.js`, `overlayFocus.js`, `pageHandlers/playerNav.js`)
 - **perf(tv): faster key response on long pages** — with 500 podcast episodes, one key press now checks about 35 elements in detail instead of about 2,500. (`plugins/tv/visibility.js`, `spatialNav.js`)
 - **chore(tv): removed code that never ran** — the author page handler (`pageHandlers/authorPage.js`), and two saved focus fields that nothing read.
 

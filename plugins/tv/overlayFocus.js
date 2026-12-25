@@ -10,7 +10,7 @@ import { tvContext } from './context.js'
 import { getAllFocusable } from './visibility.js'
 import { findOpenDropdown, findTopModal, findVisibleSideDrawer } from './selectors.js'
 import { findNearestControl } from './spatialNav.js'
-import { isFocusLost, isTextField, usesHorizontalKeys } from './userActivity.js'
+import { isFocusLost, isTextField, runUnlessUserMoves, usesHorizontalKeys } from './userActivity.js'
 
 export function saveFocusBeforeOverlay() {
   const active = document.activeElement
@@ -27,7 +27,7 @@ export function restoreFocusAfterOverlay() {
   // Focus immediately, then re-focus after a short delay to ensure
   // the focus ring renders after the overlay close animation completes
   previous.focus()
-  setTimeout(() => {
+  runUnlessUserMoves(() => {
     if (document.activeElement !== previous) {
       previous.focus()
     }
