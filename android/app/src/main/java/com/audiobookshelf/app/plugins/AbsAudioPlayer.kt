@@ -264,9 +264,21 @@ class AbsAudioPlayer : Plugin() {
     } else { // Play library item from server
       val playItemRequestPayload = playerNotificationService.getPlayItemRequestPayload(false)
       Handler(Looper.getMainLooper()).post {
-        playerNotificationService.mediaProgressSyncer.stop {
+        val syncer = playerNotificationService.mediaProgressSyncer
+        val sessionBefore = syncer.currentPlaybackSession
+        syncer.stop {
           apiHandler.playLibraryItem(libraryItemId, episodeId, playItemRequestPayload) {
             if (it == null) {
+              // The book before plays on, so its progress must be saved again
+              Handler(Looper.getMainLooper()).post {
+                if (sessionBefore != null &&
+                        syncer.currentPlaybackSession == null &&
+                        playerNotificationService.currentPlaybackSession?.id == sessionBefore.id &&
+                        playerNotificationService.currentPlayer.isPlaying
+                ) {
+                  syncer.start(sessionBefore)
+                }
+              }
               call.resolve(JSObject("{\"error\":\"Server play request failed\"}"))
             } else {
               if (startTimeOverride != null) {
