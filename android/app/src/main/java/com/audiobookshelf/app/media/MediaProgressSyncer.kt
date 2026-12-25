@@ -417,6 +417,20 @@ class MediaProgressSyncer(
     }
   }
 
+  /**
+   * Lets go of the session without a sync, because another one is made ready. Main thread only, like
+   * start(). reset() must not do this: it also runs for the answer to a sync, on a network thread.
+   */
+  fun drop() {
+    listeningTimerTask?.cancel()
+    listeningTimerTask = null
+    listeningTimerRunning = false
+    synchronized(this) {
+      playbackRun++ // a late answer no longer changes anything
+      reset()
+    }
+  }
+
   fun reset() {
     unsavedSeekTime = 0L
     currentPlaybackSession = null

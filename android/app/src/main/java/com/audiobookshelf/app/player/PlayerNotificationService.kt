@@ -466,15 +466,6 @@ class PlayerNotificationService : MediaBrowserServiceCompat() {
       playerNotificationManager.setPlayer(castPlayer)
     }
 
-    // The syncer may still have the book before this one, because it was played again while this one
-    // was loading, or because Android Auto does not stop it. It would save this book's position for
-    // that one. A switch of the player keeps its session.
-    val syncerSessionId = mediaProgressSyncer.currentSessionId
-    if (syncerSessionId != "" && syncerSessionId != playbackSession.id) {
-      mediaProgressSyncer.reset()
-      PlayerListener.lazyIsPlaying = false
-    }
-
     currentPlaybackSession = playbackSession
     DeviceManager.setLastPlaybackSession(
             playbackSession
@@ -491,6 +482,15 @@ class PlayerNotificationService : MediaBrowserServiceCompat() {
       Log.e(tag, "Invalid playback session no media items to play")
       currentPlaybackSession = null
       return
+    }
+
+    // The syncer may still have the book before this one, because it was played again while this one
+    // was loading, or because Android Auto does not stop it. It would save this book's position for
+    // that one. A switch of the player keeps its session.
+    val syncerSessionId = mediaProgressSyncer.currentSessionId
+    if (syncerSessionId != "" && syncerSessionId != playbackSession.id) {
+      mediaProgressSyncer.drop()
+      PlayerListener.lazyIsPlaying = false
     }
 
     if (mPlayer == currentPlayer) {
