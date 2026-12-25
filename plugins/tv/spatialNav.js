@@ -305,7 +305,8 @@ export function rememberGridRow(card) {
 // Items per grid row (entitiesPerShelf), read off the fullest row that is mounted
 // right now. The row focus is on can't be trusted: the last row is often short.
 // Kept as a monotonic max so a moment with only partly mounted rows never shrinks
-// it. Cached on tvContext; reset on route change and when the view changes.
+// it. Cached on tvContext; reset on route change and when the view or the content
+// changes.
 function gridItemsPerRow() {
   const counts = new Map()
   document.querySelectorAll('[id^="shelf-"] > [tabindex="0"]').forEach((card) => {

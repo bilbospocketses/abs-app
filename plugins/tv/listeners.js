@@ -429,6 +429,9 @@ function registerEventBusSubscribers(store) {
   // Fires when bookshelf content changes (after filter, sort, or data load, and
   // when the server adds or removes an author)
   store.app.$eventBus.$on('bookshelf-total-entities', () => {
+    // The new content can have another number of books in a row, and the user's old
+    // column means nothing in it
+    resetGridMemory()
     refocusAfterContentChange({ keepFocusedCard: true })
   })
   // TV focus ring color — apply current value, then react to user-settings broadcasts
