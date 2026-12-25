@@ -25,10 +25,9 @@ done
 require_file "$old_keystore"
 require_file "$old_password"
 [ ! -e "$out" ] || die "$out already exists; a release key is never overwritten"
-if [ -z "$old_cert" ]; then
-  require_memory "$out"
-  old_cert="$(sed -n 's/^OLD_CERT_SHA256=//p' "$(dirname "${BASH_SOURCE[0]}")/certificates.env")"
-fi
+real_cert="$(sed -n 's/^OLD_CERT_SHA256=//p' "$(dirname "${BASH_SOURCE[0]}")/certificates.env")"
+[ -n "$old_cert" ] || old_cert="$real_cert"
+[ "$old_cert" != "$real_cert" ] || require_memory "$out"
 is_sha256 "$old_cert" || die 'the expected old certificate is not a SHA-256 value'
 apksigner="$(build_tool apksigner)" || exit 1
 

@@ -31,3 +31,17 @@ load_keys() {
   RELEASE_LINEAGE_B64="$(base64 -w0 "$1/lineage.bin")"
   export RELEASE_OLD_KEYSTORE_B64 RELEASE_OLD_KEYSTORE_PASSWORD RELEASE_NEW_KEYSTORE_B64 RELEASE_NEW_KEYSTORE_PASSWORD RELEASE_LINEAGE_B64
 }
+
+# copy_scripts FROM TO KERNEL_ROOT copies the release scripts and makes the copy read the kernel's files below
+# KERNEL_ROOT. The scripts themselves have no switch for that. Exactly that one line may differ, or the tests would
+# not be about the real scripts.
+copy_scripts() {
+  local line="KERNEL_ROOT='$3'"
+  [ "$(cat "$1"/*.sh | command grep 'KERNEL_ROOT=')" = "KERNEL_ROOT=''" ] ||
+    die "the scripts must set KERNEL_ROOT exactly once, to the real system"
+  cp -r "$1" "$2" || die 'cannot copy the scripts'
+  sed -i "s|^KERNEL_ROOT=''\$|$line|" "$2/lib.sh"
+  [ "$(diff "$1/lib.sh" "$2/lib.sh" | command grep '^[<>]')" = "< KERNEL_ROOT=''"$'\n'"> $line" ] &&
+    [ "$(diff -rq "$1" "$2")" = "Files $1/lib.sh and $2/lib.sh differ" ] ||
+    die 'the copy of the scripts differs in more or less than the KERNEL_ROOT line'
+}

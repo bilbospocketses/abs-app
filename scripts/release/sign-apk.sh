@@ -21,8 +21,10 @@ else
   [ "${#missing[@]}" -eq 0 ] || die "missing signing secret: ${missing[*]}"
   export -n "${secrets[@]}"
 
+  # GitHub's machine is thrown away after the job. Anywhere else this would put the keys on a disk.
+  [ -n "${RUNNER_TEMP:-}" ] || die 'these secrets are for the release workflow; on a workstation use with-signing-keys.sh'
   umask 077
-  keys="$(mktemp -d "${RUNNER_TEMP:-${TMPDIR:-/tmp}}/signing.XXXXXXXX")"
+  keys="$(mktemp -d "$RUNNER_TEMP/signing.XXXXXXXX")"
   cleanup() {
     rm -f "$keys/old.p12" "$keys/old.password" "$keys/new.p12" "$keys/new.password" "$keys/lineage.bin"
     rmdir "$keys"

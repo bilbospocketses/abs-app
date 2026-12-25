@@ -8,17 +8,29 @@ WALLET_ENTRY='abs-app-release-key-backup'
 WALLET_APP='abs-app-release'
 WALLET_PLACEHOLDER='placeholder'
 
+# The home folder of the account, whatever HOME says.
+account_home() {
+  local home
+  home="$(getent passwd "$(id -u)" | cut -d: -f6)"
+  [[ "$home" == /* ]] || die 'cannot tell which home folder this account has'
+  echo "$home"
+}
+
 # Stops unless the wallet can be used without a window opening on the screen.
 # The Secret Service knows the real lock state; KWallet's isOpen only says whether a program opened it.
 require_open_wallet() {
-  local locked settings="${XDG_CONFIG_HOME:-$HOME/.config}/kwalletrc"
+  local locked home settings
   locked="$(busctl --user --auto-start=no get-property org.freedesktop.secrets \
     "/org/freedesktop/secrets/collection/$WALLET" org.freedesktop.Secret.Collection Locked 2>/dev/null)" ||
     die "cannot reach the KDE wallet '$WALLET'; run this in the desktop session"
   [ "$locked" = 'b false' ] || die "the KDE wallet '$WALLET' is locked; unlock it, then run this again"
-  if [ -f "$settings" ] && command grep -qi '^Prompt on Open=true' "$settings"; then
-    die 'the KDE wallet asks before each program uses it, so this would open a window; turn that off first'
-  fi
+  home="$(account_home)" || exit 1
+  # The wallet's own service may have been started with another XDG_CONFIG_HOME than this shell.
+  for settings in "$home/.config/kwalletrc" "${XDG_CONFIG_HOME:-$home/.config}/kwalletrc"; do
+    if [ -f "$settings" ] && command grep -qi '^Prompt on Open=true' "$settings"; then
+      die 'the KDE wallet asks before each program uses it, so this would open a window; turn that off first'
+    fi
+  done
 }
 
 wallet_call() {
@@ -156,7 +168,8 @@ require_drive() {
   folder="$(existing_folder "$1")"
   backup="$(physical_drives "$folder")" || die "cannot tell which drive holds $1"
   system="$(physical_drives /)" || die 'cannot tell which drive holds the system'
-  home="$(physical_drives "$HOME")" || die 'cannot tell which drive holds the home folder'
+  home="$(account_home)" || exit 1
+  home="$(physical_drives "$home")" || die 'cannot tell which drive holds the home folder'
   if [ -n "$(comm -12 <(echo "$backup") <(printf '%s\n%s\n' "$system" "$home" | sort -u))" ]; then
     die "$1 is on the same drive as the system or the home folder; is the backup drive mounted?"
   fi

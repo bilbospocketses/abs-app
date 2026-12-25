@@ -61,6 +61,7 @@ else
   "$here/prepare-signing-keys.sh" --old-keystore "$work/old/debug.keystore" --old-password-file "$work/old/password" \
     --old-cert "$old_cert" --out "$work/keys" || exit 1
   load_keys "$work/keys"
+  export RUNNER_TEMP="$work" # like the workflow: these keys are throwaway
   from="$work/from.apk" to="$work/to.apk"
   make_apk "$work/raw-117.apk" 117 0.13.0-beta
   sign_plain "$work/raw-117.apk" "$from" "$work/keys" old

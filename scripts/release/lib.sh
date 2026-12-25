@@ -9,8 +9,9 @@ ROTATION_MIN_SDK=33
 MAX_CHECKED_SDK=36
 BUILD_TOOLS_VERSION='36.0.0'
 
-# The kernel's files are read below this folder; the tests put made-up ones there.
-KERNEL_ROOT="${SIGNING_TEST_ROOT:-}"
+# The kernel's files are read below this folder: always the real ones. Nothing can change that from outside; the tests
+# run a copy of these scripts in which this one line is different.
+KERNEL_ROOT=''
 
 # A crash must not write a program's memory, and the keys in it, to a disk.
 ulimit -c 0
@@ -30,8 +31,8 @@ fi
 
 # Prints the full path of a build tool.
 build_tool() {
-  local dir="${ANDROID_BUILD_TOOLS:-${ANDROID_HOME:-}/build-tools/$BUILD_TOOLS_VERSION}"
-  [ -x "$dir/$1" ] || die "$1 not found in $dir (set ANDROID_HOME or ANDROID_BUILD_TOOLS)"
+  local dir="${ANDROID_HOME:-}/build-tools/$BUILD_TOOLS_VERSION"
+  [ -x "$dir/$1" ] || die "$1 not found in $dir (set ANDROID_HOME)"
   echo "$dir/$1"
 }
 

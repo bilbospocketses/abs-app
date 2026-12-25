@@ -6,10 +6,10 @@
 # shellcheck disable=SC2016 # stand-ins and test children expand these, not this script
 # shellcheck disable=SC2030,SC2031 # XDG_RUNTIME_DIR is changed for one command only, on purpose
 set -uo pipefail
-here="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-. "$here/lib.sh"
-. "$here/tests/common.sh"
-EXPECTED_CASES=199
+scripts="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+. "$scripts/lib.sh"
+. "$scripts/tests/common.sh"
+EXPECTED_CASES=224
 
 work="$1"
 [ -n "$work" ] || die 'usage: run-tests.sh NEW_WORK_DIR'
@@ -18,23 +18,29 @@ trap 'gpgconf --homedir "$work" --kill all >/dev/null 2>&1' EXIT
 export TMPDIR="$work/tmp"
 export XDG_RUNTIME_DIR="$work/run" XDG_CONFIG_HOME="$work/config"
 mkdir "$TMPDIR" "$XDG_RUNTIME_DIR" "$XDG_CONFIG_HOME" "$work/bin" "$work/tools" "$work/releases"
+export RUNNER_TEMP="$TMPDIR" # as in the workflow
 
 real_tools="$(dirname "$(build_tool apksigner)")" || exit 1
 real_keytool="$(command -v keytool)" || die 'keytool not found; set JAVA_HOME'
 PATH="$(dirname "$real_keytool"):$PATH"
-unset JAVA_HOME GITHUB_ACTIONS RUNNER_TEMP
+unset JAVA_HOME GITHUB_ACTIONS
 
 # Every argument list the scripts hand to a tool is logged, and on request its environment too, to prove no
 # password is in either.
 real_gpg="$(command -v gpg)" || die 'gpg not found'
+build_tools="$work/android/build-tools/$BUILD_TOOLS_VERSION"
+mkdir -p "$build_tools"
+ln -s "$ANDROID_HOME/platforms" "$work/android/platforms"
 for tool in apksigner aapt2 zipalign keytool gpg; do
-  real="$real_tools/$tool"
-  [ "$tool" != keytool ] || real="$real_keytool"
-  [ "$tool" != gpg ] || real="$real_gpg"
-  printf '#!/usr/bin/env bash\nprintf "%%s\\n" "%s $*" >>"%s"\n[ -z "${ENV_LOG:-}" ] || env >>"$ENV_LOG"\nexec "%s" "$@"\n' "$tool" "$work/argv.log" "$real" >"$work/tools/$tool"
-  chmod +x "$work/tools/$tool"
+  real="$real_tools/$tool" double="$build_tools/$tool"
+  case "$tool" in
+    keytool) real="$real_keytool" double="$work/tools/$tool" ;;
+    gpg) real="$real_gpg" double="$work/tools/$tool" ;;
+  esac
+  printf '#!/usr/bin/env bash\nprintf "%%s\\n" "%s $*" >>"%s"\n[ -z "${ENV_LOG:-}" ] || env >>"$ENV_LOG"\nexec "%s" "$@"\n' "$tool" "$work/argv.log" "$real" >"$double"
+  chmod +x "$double"
 done
-export ANDROID_BUILD_TOOLS="$work/tools"
+export ANDROID_HOME="$work/android"
 
 # Stand-in for gh: releases come from $work/releases, secrets and rules go to $work/gh.
 mkdir "$work/gh"
@@ -102,30 +108,32 @@ esac
 STUB
 # shellcheck disable=SC2016
 # A made-up kernel view. By default there is a swap file, and this session may not use it.
-export SIGNING_TEST_ROOT="$work/root"
-groups="$SIGNING_TEST_ROOT/sys/fs/cgroup" btrfs="$SIGNING_TEST_ROOT/sys/fs/btrfs"
-mkdir -p "$SIGNING_TEST_ROOT/proc/self" "$groups/user.slice/session.scope" "$btrfs/uuid-system/devices" \
+kernel="$work/root"
+groups="$kernel/sys/fs/cgroup" btrfs="$kernel/sys/fs/btrfs"
+mkdir -p "$kernel/proc/self" "$groups/user.slice/session.scope" "$btrfs/uuid-system/devices" \
   "$btrfs/uuid-backup/devices" "$btrfs/uuid-spanned/devices"
-echo '0::/user.slice/session.scope' >"$SIGNING_TEST_ROOT/proc/self/cgroup"
+echo '0::/user.slice/session.scope' >"$kernel/proc/self/cgroup"
 touch "$btrfs/uuid-system/devices/fakea2" "$btrfs/uuid-backup/devices/fakeb1" "$btrfs/uuid-spanned/devices"/fake{b2,a4}
 # swap_is on|off|unknown OUTER_LIMIT SESSION_LIMIT
 swap_is() {
-  printf 'Filename\tType\tSize\tUsed\tPriority\n' >"$SIGNING_TEST_ROOT/proc/swaps"
+  printf 'Filename\tType\tSize\tUsed\tPriority\n' >"$kernel/proc/swaps"
   case "$1" in
-    on) printf '/swapfile file 100 50 -1\n' >>"$SIGNING_TEST_ROOT/proc/swaps" ;;
-    unknown) rm "$SIGNING_TEST_ROOT/proc/swaps" ;;
+    on) printf '/swapfile file 100 50 -1\n' >>"$kernel/proc/swaps" ;;
+    unknown) rm "$kernel/proc/swaps" ;;
   esac
   echo "$2" >"$groups/user.slice/memory.swap.max"
   echo "$3" >"$groups/user.slice/session.scope/memory.swap.max"
 }
 swap_is on max 0
+copy_scripts "$scripts" "$work/release" "$kernel"
+here="$work/release"
 # systemd-run gives its command a session that may not swap, unless told not to.
 cat >"$work/bin/systemd-run" <<'STUB'
 #!/usr/bin/env bash
 echo "systemd-run $*" >>"$FAKE_WALLET/../argv.log"
 [ "$1 $2" = '--user --scope' ] && [[ " $* " == *' -p MemorySwapMax=0 -- '* ]] || exit 1
 [ ! -e "$FAKE_WALLET/../scope-fails" ] || { echo 'Failed to start transient scope unit' >&2; exit 1; }
-[ -e "$FAKE_WALLET/../no-scope" ] || echo 0 >"$SIGNING_TEST_ROOT/sys/fs/cgroup/user.slice/session.scope/memory.swap.max"
+[ -e "$FAKE_WALLET/../no-scope" ] || echo 0 >"$FAKE_WALLET/../root/sys/fs/cgroup/user.slice/session.scope/memory.swap.max"
 while [ "$1" != -- ]; do shift; done
 shift
 exec "$@"
@@ -137,7 +145,8 @@ cat >"$work/bin/findmnt" <<'STUB'
 #!/usr/bin/env bash
 disk="$FAKE_WALLET/../disk"
 [ "$1 $2 $3 $4 $5 $6" = '-n -r -v -o SOURCE,FSTYPE,UUID -T' ] || exit 1
-if [[ "$7/" == "$(realpath "$disk")"/* ]] && [ -e "$disk/mounted" ]; then cat "$disk/mounted"; else echo '/dev/fakea2 btrfs uuid-system'; fi
+if [ "$7" = "$(realpath "$disk/../home")" ] && [ -e "$disk/../home-drive" ]; then cat "$disk/../home-drive"
+elif [[ "$7/" == "$(realpath "$disk")"/* ]] && [ -e "$disk/mounted" ]; then cat "$disk/mounted"; else echo '/dev/fakea2 btrfs uuid-system'; fi
 STUB
 cat >"$work/bin/lsblk" <<'STUB'
 #!/usr/bin/env bash
@@ -153,9 +162,12 @@ STUB
 sed -i '2i shopt -s extglob' "$work/bin/lsblk"
 printf '#!/usr/bin/env bash\nif [ "$1 $2 $3" = "-f -c %%T" ] && [[ "$4/" == "%s"/* || "$4/" == "%s"/* ]]; then echo tmpfs; else exec "%s" "$@"; fi\n' \
   "$XDG_RUNTIME_DIR" "$work/keys" "$(command -v stat)" >"$work/bin/stat"
-chmod +x "$work/bin/busctl" "$work/bin/kwallet-query" "$work/bin/findmnt" "$work/bin/lsblk" "$work/bin/stat" "$work/bin/systemd-run"
+# The account's home folder is $work/home, whatever HOME says.
+mkdir -p "$work/home/.config"
+printf '#!/usr/bin/env bash\n[ "$*" = "passwd $(id -u)" ] && echo "user:x:1:1::%s:/bin/bash"\n' "$work/home" >"$work/bin/getent"
+chmod +x "$work/bin/getent" "$work/bin/busctl" "$work/bin/kwallet-query" "$work/bin/findmnt" "$work/bin/lsblk" "$work/bin/stat" "$work/bin/systemd-run"
 PATH="$work/tools:$work/bin:$PATH"
-for tool in gh busctl kwallet-query findmnt lsblk stat systemd-run; do
+for tool in gh busctl kwallet-query findmnt getent lsblk stat systemd-run; do
   [ "$(command -v "$tool")" = "$work/bin/$tool" ] || die "the tests would use the real $tool"
 done
 
@@ -192,6 +204,18 @@ refuses() {
 
 gone() { ! pgrep -f "sleep $1\$" >/dev/null; }
 
+echo '== the copy these tests run'
+accepts 'the scripts take nothing that only tests set' test -z "$(command grep -nE 'TEST|FAKE|ANDROID_BUILD_TOOLS' "$scripts"/*.sh)"
+for change in "s/^KERNEL_ROOT=''\$/KERNEL_ROOT=\"\${SOMETHING:-}\"/" "/^KERNEL_ROOT=''\$/d" "s/^KERNEL_ROOT=''\$/&\n&/"; do
+  cp -r "$scripts" "$work/changed"
+  sed -i "$change" "$work/changed/lib.sh"
+  try_copy() { (copy_scripts "$work/changed" "$work/changed-copy" "$kernel"); }
+  refuses "no copy when the scripts have: $change" 'exactly once' try_copy
+  find "$work/changed" -delete
+done
+double_copy() { (mkdir "$work/occupied" && copy_scripts "$scripts" "$work/occupied" "$kernel"); }
+refuses 'no copy that differs elsewhere' 'the copy of the scripts differs' double_copy
+
 echo '== keys'
 old_cert="$("$here/throwaway-old-key.sh" "$work/old")" || die 'no throwaway key'
 prepare=("$here/prepare-signing-keys.sh" --old-keystore "$work/old/debug.keystore" --old-password-file "$work/old/password")
@@ -200,6 +224,8 @@ cp "$work/output" "$work/prepare.output"
 refuses 'never overwrites a key' 'already exists' "${prepare[@]}" --old-cert "$old_cert" --out "$work/keys"
 refuses 'refuses an old key that did not sign the releases' 'did not sign' "${prepare[@]}" --out "$XDG_RUNTIME_DIR/keys2"
 refuses 'makes real keys only in memory' 'is not in memory' "${prepare[@]}" --out "$work/keys2"
+real_cert="$(sed -n 's/^OLD_CERT_SHA256=//p' "$here/certificates.env")"
+refuses 'also when the real certificate is named' 'is not in memory' "${prepare[@]}" --old-cert "$real_cert" --out "$work/keys2"
 refuses 'refuses a missing old keystore' 'missing or empty file' \
   "$here/prepare-signing-keys.sh" --old-keystore "$work/none" --old-password-file "$work/old/password" --out "$work/keys2"
 accepts 'key files are private to the user' test -z "$(find "$work/keys" -perm /077)"
@@ -259,6 +285,8 @@ load_keys "$work/keys"
 for name in RELEASE_OLD_KEYSTORE_B64 RELEASE_OLD_KEYSTORE_PASSWORD RELEASE_NEW_KEYSTORE_B64 RELEASE_NEW_KEYSTORE_PASSWORD RELEASE_LINEAGE_B64; do
   refuses "refuses without $name" "missing signing secret: $name" env "$name=" "$here/sign-apk.sh" "$work/raw.apk" "$work/no.apk"
 done
+refuses 'takes the secrets only on GitHub, not on a workstation' 'on a workstation use' \
+  env -u RUNNER_TEMP "$here/sign-apk.sh" "$work/raw.apk" "$work/no.apk"
 refuses 'refuses a damaged secret' 'not valid base64' env 'RELEASE_LINEAGE_B64=%%%' "$here/sign-apk.sh" "$work/raw.apk" "$work/no.apk"
 refuses 'refuses a wrong password' 'could not sign' env RELEASE_NEW_KEYSTORE_PASSWORD=wrong-password "$here/sign-apk.sh" "$work/raw.apk" "$work/no.apk"
 refuses 'refuses a history from other keys' 'could not sign' \
@@ -377,6 +405,10 @@ for device in zram1 ram1 nbd1 mapper/vault; do
   refuses "refuses /dev/$device, which is no physical drive" 'cannot tell which drive' backup
 done
 drive_is '/dev/fakeb1 btrfs uuid-backup'
+echo '/dev/fakeb1 btrfs uuid-backup' >"$work/home-drive"
+wrong_home() { HOME=/ backup; }
+refuses 'refuses the drive of the home folder, whatever HOME says' 'same drive as the system' wrong_home
+rm "$work/home-drive"
 refuses 'refuses a backup on the system disk' 'same drive as the system' backup "$work/keys.tar.gpg"
 refuses 'refuses a relative path' 'full path' backup keys.tar.gpg
 refuses 'needs to be told where the backup goes' '--out are required' "$here/backup-signing-keys.sh" --dir "$work/keys"
@@ -388,7 +420,9 @@ refuses 'stops when there is no wallet service' 'cannot reach the KDE wallet' ba
 rm "$FAKE_WALLET/absent"
 printf '[Wallet]\nPrompt on Open=true\n' >"$XDG_CONFIG_HOME/kwalletrc"
 refuses 'stops when the wallet would ask on the screen' 'would open a window' backup
-rm "$XDG_CONFIG_HOME/kwalletrc"
+mv "$XDG_CONFIG_HOME/kwalletrc" "$work/home/.config/kwalletrc"
+refuses 'also when only the account has that setting, not this shell' 'would open a window' backup
+rm "$work/home/.config/kwalletrc"
 echo 'something else' >"$entry"
 refuses 'leaves a foreign wallet entry alone' 'does not hold a backup password' backup
 accepts 'and does not change it' test "$(cat "$entry")" = 'something else'
@@ -553,6 +587,24 @@ rm "$work/scope-fails"
 touch "$work/no-scope"
 refuses 'and when the limit does not take hold' 'did not turn swapping off' can_swap setup "$disk/local/none.tar.gpg"
 accepts 'before it makes any key then too' no_key_made
+
+# A variable left over from somewhere must not make the scripts look at another kernel view.
+mkdir -p "$work/decoy/proc/self" "$work/decoy/sys/fs/cgroup"
+printf 'Filename\tType\tSize\tUsed\tPriority\n' >"$work/decoy/proc/swaps"
+echo '0::/' >"$work/decoy/proc/self/cgroup"
+misled() { SIGNING_TEST_ROOT="$work/decoy" KERNEL_ROOT="$work/decoy" can_swap "$@"; }
+unmoved() {
+  refuses "a left-over variable does not mislead it: $1" "$2" misled "${@:3}"
+  accepts 'and no key, wallet or decryption call was made' no_key_made
+}
+unmoved 'creating keys' "$unswapped" "${prepare[@]}" --out "$XDG_RUNTIME_DIR/keys3"
+unmoved 'backup' "$unswapped" backup "$disk/local/none.tar.gpg"
+unmoved 'check' 'did not turn swapping off' check
+unmoved 'restore' "$unswapped" restore "$XDG_RUNTIME_DIR/keys3"
+unmoved 'signing' "$unswapped" "$here/sign-apk.sh" "$work/raw.apk" "$work/no.apk" "$work/keys"
+unmoved 'GitHub' "$unswapped" secrets
+unmoved 'lending' 'did not turn swapping off' with_keys true
+unmoved 'setup' 'did not turn swapping off' setup "$disk/local/none.tar.gpg"
 rm "$work/no-scope"
 swap_is on max 0
 rm "$FAKE_GH/rules"
@@ -638,6 +690,7 @@ accepts 'and is gone' gone 98766
 
 echo '== emulator test script, with a stand-in SDK'
 "$here/tests/fake-sdk.sh" "$work/sdk" "$here" 33
+ln -s "$work/android/build-tools" "$work/sdk/build-tools"
 run=0
 update_test() {
   run=$((run + 1))
