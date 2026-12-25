@@ -56,7 +56,10 @@
 import { Capacitor } from '@capacitor/core'
 import { Dialog } from '@capacitor/dialog'
 import { AbsFileSystem, AbsDownloader } from '@/plugins/capacitor'
+import { cleanHtml } from '@/plugins/cleanHtml'
 import cellularPermissionHelpers from '@/mixins/cellularPermissionHelpers'
+
+const TIME_MARKER_CLASS = 'time-marker cursor-pointer text-blue-400 hover:text-blue-300'
 
 export default {
   async asyncData({ store, params, redirect, app }) {
@@ -119,7 +122,8 @@ export default {
   mixins: [cellularPermissionHelpers],
   computed: {
     transformedDescription() {
-      return this.parseDescription(this.description)
+      // Cleaned last: the time markers are put in with a text replacement
+      return cleanHtml(this.parseDescription(this.description), { spanClass: TIME_MARKER_CLASS })
     },
     bookCoverAspectRatio() {
       return this.$store.getters['libraries/getBookCoverAspectRatio']
@@ -328,11 +332,11 @@ export default {
         .replace(timeMarkerLinkRegex, (match, href, displayTime) => {
           const time = displayTime.match(timeMarkerRegex)[0]
           const seekTimeInSeconds = convertToSeconds(time)
-          return `<span class="time-marker cursor-pointer text-blue-400 hover:text-blue-300" data-time="${seekTimeInSeconds}">${displayTime}</span>`
+          return `<span class="${TIME_MARKER_CLASS}" data-time="${seekTimeInSeconds}">${displayTime}</span>`
         })
         .replace(timeMarkerRegex, (match) => {
           const seekTimeInSeconds = convertToSeconds(match)
-          return `<span class="time-marker cursor-pointer text-blue-400 hover:text-blue-300" data-time="${seekTimeInSeconds}">${match}</span>`
+          return `<span class="${TIME_MARKER_CLASS}" data-time="${seekTimeInSeconds}">${match}</span>`
         })
     },
     async deleteLocalEpisode() {
