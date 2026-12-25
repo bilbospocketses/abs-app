@@ -298,6 +298,7 @@ class ApiHandler(var ctx:Context) {
    * @param newRefreshToken The new refresh token (or existing one if not provided)
    */
   private fun updateTokens(newAccessToken: String, newRefreshToken: String, serverConnectionConfigId: String) {
+    val serverName = DeviceManager.getServerConnectionConfig(serverConnectionConfigId)?.name ?: serverConnectionConfigId
     try {
       // Update the refresh token in secure storage if it's new
       if (newRefreshToken != secureStorage.getRefreshToken(serverConnectionConfigId)) {
@@ -312,7 +313,9 @@ class ApiHandler(var ctx:Context) {
       Log.d(tag, "updateTokens: Updated access token in server connection config")
 
       // Send access token to Webview frontend
-      if (DeviceManager.serverConnectionConfigId == serverConnectionConfigId && checkAbsDatabaseNotifyListenersInitted()) {
+      if (DeviceManager.serverConnectionConfigId != serverConnectionConfigId) {
+        Log.d(tag, "updateTokens: $serverName is not the connected server so the Webview does not need its access token")
+      } else if (checkAbsDatabaseNotifyListenersInitted()) {
         val tokenJsObject = JSObject()
         tokenJsObject.put("accessToken", newAccessToken)
         tokenJsObject.put("serverConnectionConfigId", serverConnectionConfigId)
@@ -321,10 +324,10 @@ class ApiHandler(var ctx:Context) {
         // Can happen if Webview is never run
         Log.i(tag, "AbsDatabaseNotifyListeners is not initialized so cannot send new access token")
       }
-      AbsLogger.info(tag, "updateTokens: Successfully refreshed auth tokens for server ${DeviceManager.serverConnectionConfigString}")
+      AbsLogger.info(tag, "updateTokens: Successfully refreshed auth tokens for server $serverName")
     } catch (e: Exception) {
       Log.e(tag, "updateTokens: Failed to update tokens", e)
-      AbsLogger.error(tag, "updateTokens: Failed to refresh auth tokens for server ${DeviceManager.serverConnectionConfigString} (error: ${e.message})")
+      AbsLogger.error(tag, "updateTokens: Failed to refresh auth tokens for server $serverName (error: ${e.message})")
     }
   }
 
