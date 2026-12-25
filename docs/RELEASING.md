@@ -40,6 +40,8 @@ Both groups update normally. Android supports rotation from version 9, but its d
 
 `scripts/release/certificates.env` holds the two expected certificates. The keys are in the GitHub environment `release`, which only `android-tv-v*` tags can use.
 
+A Dependabot PR that changes `release.yml` or `scripts/release/` never merges itself, even for a patch: the release job runs those files next to the keys, so a person reviews it.
+
 ## Set up the keys (once)
 
 One command creates the release key, backs up both keys, checks the backup, and stores the keys on GitHub. It never prints a password. Run it in the desktop session with the KDE wallet unlocked:

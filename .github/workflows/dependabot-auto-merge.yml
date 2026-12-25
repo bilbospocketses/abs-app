@@ -8,6 +8,8 @@ name: Dependabot auto-merge
 #     required check runs the app. epubjs 0.3 -> 0.4 merged this way and broke the
 #     EPUB reader.
 #   - bumps whose size Dependabot's metadata does not give
+#   - any PR that changes release.yml or scripts/release/, or whose changed files cannot be
+#     read in full: the release job runs those files next to the signing keys
 #
 # Relies on two repo settings (both enabled 2026-06-03):
 #   - "Allow auto-merge"                 -> lets --auto queue the merge
@@ -90,10 +92,24 @@ jobs:
           ' <<< "$DEPS")
           eligible="${eligible:-false}"
           jq -r 'arrays | .[] | "\(.dependencyName): \(.prevVersion) -> \(.newVersion) (\(.updateType))"' <<< "$DEPS"
+          # Hold what the release job runs, renamed files too. The count must match, because
+          # GitHub cuts a very long list short without saying so.
+          if [ "$eligible" = "true" ]; then
+            files=$(gh api --paginate "$FILES" --jq '.[] | {filename, previous_filename}') || files=""
+            eligible=$(jq -s --argjson count "$CHANGED_FILES" '
+              length > 0 and length == $count and all(.[] | .filename, (.previous_filename // empty);
+                . != ".github/workflows/release.yml" and (startswith("scripts/release/") | not))
+            ' <<< "$files") || eligible="false"
+            if [ "$eligible" != "true" ]; then
+              echo "Held: this changes the release workflow or its scripts, or the changed files could not be read in full."
+            fi
+          fi
           echo "eligible=$eligible"
           echo "eligible=$eligible" >> "$GITHUB_OUTPUT"
         env:
           DEPS: ${{ steps.meta.outputs.updated-dependencies-json }}
+          FILES: repos/${{ github.repository }}/pulls/${{ github.event.pull_request.number }}/files?per_page=100
+          CHANGED_FILES: ${{ github.event.pull_request.changed_files }}
 
       # --match-head-commit makes GitHub refuse if a newer commit arrived in the meantime.
       - name: Enable auto-merge
@@ -110,4 +126,4 @@ jobs:
             exit 0
           fi
           gh pr edit "$PR_URL" --add-label "needs-manual-review"
-          gh pr comment "$PR_URL" --body "🚧 Held for review: at least one bump here is a major, a 0.x minor, or of unknown size, so it can break the app even when the build passes. Review and merge manually."
+          gh pr comment "$PR_URL" --body "🚧 Held for review: at least one bump here is a major, a 0.x minor, or of unknown size, or the PR changes the release workflow or its scripts, or its changed files could not be read. It can break the app or a release even when the build passes. Review and merge manually."
