@@ -638,6 +638,7 @@ class MediaManager(private var apiHandler: ApiHandler, var ctx: Context) {
   fun loadPodcastEpisodeMediaBrowserItems(libraryItemId:String, ctx:Context, cb: (MutableList<MediaBrowserCompat.MediaItem>) -> Unit) {
       loadLibraryItem(libraryItemId) { libraryItemWrapper ->
         Log.d(tag, "Loaded Podcast library item $libraryItemWrapper")
+        if (libraryItemWrapper == null) return@loadLibraryItem cb(mutableListOf())
 
         libraryItemWrapper?.let {
           if (libraryItemWrapper is LocalLibraryItem) { // Local podcast episodes
