@@ -245,6 +245,13 @@ class ApiHandler(var ctx:Context) {
               onResult(RefreshResult.Transient)
               return
             }
+            // Another renewal or a new sign-in may have replaced the refused refresh token in the meantime, then use that login
+            val savedRefreshToken = secureStorage.getRefreshToken(serverConnectionConfigId)
+            if (!savedRefreshToken.isNullOrEmpty() && savedRefreshToken != refreshToken) {
+              val savedToken = DeviceManager.getServerConnectionConfig(serverConnectionConfigId)?.token
+              onResult(if (savedToken.isNullOrEmpty()) RefreshResult.Transient else RefreshResult.Success(savedToken))
+              return
+            }
             handleRefreshRejected(serverConnectionConfigId)
             onResult(RefreshResult.Rejected)
             return

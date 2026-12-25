@@ -130,6 +130,15 @@ export default function ({ store, $db, $socket }, inject) {
 
       const newTokens = await this.refreshAccessToken(refreshToken, serverConnectionConfig.address)
       if (!newTokens) {
+        // Another renewal or a new sign-in may have replaced the refused refresh token in the meantime, then use that login
+        const savedRefreshToken = await $db.getRefreshToken(serverConnectionConfig.id)
+        if (savedRefreshToken && savedRefreshToken !== refreshToken) {
+          const deviceData = await $db.getDeviceData()
+          const savedConfig = deviceData.serverConnectionConfigs.find((scc) => scc.id === serverConnectionConfig.id)
+          if (savedConfig?.token) return savedConfig.token
+          throw new Error('Failed to refresh access token')
+        }
+
         if (signOutIfRefused) await this.handleRefreshFailure(serverConnectionConfig)
         throw new Error('Failed to refresh access token')
       }
