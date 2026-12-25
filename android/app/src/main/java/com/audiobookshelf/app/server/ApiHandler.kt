@@ -220,7 +220,7 @@ class ApiHandler(var ctx:Context) {
       if (result is RefreshResult.Success) {
         retryOriginalRequest(originalRequest, result.accessToken, httpClient, callback)
       } else {
-        callback(JSObject().put("error", "Authentication failed - login again").put("notReceived", true)) // the server said 401
+        callback(JSObject().put("error", "Authentication failed - login again"))
       }
     }
   }
