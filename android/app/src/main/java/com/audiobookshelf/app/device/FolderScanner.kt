@@ -314,10 +314,12 @@ class FolderScanner(var ctx: Context) {
     var itemFolderUrl = ""
     var itemFolderBasePath = ""
     var itemFolderAbsolutePath = ""
+    // With the slash, so that "Daily" is not found in "The Daily". A book without an author already has it.
+    val itemFolderEnd = "/" + downloadItem.itemSubfolder.trimStart('/')
     foldersFound.forEach {
       // e.g. absolute path is "storage/emulated/0/Audiobooks/Orson Scott Card/Enders Game"
       //        and itemSubfolder is "Orson Scott Card/Enders Game"
-      if (it.getAbsolutePath(ctx).endsWith(downloadItem.itemSubfolder)) {
+      if (it.getAbsolutePath(ctx).endsWith(itemFolderEnd)) {
         itemFolderId = it.id
         itemFolderUrl = it.uri.toString()
         itemFolderBasePath = it.getBasePath(ctx)
