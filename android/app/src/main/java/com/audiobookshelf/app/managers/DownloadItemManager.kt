@@ -28,6 +28,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.GlobalScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 
 /** Manages download items and their parts. */
@@ -98,27 +99,31 @@ class DownloadItemManager(
 
   /**
    * Counts a download from the moment the user asks for it, so that the app does not close before
-   * the server has sent the item. [endRequest] must follow. False if it is already requested or queued.
+   * the server has sent the item. [endRequest] must follow, with the returned request. Null if it is
+   * already requested or queued.
    */
-  fun startRequest(downloadItemId: String): Boolean =
+  fun startRequest(downloadItemId: String): Job? =
           synchronized(lock) {
             if (downloadItemId in requests || downloadItemQueue.any { it.id == downloadItemId }) {
-              return false
+              return null
             }
-            requests[downloadItemId] =
-                    GlobalScope.launch(Dispatchers.IO) {
+            GlobalScope.launch(Dispatchers.IO) {
                       delay(REQUEST_LIMIT_MS)
-                      endRequest(downloadItemId)
+                      endRequest(downloadItemId, coroutineContext.job)
                     }
-            true
+                    .also { requests[downloadItemId] = it }
           }
 
-  /** The request was answered or has failed. From here on only an item in the queue counts. */
-  fun endRequest(downloadItemId: String) {
+  /**
+   * The request was answered or has failed. From here on only an item in the queue counts. A request
+   * that has already ended does not end a later one for the same item.
+   */
+  fun endRequest(downloadItemId: String, request: Job) {
     val wasLast =
             synchronized(lock) {
-              val limit = requests.remove(downloadItemId) ?: return // Already ended
-              limit.cancel()
+              if (requests[downloadItemId] !== request) return
+              requests.remove(downloadItemId)
+              request.cancel()
               isIdle
             }
     if (wasLast) GlobalScope.launch(Dispatchers.Main) { MainActivity.onDownloadsFinished(context) }

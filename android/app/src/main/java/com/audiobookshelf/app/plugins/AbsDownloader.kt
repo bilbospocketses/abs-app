@@ -17,6 +17,7 @@ import com.getcapacitor.PluginCall
 import com.getcapacitor.PluginMethod
 import com.getcapacitor.annotation.CapacitorPlugin
 import java.io.File
+import kotlinx.coroutines.Job
 
 @CapacitorPlugin(name = "AbsDownloader")
 class AbsDownloader : Plugin() {
@@ -61,12 +62,13 @@ class AbsDownloader : Plugin() {
     Log.d(tag, "Download library item $libraryItemId to folder $localFolderId / episode: $episodeId")
 
     val downloadId = if (episodeId.isEmpty()) libraryItemId else "$libraryItemId-$episodeId"
-    if (!downloadItemManager.startRequest(downloadId)) {
+    val request = downloadItemManager.startRequest(downloadId)
+    if (request == null) {
       Log.d(tag, "Download already started for this media entity $downloadId")
       return call.resolve(JSObject("{\"error\":\"Download already started for this media entity\"}"))
     }
 
-    apiHandler.getLibraryItemWithProgress(libraryItemId, episodeId, endingRequest(downloadId, call) { libraryItem ->
+    apiHandler.getLibraryItemWithProgress(libraryItemId, episodeId, endingRequest(downloadId, request, call) { libraryItem ->
       if (libraryItem == null) {
         call.resolve(JSObject("{\"error\":\"Server request failed\"}"))
       } else {
@@ -110,14 +112,14 @@ class AbsDownloader : Plugin() {
   }
 
   /** Handles the answer to a request, and ends the request however that goes. */
-  private fun endingRequest(downloadId: String, call: PluginCall, handleAnswer: (LibraryItem?) -> Unit): (LibraryItem?) -> Unit = { libraryItem ->
+  private fun endingRequest(downloadId: String, request: Job, call: PluginCall, handleAnswer: (LibraryItem?) -> Unit): (LibraryItem?) -> Unit = { libraryItem ->
     try {
       handleAnswer(libraryItem)
     } catch (e: Exception) {
       Log.e(tag, "Download of $downloadId could not be started", e)
       call.resolve(JSObject("{\"error\":\"Download could not be started\"}"))
     } finally {
-      downloadItemManager.endRequest(downloadId)
+      downloadItemManager.endRequest(downloadId, request)
     }
   }
 
