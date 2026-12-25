@@ -195,6 +195,9 @@ function revealRow(row, behavior) {
     list.scrollTo({ top: top - 8, behavior })
   } else if (bottom > list.scrollTop + list.clientHeight) {
     list.scrollTo({ top: bottom - list.clientHeight + 8, behavior })
+  } else {
+    // Already in view: end a smooth scroll to the row before it, which would carry it off
+    list.scrollTo({ top: list.scrollTop, behavior: 'auto' })
   }
 }
 
