@@ -135,25 +135,36 @@ export default {
       if (this.attemptingConnection) {
         return
       }
+      // Stays set until this attempt has ended, so only one attempt runs at a time
       this.attemptingConnection = true
 
-      const deviceData = await this.$db.getDeviceData()
       let serverConfig = null
-      if (deviceData) {
-        this.$store.commit('globals/setHapticFeedback', deviceData.deviceSettings?.hapticFeedback)
+      try {
+        const deviceData = await this.$db.getDeviceData()
+        if (deviceData) {
+          this.$store.commit('globals/setHapticFeedback', deviceData.deviceSettings?.hapticFeedback)
 
-        if (deviceData.lastServerConnectionConfigId && deviceData.serverConnectionConfigs.length) {
-          serverConfig = deviceData.serverConnectionConfigs.find((scc) => scc.id == deviceData.lastServerConnectionConfigId)
+          if (deviceData.lastServerConnectionConfigId && deviceData.serverConnectionConfigs.length) {
+            serverConfig = deviceData.serverConnectionConfigs.find((scc) => scc.id == deviceData.lastServerConnectionConfigId)
+          }
         }
-      }
 
-      if (!serverConfig) {
-        // No last server config set
+        if (!serverConfig) {
+          // No last server config set
+          AbsLogger.info({ tag: 'default', message: 'attemptConnection: No last server config set' })
+          return
+        }
+
+        await this.connectToLastServer(serverConfig)
+      } catch (error) {
+        console.error('[default] attemptConnection failed', error)
+        AbsLogger.error({ tag: 'default', message: `attemptConnection: Failed (${serverConfig?.name}): ${error.message || error}` })
+      } finally {
+        this.$nativeHttp.endSignIn(serverConfig)
         this.attemptingConnection = false
-        AbsLogger.info({ tag: 'default', message: 'attemptConnection: No last server config set' })
-        return
       }
-
+    },
+    async connectToLastServer(serverConfig) {
       AbsLogger.info({ tag: 'default', message: `attemptConnection: Got server config, attempt authorize (${serverConfig.name})` })
       this.$nativeHttp.signingInTo = serverConfig
 
@@ -170,13 +181,10 @@ export default {
       })
 
       // The user may have signed in to another server or signed out in the meantime
-      if (!authRes || this.$nativeHttp.signingInTo !== serverConfig) {
-        this.$nativeHttp.endSignIn(serverConfig)
-        this.attemptingConnection = false
-        return
-      }
+      if (!authRes || this.$nativeHttp.signingInTo !== serverConfig) return
 
       const { user, userDefaultLibraryId, serverSettings, ereaderDevices } = authRes
+      if (!user || !serverSettings) throw new Error('Invalid answer from the server')
       this.$store.commit('setServerSettings', serverSettings)
       this.$store.commit('libraries/setEReaderDevices', ereaderDevices)
 
@@ -184,7 +192,6 @@ export default {
         // Check if the server is using the new JWT auth and is still using an old token in the server config
         // If so, redirect to /connect and request to re-login
         if (serverConfig.token === user.token || user.isOldToken) {
-          this.attemptingConnection = false
           AbsLogger.info({ tag: 'default', message: `attemptConnection: Server is using new JWT auth but config is still using an old token (server version: ${serverSettings.version}) (${serverConfig.name})` })
           // Clear last server config
           await this.$store.dispatch('user/logout')
@@ -203,10 +210,7 @@ export default {
       }
       serverConfig.version = serverSettings.version
       const serverConnectionConfig = await this.$db.setServerConnectionConfig(serverConfig)
-      if (this.$nativeHttp.signingInTo !== serverConfig) {
-        this.attemptingConnection = false
-        return
-      }
+      if (this.$nativeHttp.signingInTo !== serverConfig) return
 
       this.$store.commit('user/setUser', user)
       this.$store.commit('user/setAccessToken', serverConnectionConfig.token)
@@ -217,7 +221,6 @@ export default {
 
       AbsLogger.info({ tag: 'default', message: `attemptConnection: Successful connection to last saved server config (${serverConnectionConfig.name})` })
       await this.initLibraries()
-      this.attemptingConnection = false
     },
     itemRemoved(libraryItem) {
       if (this.$route.name.startsWith('item')) {
