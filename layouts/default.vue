@@ -21,7 +21,7 @@ import { AbsLogger } from '@/plugins/capacitor'
 export default {
   data() {
     return {
-      inittingLibraries: false,
+      inittingLibraries: null, // id of the server the libraries are being loaded from
       hasMounted: false,
       disconnectTime: 0,
       socketDisconnectedTime: 0,
@@ -30,9 +30,9 @@ export default {
     }
   },
   watch: {
-    user(newVal, oldVal) {
+    serverConnectionConfigId(newVal, oldVal) {
       // A sign-in from the connect page can finish after the user came back here, then nothing else loads the libraries
-      if (this.hasMounted && newVal && !oldVal) this.initLibraries()
+      if (newVal && (oldVal || this.hasMounted)) this.initLibraries()
     },
     networkConnected: {
       handler(newVal, oldVal) {
@@ -102,6 +102,9 @@ export default {
     },
     user() {
       return this.$store.state.user.user
+    },
+    serverConnectionConfigId() {
+      return this.$store.getters['user/getServerConnectionConfigId']
     },
     currentLibraryId() {
       return this.$store.state.libraries.currentLibraryId
@@ -241,16 +244,20 @@ export default {
       this.$toast.error('Socket connection error: ' + err.message)
     },
     async initLibraries() {
-      if (this.inittingLibraries) {
+      const serverId = this.serverConnectionConfigId
+      if (this.inittingLibraries === serverId) {
         return
       }
-      this.inittingLibraries = true
+      this.inittingLibraries = serverId
       await this.$store.dispatch('libraries/load')
 
-      AbsLogger.info({ tag: 'default', message: `initLibraries loading library ${this.currentLibraryName}` })
-      await this.$store.dispatch('libraries/fetch', this.currentLibraryId)
-      this.$eventBus.$emit('library-changed')
-      this.inittingLibraries = false
+      // If the user has switched servers in the meantime, the new server's own call does the rest
+      if (this.serverConnectionConfigId === serverId) {
+        AbsLogger.info({ tag: 'default', message: `initLibraries loading library ${this.currentLibraryName}` })
+        await this.$store.dispatch('libraries/fetch', this.currentLibraryId)
+      }
+      if (this.serverConnectionConfigId === serverId) this.$eventBus.$emit('library-changed')
+      if (this.inittingLibraries === serverId) this.inittingLibraries = null
     },
     async syncLocalSessions(isFirstSync) {
       if (!this.user) {

@@ -34,15 +34,19 @@ export const getters = {
 }
 
 export const actions = {
-  fetch({ state, commit, dispatch, rootState }, libraryId) {
+  fetch({ state, commit, dispatch, rootState, rootGetters }, libraryId) {
     if (!rootState.user || !rootState.user.user) {
       console.error('libraries/fetch - User not set')
       return false
     }
 
+    const serverId = rootGetters['user/getServerConnectionConfigId']
     return this.$nativeHttp
       .get(`/api/libraries/${libraryId}?include=filterdata`, { readTimeout: 30000 })
       .then((data) => {
+        // The user may have switched servers in the meantime
+        if (rootGetters['user/getServerConnectionConfigId'] !== serverId) return false
+
         const library = data.library
         const filterData = data.filterdata
         const issues = data.issues || 0
@@ -63,7 +67,7 @@ export const actions = {
       })
   },
   // Return true if calling load
-  load({ state, commit, rootState }) {
+  load({ state, commit, rootState, rootGetters }) {
     if (!rootState.user || !rootState.user.user) {
       console.error('libraries/load - User not set')
       return false
@@ -76,9 +80,13 @@ export const actions = {
       return false
     }
 
+    const serverId = rootGetters['user/getServerConnectionConfigId']
     return this.$nativeHttp
       .get(`/api/libraries`, { readTimeout: 30000 })
       .then((data) => {
+        // The user may have switched servers in the meantime
+        if (rootGetters['user/getServerConnectionConfigId'] !== serverId) return false
+
         // TODO: Server release 2.2.9 changed response to an object. Remove after a few releases
         const libraries = data.libraries || data
 
@@ -93,7 +101,7 @@ export const actions = {
       })
       .catch((error) => {
         console.error('Failed', error)
-        commit('set', [])
+        if (rootGetters['user/getServerConnectionConfigId'] === serverId) commit('set', [])
         return false
       })
   },

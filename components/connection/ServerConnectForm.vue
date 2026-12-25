@@ -677,7 +677,8 @@ export default {
     editServerAddress() {
       // A running login keeps its own object, so it cannot follow the address to another server
       this.$nativeHttp.signingInTo = null
-      this.serverConfig = { ...this.serverConfig }
+      // The tokens of a login that got this far belong to the old address
+      this.serverConfig = { ...this.serverConfig, token: undefined, refreshToken: undefined }
       this.processing = false
       this.error = null
       this.showAuth = false
@@ -884,7 +885,7 @@ export default {
         console.error(`[ServerConnectForm] Server redirected somewhere else (to ${currentAddressUrl.hostname})`)
         return false
       } // We don't allow a redirection back from https to http if the user used https:// explicitly
-      else if (protocolProvided && initialAddressWithProtocol.startsWith('https://') && currentAddressUrl.protocol === 'http') {
+      else if (protocolProvided && initialAddressWithProtocol.startsWith('https://') && currentAddressUrl.protocol === 'http:') {
         this.error = `You specified https:// but the Server redirected back to plain http`
         console.error(`[ServerConnectForm] User specified https:// but server redirected to http`)
         return false
@@ -1087,8 +1088,15 @@ export default {
       }
 
       // Set library - Use last library if set and available fallback to default user library
-      const lastLibraryId = await this.$localStore.getLastLibraryId()
+      let lastLibraryId = await this.$localStore.getLastLibraryId()
       if (this.$nativeHttp.signingInTo !== serverConfig) return
+      const oldServerId = this.$store.getters['user/getServerConnectionConfigId']
+      if (oldServerId && oldServerId !== serverConnectionConfig.id) {
+        // Switched without signing out: the libraries of the old server do not belong to this one
+        lastLibraryId = null
+        this.$localStore.removeLastLibraryId()
+        this.$store.commit('libraries/reset')
+      }
       if (lastLibraryId && (!user.librariesAccessible.length || user.librariesAccessible.includes(lastLibraryId))) {
         this.$store.commit('libraries/setCurrentLibrary', lastLibraryId)
       } else if (userDefaultLibraryId) {
