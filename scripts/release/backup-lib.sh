@@ -11,8 +11,8 @@ WALLET_PLACEHOLDER='placeholder'
 # The home folder of the account, whatever HOME says.
 account_home() {
   local home
-  home="$(getent passwd "$(id -u)" | cut -d: -f6)"
-  [[ "$home" == /* ]] || die 'cannot tell which home folder this account has'
+  home="$(getent passwd "$(id -u)" | cut -d: -f6)" || home=''
+  [[ "$home" == /* && "$home" != *$'\n'* && -d "$home" ]] || die 'cannot tell which home folder this account has'
   echo "$home"
 }
 

@@ -5,7 +5,7 @@
 # The unencrypted keys exist only in memory that cannot be swapped to a disk, and are removed when this ends, whether
 # it worked or not. Afterward the encrypted backup is the only copy that can be read.
 set -euo pipefail
-here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+here="$(CDPATH='' cd -- "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 . "$here/lib.sh"
 no_swap_session "${BASH_SOURCE[0]}" "$@"
 

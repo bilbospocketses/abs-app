@@ -4,12 +4,13 @@
 #   ANDROID_HOME=... [JAVA_HOME=...] run-tests.sh NEW_WORK_DIR
 # The work directory is left behind, to look into a failure.
 # shellcheck disable=SC2016 # stand-ins and test children expand these, not this script
+# shellcheck disable=SC2329 # some functions are there for the scripts under test to find, or to ignore
 # shellcheck disable=SC2030,SC2031 # XDG_RUNTIME_DIR is changed for one command only, on purpose
 set -uo pipefail
 scripts="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 . "$scripts/lib.sh"
 . "$scripts/tests/common.sh"
-EXPECTED_CASES=230
+EXPECTED_CASES=258
 
 work="$1"
 [ -n "$work" ] || die 'usage: run-tests.sh NEW_WORK_DIR'
@@ -175,7 +176,13 @@ printf '#!/usr/bin/env bash\nif [ "$1 $2 $3" = "-f -c %%T" ] && [[ "$4/" == "%s"
   "$XDG_RUNTIME_DIR" "$work/keys" "$(command -v stat)" >"$work/bin/stat"
 # The account's home folder is $work/home, whatever HOME says.
 mkdir -p "$work/home/.config"
-printf '#!/usr/bin/env bash\n[ "$*" = "passwd $(id -u)" ] && echo "user:x:1:1::%s:/bin/bash"\n' "$work/home" >"$work/bin/getent"
+cat >"$work/bin/getent" <<'STUB'
+#!/usr/bin/env bash
+[ "$*" = "passwd $(id -u)" ] || exit 1
+work="$FAKE_WALLET/.."
+if [ ! -e "$work/account-home" ]; then echo "user:x:1:1::$(realpath "$work/home"):/bin/bash"; exit; fi
+while IFS= read -r home; do echo "user:x:1:1::$home:/bin/bash"; done <"$work/account-home"
+STUB
 chmod +x "$work/bin/getent" "$work/bin/busctl" "$work/bin/kwallet-query" "$work/bin/findmnt" "$work/bin/lsblk" "$work/bin/stat" "$work/bin/systemd-run"
 PATH="$work/tools:$work/bin:$PATH"
 for tool in gh busctl kwallet-query findmnt getent lsblk stat systemd-run; do
@@ -224,8 +231,30 @@ for change in "s/^KERNEL_ROOT=''\$/KERNEL_ROOT=\"\${SOMETHING:-}\"/" "/^KERNEL_R
   refuses "no copy when the scripts have: $change" 'exactly once' try_copy
   find "$work/changed" -delete
 done
-double_copy() { (mkdir "$work/occupied" && copy_scripts "$scripts" "$work/occupied" "$kernel"); }
-refuses 'no copy that differs elsewhere' 'the copy of the scripts differs' double_copy
+occupied_copy() { (mkdir "$work/occupied" && copy_scripts "$scripts" "$work/occupied" "$kernel"); }
+refuses 'no copy into a folder that is already there' 'the copied lib.sh differs' occupied_copy
+double_copy() {
+  (
+    cp() { command cp "$@" && echo '# changed on the way' >>"$work/double/verify-apk.sh"; }
+    copy_scripts "$scripts" "$work/double" "$kernel"
+  )
+}
+refuses 'no copy that differs elsewhere' 'the copy differs from the scripts in another file' double_copy
+
+echo '== what the calling shell left behind'
+own_function() { bash -c 'mine() { echo kept; }; . "$0/lib.sh"; mine' "$here"; }
+accepts 'a function a script made before lib.sh stays' own_function
+clean_child() {
+  local flags
+  flags="$(env SHELLOPTS=xtrace:verbose bash -c 'set -euo pipefail; . "$0/lib.sh"; bash -c "echo \$-"' "$here")"
+  echo "a child's options: $flags, normally: $(bash -c 'echo $-')"
+  [ "$flags" = "$(bash -c 'echo $-')" ]
+}
+accepts 'other programs get neither the tracing nor our own strict options' clean_child
+errors_still_show() { env BASH_XTRACEFD=2 bash -c '. "$0/lib.sh"; die "still here"' "$here"; }
+refuses 'errors still show when tracing went to stderr' 'still here' errors_still_show
+relative_call() { (cd "$work/release/.." && CDPATH="$work/release/.." release/with-signing-keys.sh); }
+refuses 'starts by a relative path with CDPATH set' 'usage: with-signing-keys.sh' relative_call
 
 echo '== keys'
 old_cert="$("$here/throwaway-old-key.sh" "$work/old")" || die 'no throwaway key'
@@ -237,6 +266,18 @@ refuses 'refuses an old key that did not sign the releases' 'did not sign' "${pr
 refuses 'makes real keys only in memory' 'is not in memory' "${prepare[@]}" --out "$work/keys2"
 real_cert="$(sed -n 's/^OLD_CERT_SHA256=//p' "$here/certificates.env")"
 refuses 'also when the real certificate is named' 'is not in memory' "${prepare[@]}" --old-cert "$real_cert" --out "$work/keys2"
+wrong_stat() {
+  (
+    stat() { echo tmpfs; }
+    export -f stat
+    "${prepare[@]}" --out "$work/keys2"
+  )
+}
+refuses 'does not use an exported function in place of stat' 'is not in memory' wrong_stat
+cp -r "$here" "$work/no-certificate"
+sed -i 's/^OLD_CERT_SHA256=.*/OLD_CERT_SHA256=/' "$work/no-certificate/certificates.env"
+refuses 'makes no key while the real certificate is not known' 'certificates.env: OLD_CERT_SHA256 is not' \
+  "$work/no-certificate/prepare-signing-keys.sh" "${prepare[@]:1}" --old-cert "$old_cert" --out "$work/keys2"
 refuses 'refuses a missing old keystore' 'missing or empty file' \
   "$here/prepare-signing-keys.sh" --old-keystore "$work/none" --old-password-file "$work/old/password" --out "$work/keys2"
 accepts 'key files are private to the user' test -z "$(find "$work/keys" -perm /077)"
@@ -269,6 +310,8 @@ git -C "$repo" branch elsewhere
 resolve() { "$here/resolve-version.sh" "$@" --repo "$repo" --branch main; }
 accepts 'accepts a matching tag' resolve --tag android-tv-v1.0.12
 accepts 'prints version, code and tag' test "$(paste -sd ' ' "$work/output")" = 'version=1.0.12 version_code=1000012 tag=android-tv-v1.0.12'
+other_git_dir() { GIT_DIR="$work/none" GIT_WORK_TREE="$work" resolve --tag android-tv-v1.0.12; }
+accepts 'judges the named repo, whatever GIT_DIR says' other_git_dir
 refuses 'refuses a tag the changelog does not name' "newest version is '1.0.12'" resolve --tag android-tv-v1.0.13
 for tag in v1.0.12 android-tv-v1.0 android-tv-v1.0.7-firetv-debug android-tv-v1.0.012 'android-tv-v1.0.12;id' android-tv-v; do
   refuses "refuses the tag '$tag'" 'is not' resolve --tag "$tag"
@@ -310,6 +353,29 @@ signs_quietly() {
     ! command grep -q RELEASE_ "$work/sign-env.log"
 }
 accepts 'the signing tool does not inherit the secrets' signs_quietly
+# no_secret_in FILE...: no password and no part of a key, as it is or in base64.
+no_secret_in() {
+  local secret
+  for secret in "$work"/keys/*.password; do
+    if command grep -qF -- "$(cat "$secret")" "$@"; then echo "found $(basename "$secret")"; return 1; fi
+  done
+  for secret in "$work/keys/old.p12" "$work/keys/new.p12"; do
+    if command grep -qF -- "$(base64 -w0 "$secret" | cut -c 200-260)" "$@"; then echo "found $(basename "$secret")"; return 1; fi
+  done
+  if [ -s "$work/wallet/entry" ] && command grep -qF -- "$(cat "$work/wallet/entry")" "$@"; then echo 'found the backup password'; return 1; fi
+}
+traced_sign() { env SHELLOPTS=xtrace "$here/sign-apk.sh" "$work/raw.apk" "$work/traced.apk"; }
+accepts 'signs while the calling shell exports its tracing' traced_sign
+cp "$work/output" "$work/trace-1"
+accepts 'and prints no password and no key' no_secret_in "$work/trace-1"
+accepts 'signs under bash -x' bash -x "$here/sign-apk.sh" "$work/raw.apk" "$work/traced.apk"
+cp "$work/output" "$work/trace-2"
+accepts 'and prints no password and no key then' no_secret_in "$work/trace-2"
+java_options() {
+  JAVA_TOOL_OPTIONS=-Dleft=over ENV_LOG="$work/java-env.log" "$here/sign-apk.sh" "$work/raw.apk" "$work/traced.apk" &&
+    [ -s "$work/java-env.log" ] && ! command grep -q 'left=over' "$work/java-env.log"
+}
+accepts 'left-over Java options do not reach the signing tool' java_options
 signs_from_folder() {
   env -u RELEASE_OLD_KEYSTORE_B64 -u RELEASE_OLD_KEYSTORE_PASSWORD -u RELEASE_NEW_KEYSTORE_B64 -u RELEASE_NEW_KEYSTORE_PASSWORD \
     -u RELEASE_LINEAGE_B64 "$here/sign-apk.sh" "$work/raw.apk" "$work/folder.apk" "$work/keys" &&
@@ -418,6 +484,13 @@ for device in zram1 ram1 nbd1 mapper/vault; do
   refuses "refuses /dev/$device, which is no physical drive" 'cannot tell which drive' backup
 done
 drive_is '/dev/fakeb1 btrfs uuid-backup'
+touch "$work/a-file"
+for wrong in '' "$work/no-such-folder" "$work/a-file" "$work/home"$'\n'"$work/home"; do
+  printf '%s\n' "$wrong" >"$work/account-home"
+  refuses "stops when the account's home folder is '${wrong//$'\n'/ and }'" 'cannot tell which home folder' backup "$disk/wrong-home.tar.gpg"
+  rm -f "$disk/wrong-home.tar.gpg" "$entry"
+done
+rm "$work/account-home"
 echo '/dev/fakeb1 btrfs uuid-backup' >"$work/home-drive"
 wrong_home() { HOME=/ backup; }
 refuses 'refuses the drive of the home folder, whatever HOME says' 'same drive as the system' wrong_home
@@ -465,6 +538,22 @@ rm "$entry"
 accepts 'makes a password and writes a backup' backup
 cp "$work/output" "$work/backup.output"
 cp "$entry" "$work/backup.password"
+traced_backup() {
+  env SHELLOPTS=xtrace BASH_XTRACEFD=9 "$here/backup-signing-keys.sh" --dir "$work/keys" --out "$disk/local/traced.tar.gpg" 9>"$work/trace-file"
+}
+accepts 'backs up while the calling shell exports its tracing' traced_backup
+cp "$work/output" "$work/trace-3"
+accepts 'and prints no password and no key, nor into the trace file' no_secret_in "$work/trace-3" "$work/trace-file"
+accepts 'checks a backup under bash -x' bash -x "$here/check-signing-backup.sh" --file "$file" --certificates "$certs"
+cp "$work/output" "$work/trace-4"
+accepts 'and prints no password and no key even then' no_secret_in "$work/trace-4"
+tar_options() { TAR_OPTIONS="-f $work/leak.tar" backup "$disk/local/tar.tar.gpg"; }
+accepts 'backs up with TAR_OPTIONS left over' tar_options
+accepts 'and tar writes no unencrypted file' test ! -e "$work/leak.tar"
+echo "echo started >>'$work/started'" >"$work/startup"
+startup_file() { BASH_ENV="$work/startup" backup "$disk/local/startup.tar.gpg"; }
+accepts 'backs up with BASH_ENV left over' startup_file
+accepts 'and passes it on to no other program' test "$(wc -l <"$work/started")" -eq 1
 accepts 'the password is 64 random characters' command grep -qE '^[0-9a-f]{64}$' "$entry"
 refuses 'never overwrites a backup' 'never overwritten' backup
 accepts 'the check opens the backup and finds both keys' check
@@ -513,7 +602,7 @@ cp "$work/good.gpg" "$file"
 accepts 'a failed restore leaves nothing' test ! -e "$again" -a ! -e "$work/again"
 accepts 'restores the keys' restore
 cp "$work/output" "$work/restore.output"
-same_keys() { for name in "${KEY_FILES[@]}"; do cmp "$work/keys/$name" "$again/$name" || return 1; done; }
+same_keys() { local name; for name in "${KEY_FILES[@]}"; do cmp "$work/keys/$name" "$again/$name" || return 1; done; }
 accepts 'and they are the same' same_keys
 accepts 'restored keys are private to the user' test -z "$(find "$again" -perm /077)"
 refuses 'never restores over a folder' 'already exists' restore
@@ -636,6 +725,17 @@ stored() {
     [ "$(cat "$FAKE_GH/secret-RELEASE_OLD_KEYSTORE_PASSWORD")" = "$(cat "$work/keys/old.password")" ]
 }
 accepts 'all five arrive intact' stored
+wrong_gh() {
+  (
+    gh() { touch "$FAKE_GH/../wrong-gh"; }
+    export -f gh
+    : >"$FAKE_GH/hosts"
+    secrets
+  )
+}
+accepts 'sets them while the calling shell exports a function named gh' wrong_gh
+accepts 'with the real gh' only_github 5 ' secret set RELEASE_'
+accepts 'and never that function' test ! -e "$work/wrong-gh"
 accepts 'sets them with another GH_HOST left over' with_other_host secrets
 accepts 'but all five go to github.com, like every other call' only_github 5 ' secret set RELEASE_'
 echo x >>"$work/keys/certificates.env"

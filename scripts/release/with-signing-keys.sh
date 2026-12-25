@@ -4,7 +4,7 @@
 # COMMAND gets the key folder as its last argument, for example:  sign-apk.sh unsigned.apk signed.apk
 # The keys exist only in memory that cannot be swapped to a disk. The exit status is COMMAND's.
 set -euo pipefail
-here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+here="$(CDPATH='' cd -- "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 . "$here/lib.sh"
 no_swap_session "${BASH_SOURCE[0]}" "$@"
 

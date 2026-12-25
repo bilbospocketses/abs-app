@@ -2,6 +2,13 @@
 # Shared by the release scripts. Source it, do not run it.
 # shellcheck disable=SC2034 # the constants are used by the scripts that source this
 
+# Drop what the calling shell may have left behind: tracing would print passwords, and exported functions and these
+# variables would change what the commands below do. export -n, because unsetting BASH_XTRACEFD closes that output.
+set +xv
+export -n SHELLOPTS BASH_XTRACEFD
+while read -r _ _ name; do unset -f "$name"; done < <(declare -Fx)
+unset name BASH_ENV TAR_OPTIONS CDPATH GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE JAVA_TOOL_OPTIONS _JAVA_OPTIONS JDK_JAVA_OPTIONS
+
 PACKAGE_NAME='com.audiobookshelf.app'
 # Android 13 and later see the release key; every older version sees the original key.
 # This is apksigner's default, stated here because the checks depend on it.

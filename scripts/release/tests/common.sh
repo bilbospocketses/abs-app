@@ -41,7 +41,8 @@ copy_scripts() {
     die "the scripts must set KERNEL_ROOT exactly once, to the real system"
   cp -r "$1" "$2" || die 'cannot copy the scripts'
   sed -i "s|^KERNEL_ROOT=''\$|$line|" "$2/lib.sh"
-  [ "$(diff "$1/lib.sh" "$2/lib.sh" | command grep '^[<>]')" = "< KERNEL_ROOT=''"$'\n'"> $line" ] &&
-    [ "$(diff -rq "$1" "$2")" = "Files $1/lib.sh and $2/lib.sh differ" ] ||
-    die 'the copy of the scripts differs in more or less than the KERNEL_ROOT line'
+  [ "$(diff "$1/lib.sh" "$2/lib.sh" | command grep '^[<>]')" = "< KERNEL_ROOT=''"$'\n'"> $line" ] ||
+    die 'the copied lib.sh differs in more or less than the KERNEL_ROOT line'
+  [ "$(LC_ALL=C diff -rq "$1" "$2")" = "Files $1/lib.sh and $2/lib.sh differ" ] ||
+    die 'the copy differs from the scripts in another file'
 }

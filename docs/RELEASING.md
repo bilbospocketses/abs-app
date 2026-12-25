@@ -91,6 +91,8 @@ That does not cover:
 - a script ended with `kill -9`, which leaves the keys in memory that can be swapped, until you delete the folder `$XDG_RUNTIME_DIR/abs-app-signing.*` or log out
 - programs that run as you or as root during the session, which can read the keys
 
+The scripts guard against accidents on your own machine, not against someone who controls it or its shell settings.
+
 ## Tests
 
 - `scripts/release/tests/run-tests.sh NEW_DIR` tests the scripts with throwaway keys. Every release run starts with it.
