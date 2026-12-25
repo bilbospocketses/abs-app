@@ -264,9 +264,33 @@ class AbsAudioPlayer : Plugin() {
     } else { // Play library item from server
       val playItemRequestPayload = playerNotificationService.getPlayItemRequestPayload(false)
       Handler(Looper.getMainLooper()).post {
-        playerNotificationService.mediaProgressSyncer.stop {
+        val syncer = playerNotificationService.mediaProgressSyncer
+        val sessionBefore = syncer.currentPlaybackSession
+        syncer.stop {
           apiHandler.playLibraryItem(libraryItemId, episodeId, playItemRequestPayload) {
             if (it == null) {
+              // The book before is still in the player, so the syncer gets its session back. Only a book
+              // that really plays starts the timer: here, or in PlayerListener with the next start.
+              Handler(Looper.getMainLooper()).post {
+                if (sessionBefore != null &&
+                        syncer.currentPlaybackSession == null &&
+                        playerNotificationService.currentPlaybackSession?.id == sessionBefore.id
+                ) {
+                  val player = playerNotificationService.currentPlayer
+                  syncer.currentPlaybackSession = sessionBefore
+                  if (player.isPlaying) {
+                    syncer.start(sessionBefore)
+                  } else if (PlayerListener.lazyIsPlaying) {
+                    // It loads, or was paused while it loaded. The listener must not ignore the next start
+                    if (player.playWhenReady) {
+                      PlayerListener.lazyIsPlaying = false
+                      PlayerListener.lastPauseTime = 0 // an old pause must not move the start back
+                    } else {
+                      PlayerListener.onPausedWhileBuffering(playerNotificationService)
+                    }
+                  }
+                }
+              }
               call.resolve(JSObject("{\"error\":\"Server play request failed\"}"))
             } else {
               if (startTimeOverride != null) {

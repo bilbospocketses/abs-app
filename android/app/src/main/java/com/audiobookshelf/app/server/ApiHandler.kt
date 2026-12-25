@@ -135,7 +135,7 @@ class ApiHandler(var ctx:Context) {
             return
           }
 
-          val bodyString = it.body!!.string()
+          val bodyString = readBody(it, cb) ?: return
           if (bodyString == "OK") {
             cb(JSObject())
           } else {
@@ -158,6 +158,19 @@ class ApiHandler(var ctx:Context) {
         }
       }
     })
+  }
+
+  /** The body of an answer, or null if the connection broke off. OkHttp does not report that, so [cb] is called here. */
+  private fun readBody(response: Response, cb: (JSObject) -> Unit): String? {
+    return try {
+      response.body!!.string()
+    } catch (e: IOException) {
+      Log.e(tag, "Connection lost while reading the answer", e)
+      val jsobj = JSObject()
+      jsobj.put("error", "Connection lost")
+      cb(jsobj)
+      null
+    }
   }
 
   /**
@@ -346,7 +359,7 @@ class ApiHandler(var ctx:Context) {
               return
             }
 
-            val bodyString = it.body!!.string()
+            val bodyString = readBody(it, callback) ?: return
             if (bodyString == "OK") {
               callback(JSObject())
             } else {
@@ -491,7 +504,12 @@ class ApiHandler(var ctx:Context) {
         Log.e(tag, it.getString("error") ?: "getLibraryItemWithProgress Failed")
         cb(null)
       } else {
-        val libraryItem = jacksonMapper.readValue<LibraryItem>(it.toString())
+        val libraryItem = try {
+          jacksonMapper.readValue<LibraryItem>(it.toString())
+        } catch (e: Exception) {
+          Log.e(tag, "getLibraryItemWithProgress: The answer is not a library item", e)
+          null
+        }
         cb(libraryItem)
       }
     }
