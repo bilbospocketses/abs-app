@@ -56,7 +56,10 @@
 import { Capacitor } from '@capacitor/core'
 import { Dialog } from '@capacitor/dialog'
 import { AbsFileSystem, AbsDownloader } from '@/plugins/capacitor'
+import { cleanHtml } from '@/plugins/cleanHtml'
 import cellularPermissionHelpers from '@/mixins/cellularPermissionHelpers'
+
+const TIME_MARKER_CLASS = 'time-marker cursor-pointer text-blue-400 hover:text-blue-300'
 
 export default {
   async asyncData({ store, params, redirect, app }) {
@@ -119,7 +122,7 @@ export default {
   mixins: [cellularPermissionHelpers],
   computed: {
     transformedDescription() {
-      return this.parseDescription(this.description)
+      return cleanHtml(this.description, { timeMarks: { className: TIME_MARKER_CLASS, duration: this.episode.duration } })
     },
     bookCoverAspectRatio() {
       return this.$store.getters['libraries/getBookCoverAspectRatio']
@@ -315,26 +318,6 @@ export default {
     }
   },
   methods: {
-    parseDescription(description) {
-      const timeMarkerLinkRegex = /<a href="#([^"]*?\b\d{1,2}:\d{1,2}(?::\d{1,2})?)">(.*?)<\/a>/g
-      const timeMarkerRegex = /\b\d{1,2}:\d{1,2}(?::\d{1,2})?\b/g
-
-      function convertToSeconds(time) {
-        const timeParts = time.split(':').map(Number)
-        return timeParts.reduce((acc, part, index) => acc * 60 + part, 0)
-      }
-
-      return description
-        .replace(timeMarkerLinkRegex, (match, href, displayTime) => {
-          const time = displayTime.match(timeMarkerRegex)[0]
-          const seekTimeInSeconds = convertToSeconds(time)
-          return `<span class="time-marker cursor-pointer text-blue-400 hover:text-blue-300" data-time="${seekTimeInSeconds}">${displayTime}</span>`
-        })
-        .replace(timeMarkerRegex, (match) => {
-          const seekTimeInSeconds = convertToSeconds(match)
-          return `<span class="time-marker cursor-pointer text-blue-400 hover:text-blue-300" data-time="${seekTimeInSeconds}">${match}</span>`
-        })
-    },
     async deleteLocalEpisode() {
       await this.$hapticsImpact()
 
@@ -381,7 +364,9 @@ export default {
       }
     },
     async clickPlaybackTime(event) {
-      const startTime = event.target.getAttribute('data-time')
+      // The Android player only takes a start time that is a number
+      const time = parseInt(event.target.closest('.time-marker').getAttribute('data-time'))
+      const startTime = isNaN(time) ? undefined : time
       if (this.playerIsStartingPlayback) return
 
       await this.$hapticsImpact()
@@ -414,7 +399,7 @@ export default {
       const container = document.querySelector('.description-container')
       if (container) {
         container.addEventListener('click', (event) => {
-          if (event.target.classList.contains('time-marker')) {
+          if (event.target.closest('.time-marker')) {
             this.clickPlaybackTime(event)
           }
         })
