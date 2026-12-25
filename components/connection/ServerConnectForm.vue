@@ -376,6 +376,8 @@ export default {
       try {
         const response = await CapacitorHttp.get({
           url: backendEndpoint,
+          connectTimeout: 30000,
+          readTimeout: 30000,
           disableRedirects: true,
           webFetchExtra: {
             redirect: 'manual'
@@ -483,7 +485,9 @@ export default {
       try {
         // Returns the same user response payload as /login
         const response = await CapacitorHttp.get({
-          url: backendEndpoint
+          url: backendEndpoint,
+          connectTimeout: 30000,
+          readTimeout: 30000
         })
         // v2.26.0+ returns accessToken and refreshToken on user object
         if (!response.data?.user?.token && !response.data?.user?.accessToken) {
@@ -688,7 +692,8 @@ export default {
      * @async
      * @param {string} url - The URL to which the GET request will be sent.
      * @param {Object} headers - HTTP headers to be included in the request.
-     * @param {number} [connectTimeout=6000] - Timeout for the request in milliseconds.
+     * @param {number} [connectTimeout=6000] - Time to connect in milliseconds. On iOS it is the limit for the whole request.
+     *  Android waits forever for the answer without a readTimeout.
      * @returns {Promise<HttpResponse>} The HTTP response object if the request is successful.
      * @throws {Error} An error with 'code' property set to the HTTP status code if the response is not successful.
      * @throws {Error} An error with 'code' property set to the error code if the request fails.
@@ -697,7 +702,8 @@ export default {
       const options = {
         url,
         headers,
-        connectTimeout
+        connectTimeout,
+        readTimeout: 30000
       }
       try {
         const response = await CapacitorHttp.get(options)
@@ -726,7 +732,8 @@ export default {
         url,
         headers,
         data,
-        connectTimeout
+        connectTimeout,
+        readTimeout: 30000
       }
       const response = await CapacitorHttp.post(options)
       console.log('[ServerConnectForm] POST request response', response)
@@ -1077,6 +1084,8 @@ export default {
         headers: {
           Authorization: `Bearer ${serverConfig.token}`
         },
+        connectTimeout: 30000, // On iOS this is the limit for the whole request, so not shorter than readTimeout
+        readTimeout: 30000,
         serverConnectionConfig: serverConfig
       }
       const authRes = await this.$nativeHttp.post(`${serverConfig.address}/api/authorize`, null, nativeHttpOptions).catch((error) => {
