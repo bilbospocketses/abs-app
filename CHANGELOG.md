@@ -11,6 +11,10 @@ Entries below are quoted from `docs/PR_DESCRIPTION.md` where that file has a per
 ### Fixed
 
 - **fix: EPUB books open again** — a dependency update had moved `epubjs` from 0.3.93 to 0.4.2, an abandoned 2018 rewrite whose `ePub()` returns a Promise, so the reader failed before showing a page. Back on 0.3.93, and Dependabot's version updates skip 0.4.0 and later. A security update for `@xmldom/xmldom` can still propose 0.4.2, as the one that caused this did, so a PR like that has to be turned down by hand. The old `@xmldom/xmldom` 0.7 that 0.3.93 asks for is replaced by the maintained 0.8 line. No release shipped with the broken version. (`package.json`, `.github/dependabot.yml`)
+- **ci: Dependabot auto-merge runs again** — GitHub now blocks the `pull_request_target` trigger on public repositories by default, so every auto-merge run since 2026-12-11 failed at startup and green Dependabot PRs stayed open. The workflow now uses `pull_request` with the same explicit permissions. (`.github/workflows/dependabot-auto-merge.yml`)
+- **ci: auto-merge holds 0.x minor bumps for review** — `epubjs` 0.3 to 0.4 counted as a minor bump and merged on a green build although it broke the EPUB reader. A Dependabot PR now merges itself only when every package in it is a known patch bump, or a known minor bump of a 1.x or later version. Every new commit on a PR calls off an earlier decision to merge and is judged again; when a person pushes to the PR, reopens it or re-runs the check, merging that commit is left to a person. (`.github/workflows/dependabot-auto-merge.yml`)
+- **ci: every PR gets the required build check** — a PR that touched only `ios/` or `readme.md` skipped the build, so the required check never reported and the merge stayed blocked. (`.github/workflows/build-apk.yml`)
+- **ci: the release tag is no longer pasted into a shell script** — it now reaches the attestation workflow as an environment variable. (`.github/workflows/attest-release-apk.yml`)
 
 ### Changed
 

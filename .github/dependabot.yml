@@ -18,9 +18,9 @@
 # does not stop that update from moving another package. What catches those is the
 # auto-merge rule below. Cadence: weekly Monday 08:00 ET, capped at 5 open PRs/ecosystem.
 #
-# Auto-merge: .github/workflows/dependabot-auto-merge.yml enables --auto --squash
-# for patch/minor version bumps and ALL security updates on green CI; non-security
-# major version bumps are labeled needs-manual-review and left for a human.
+# Auto-merge: .github/workflows/dependabot-auto-merge.yml merges a PR on green CI when
+# every bump in it is a patch, or a minor of a 1.x or later version. Everything else,
+# security updates included, is labeled needs-manual-review and left for a human.
 
 version: 2
 updates:
