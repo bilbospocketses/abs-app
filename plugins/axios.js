@@ -1,18 +1,4 @@
 export default function ({ $axios, store }) {
-  // Renewals that are running, by server connection config id, to prevent multiple refresh attempts
-  const renewals = {}
-
-  // If the server refuses, only the request fails here. The next request through nativeHttp then signs out
-  const renewLogin = (serverConnectionConfig) => {
-    const id = serverConnectionConfig.id
-    if (!renewals[id]) {
-      renewals[id] = store.$nativeHttp.renewLogin(serverConnectionConfig, false).finally(() => {
-        delete renewals[id]
-      })
-    }
-    return renewals[id]
-  }
-
   $axios.onRequest((config) => {
     console.log('[Axios] Making request to ' + config.url)
     if (config.url.startsWith('http:') || config.url.startsWith('https:') || config.url.startsWith('capacitor:')) {
@@ -48,7 +34,8 @@ export default function ({ $axios, store }) {
 
       let newAccessToken = null
       try {
-        newAccessToken = await renewLogin(originalRequest.serverConnectionConfig)
+        // If the server refuses, only the request fails here. The next request through nativeHttp then signs out
+        newAccessToken = await store.$nativeHttp.renewLogin(originalRequest.serverConnectionConfig, false)
       } catch (refreshError) {
         console.error('Token refresh failed:', refreshError)
         return Promise.reject(error)

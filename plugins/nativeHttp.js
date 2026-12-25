@@ -106,31 +106,52 @@ export default function ({ store, $db, $socket }, inject) {
       return retryResponse.data
     },
 
+    /** The renewals that are running, by server connection config id */
+    renewals: {},
+
     /**
-     * Renews the login of one server
+     * Renews the login of one server. Callers at the same time share one renewal, a server may accept a refresh token only once
      * @param {{ id: string, address: string, version: string }} serverConnectionConfig
      * @param {boolean} [signOutIfRefused] - Whether to sign out from that server if it refuses the refresh token
      * @returns {Promise<string>} - Promise that resolves with the new access token, rejects if the login was not renewed
      */
     async renewLogin(serverConnectionConfig, signOutIfRefused = true) {
-      console.log('[nativeHttp] Attempting to refresh token...')
-
-      if (!serverConnectionConfig?.id) {
+      const id = serverConnectionConfig?.id
+      if (!id) {
         console.error('[nativeHttp] No server connection config ID available for token refresh')
         throw new Error('No server connection available')
       }
+
+      if (!this.renewals[id]) {
+        const signOutConfigs = []
+        const promise = this.renewSharedLogin(serverConnectionConfig, signOutConfigs).finally(() => {
+          delete this.renewals[id]
+        })
+        this.renewals[id] = { promise, signOutConfigs }
+      }
+      if (signOutIfRefused) this.renewals[id].signOutConfigs.push(serverConnectionConfig)
+      return this.renewals[id].promise
+    },
+
+    /**
+     * @param {{ id: string, address: string, version: string }} serverConnectionConfig
+     * @param {Object[]} signOutConfigs - Configs of the callers that want to sign out if the server refuses, more may join while this runs
+     * @returns {Promise<string>} - Promise that resolves with the new access token
+     */
+    async renewSharedLogin(serverConnectionConfig, signOutConfigs) {
+      console.log('[nativeHttp] Attempting to refresh token...')
 
       // Get refresh token from secure storage
       const refreshToken = await $db.getRefreshToken(serverConnectionConfig.id)
       if (!refreshToken) {
         console.error('[nativeHttp] No refresh token available')
-        if (signOutIfRefused) await this.handleRefreshFailure(serverConnectionConfig)
+        if (signOutConfigs.length) await this.handleRefreshFailure(serverConnectionConfig.id, signOutConfigs)
         throw new Error('No refresh token available')
       }
 
       const newTokens = await this.refreshAccessToken(refreshToken, serverConnectionConfig.address)
       if (!newTokens) {
-        // Another renewal or a new sign-in may have replaced the refused refresh token in the meantime, then use that login
+        // A renewal by the native app or a new sign-in may have replaced the refused refresh token in the meantime, then use that login
         const savedRefreshToken = await $db.getRefreshToken(serverConnectionConfig.id)
         if (savedRefreshToken && savedRefreshToken !== refreshToken) {
           const deviceData = await $db.getDeviceData()
@@ -139,7 +160,7 @@ export default function ({ store, $db, $socket }, inject) {
           throw new Error('Failed to refresh access token')
         }
 
-        if (signOutIfRefused) await this.handleRefreshFailure(serverConnectionConfig)
+        if (signOutConfigs.length) await this.handleRefreshFailure(serverConnectionConfig.id, signOutConfigs)
         throw new Error('Failed to refresh access token')
       }
 
@@ -231,20 +252,19 @@ export default function ({ store, $db, $socket }, inject) {
     /**
      * Handles a server refusing to renew its login. Signs out only if that server is the current one,
      * or the one being signed in to
-     * @param {{ id: string, address: string, version: string }} serverConnectionConfig
+     * @param {string} serverConnectionConfigId
+     * @param {Object[]} signOutConfigs - Configs of the callers that want to sign out
      * @returns {Promise} - Promise that resolves when logout is complete
      */
-    async handleRefreshFailure(serverConnectionConfig) {
+    async handleRefreshFailure(serverConnectionConfigId, signOutConfigs) {
       try {
-        const serverConnectionConfigId = serverConnectionConfig.id
-
         await $db.clearRefreshToken(serverConnectionConfigId).catch((error) => {
           console.error('[nativeHttp] Failed to clear refresh token:', error)
         })
 
         // The user may have switched servers or signed out since the request was made
         const currentId = store.getters['user/getServerConnectionConfigId']
-        const isActive = currentId ? currentId === serverConnectionConfigId : this.signingInTo === serverConnectionConfig
+        const isActive = currentId ? currentId === serverConnectionConfigId : signOutConfigs.includes(this.signingInTo)
         if (!isActive || this.isSigningInToOther(serverConnectionConfigId)) return
 
         console.log('[nativeHttp] Handling refresh failure - logging out user')
