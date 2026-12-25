@@ -61,7 +61,7 @@ const clamp = (value, min, max) => Math.min(Math.max(value, min), max)
 // Opening leaves no gap: Vue renders the reader in a microtask after the store flag is
 // set, so it is on the page before the next key event.
 // The fullscreen player is drawn over the reader. While it is up, it has the remote.
-function isReading() {
+export function isReading() {
   return isReaderOpen(tvContext.store) && !isPlayerFullscreen(tvContext.store)
 }
 
@@ -120,8 +120,11 @@ function syncFocus() {
   const layer = currentLayer()
   if (!layer.el) return
   const inLayer = owned && (layer.name === 'page' ? owned === layer.el : layer.el.contains(owned))
-  if (!inLayer) claim(defaultFocus(layer))
-  else if (document.activeElement !== owned) owned.focus({ preventScroll: true })
+  if (inLayer && document.activeElement === owned) return
+  if (inLayer) owned.focus({ preventScroll: true })
+  else claim(defaultFocus(layer))
+  // The list can be scrolled away from the row, by the user or by what took the focus
+  if (layer.name === 'modal' && layer.el.contains(owned)) revealRow(owned, 'auto')
 }
 
 const syncFocusSoon = () => setTimeout(syncFocus, 0)
@@ -299,6 +302,7 @@ function onOpen() {
   openerFingerprint = getElementFingerprint(opener)
   openedOn = currentPath()
   owned = null
+  lastScrollAt = 0
   pendingRestore = null
   // This watcher runs just before the reader is rendered
   Vue.nextTick(() => {

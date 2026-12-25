@@ -30,6 +30,7 @@ import {
   refocusAfterContentChange
 } from './focusEntry.js'
 import { applyTvFocusColor } from './focusColor.js'
+import { isReading } from './pageHandlers/readerNav.js'
 
 // Module-scope state shared between router hooks + focus-out handler.
 // (Not on tvContext because these are listener-internal coordination.)
@@ -408,8 +409,12 @@ function registerOverlayWatchers(store) {
     }
   )
 
-  // Whichever modal is on top now (mixins/modalState.js)
-  store.app?.$eventBus?.$on('top-modal-changed', () => enterOverlay(focusOpenModal, 350))
+  // Whichever modal is on top now (mixins/modalState.js). While a book is open,
+  // readerNav.js alone places the focus in it.
+  const focusUnlessReading = () => {
+    if (!isReading()) focusOpenModal()
+  }
+  store.app?.$eventBus?.$on('top-modal-changed', () => enterOverlay(focusUnlessReading, 350))
 }
 
 // Switching between grid and list view changes how many books are in a row
