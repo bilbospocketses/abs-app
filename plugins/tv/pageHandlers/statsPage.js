@@ -14,6 +14,9 @@ import { findHorizontalTarget } from '../spatialNav.js'
 import { focusFirstContentElement } from '../focusEntry.js'
 import { isFocusLost } from '../userActivity.js'
 
+// One timer for all presses: the page moves on for the ones before the last
+let lookTimer = null
+
 export function handleStatsPage(event, key, activeEl, statsPage) {
   const focusInStats = activeEl && activeEl !== document.body && statsPage.contains(activeEl)
   const focusInAppbar = activeEl && activeEl !== document.body && activeEl.closest('#appbar')
@@ -69,7 +72,8 @@ export function handleStatsPage(event, key, activeEl, statsPage) {
     statsPage.scrollBy({ top: key === 'ArrowDown' ? 150 : -150, behavior: getScrollBehavior() })
 
     // After scroll, find focusable elements and pick the best one
-    setTimeout(() => {
+    clearTimeout(lookTimer)
+    lookTimer = setTimeout(() => {
       // The user went somewhere else in the meantime (e.g. up to the appbar)
       if (!isFocusLost()) return
       const cr = statsPage.getBoundingClientRect()

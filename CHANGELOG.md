@@ -55,6 +55,7 @@ Found in a review of the TV navigation engine. The `fix(tv)` entries are TV-only
 - **fix(tv): going down right after opening another tab no longer loses the ring** — the page jumped back to the top under it. (`plugins/tv/listeners.js`)
 - **fix(tv): a quick move right after a window or the player opens or closes is no longer undone** — the ring jumped back to where it had been. (`plugins/tv/userActivity.js`, `listeners.js`, `index.js`, `overlayFocus.js`, `pageHandlers/playerNav.js`)
 - **fix(tv): the side menu keeps up with quick presses** — a move in the menu while it opened was undone, and OK right after closing it still pressed the button the ring had been on. (`plugins/tv/listeners.js`)
+- **fix(tv): on the Stats page, a quick change of direction ends on the right button** — a few quick presses of Down and then one of Up left the ring at the wrong end of the screen. (`plugins/tv/pageHandlers/statsPage.js`)
 - **perf(tv): faster key response on long pages** — with 500 podcast episodes, one key press now checks about 35 elements in detail instead of about 2,500. (`plugins/tv/visibility.js`, `spatialNav.js`)
 - **chore(tv): removed code that never ran** — the author page handler (`pageHandlers/authorPage.js`), and two saved focus fields that nothing read.
 
