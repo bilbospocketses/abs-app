@@ -979,14 +979,25 @@ export default {
       }
     },
     /**
+     * Finishes a sign-in. Never rejects, an error is shown in the form
+     *
      * @param {Object} payload - The server's answer to the login or authorize request
      * @param {Object} serverConfig - The config the request was made with
      */
-    async setUserAndConnection({ user, userDefaultLibraryId, serverSettings, ereaderDevices }, serverConfig) {
-      if (!user) {
+    async setUserAndConnection(payload, serverConfig) {
+      try {
+        await this.saveUserAndConnection(payload, serverConfig)
+      } catch (error) {
+        console.error('[ServerConnectForm] Failed to finish the login', error)
+        if (this.$nativeHttp.signingInTo === serverConfig) {
+          this.error = `Failed to finish the login (${error.message || error})`
+        }
+      } finally {
         this.$nativeHttp.endSignIn(serverConfig)
-        return
       }
+    },
+    async saveUserAndConnection({ user, userDefaultLibraryId, serverSettings, ereaderDevices }, serverConfig) {
+      if (!user || !serverSettings) throw new Error('Invalid answer from the server')
       // The user may have picked another server, gone back to the list or signed out in the meantime
       if (this.$nativeHttp.signingInTo !== serverConfig) return
 
@@ -1007,7 +1018,6 @@ export default {
         } else {
           // Detect if the connection config is using the old token. If so, force re-login
           if (serverConfig.token === user.token || user.isOldToken) {
-            this.$nativeHttp.endSignIn(serverConfig)
             this.setForceRelogin('oldAuthToken')
             return
           }
@@ -1048,7 +1058,6 @@ export default {
       this.$store.commit('user/setUser', user)
       this.$store.commit('user/setAccessToken', serverConnectionConfig.token)
       this.$store.commit('user/setServerConnectionConfig', serverConnectionConfig)
-      this.$nativeHttp.endSignIn(serverConfig)
 
       this.$socket.connect(serverConfig.address, serverConfig.token)
       this.$router.replace('/bookshelf')
