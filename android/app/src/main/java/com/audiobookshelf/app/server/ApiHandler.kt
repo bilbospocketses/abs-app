@@ -48,6 +48,17 @@ class ApiHandler(var ctx:Context) {
 
     // By server connection config id, for every ApiHandler of the app. Only touch it while holding its lock
     private val renewals = mutableMapOf<String, Renewal>()
+
+    /** Runs [action] now, or as soon as the renewal for that server has ended */
+    fun afterRenewal(serverConnectionConfigId: String, action: () -> Unit) {
+      synchronized(renewals) {
+        renewals[serverConnectionConfigId]?.let {
+          it.waiting.add { action() }
+          return
+        }
+      }
+      action()
+    }
   }
 
   private var defaultClient = OkHttpClient()

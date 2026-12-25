@@ -234,13 +234,16 @@ class AbsDatabase : Plugin() {
     val serverConnectionConfigId = call.getString("serverConnectionConfigId", "").toString()
 
     GlobalScope.launch(Dispatchers.IO) {
-      val refreshToken = secureStorage.getRefreshToken(serverConnectionConfigId)
-      if (refreshToken != null) {
-        val result = JSObject()
-        result.put("refreshToken", refreshToken)
-        call.resolve(result)
-      } else {
-        call.resolve()
+      // The page renews the login with it. A server may accept it only once, so not while it is being replaced
+      ApiHandler.afterRenewal(serverConnectionConfigId) {
+        val refreshToken = secureStorage.getRefreshToken(serverConnectionConfigId)
+        if (refreshToken != null) {
+          val result = JSObject()
+          result.put("refreshToken", refreshToken)
+          call.resolve(result)
+        } else {
+          call.resolve()
+        }
       }
     }
   }
