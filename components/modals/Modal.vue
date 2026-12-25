@@ -81,18 +81,13 @@ export default {
     },
     setShow() {
       this.setModalOpen()
-
-      document.body.appendChild(this.el)
       setTimeout(() => {
         this.content.style.transform = 'scale(1)'
       }, 10)
     },
     setHide() {
-      this.setModalClosed()
-
       this.content.style.transform = 'scale(0)'
-      this.el.remove()
-      this.removeModalOpenClass()
+      this.setModalClosed()
     },
     closeModalEvt() {
       console.log('Close modal event')

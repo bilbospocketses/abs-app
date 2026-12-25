@@ -26,7 +26,9 @@ The rects are read before any computed style (`getFocusableRects()` in `visibili
 
 ### Two key listeners
 
-- `handleKeyDownCapture` runs in the capture phase, before any element's own key handler. It swallows arrows and Enter meant for a page that is covered: with the ebook reader open (`showReader`), they do nothing; with the fullscreen player open and focus outside it, any of these keys puts focus on the player's `.play-btn`. It ignores the repeats of a held Enter (see *A held Enter* below). It also counts key presses (see *Who has the focus* below). Back is not touched, so it still closes the player or the reader.
+An open ebook comes before both: `readerNav.js` takes every key while it is open (see *Ebook Reader* below).
+
+- `handleKeyDownCapture` runs in the capture phase, before any element's own key handler. With the fullscreen player open and focus outside it, it swallows arrows and Enter and puts focus on the player's `.play-btn`, so the covered page never reacts. While a modal or the drawer is opening and focus is still behind it, Enter does nothing. It ignores the repeats of a held Enter (see *A held Enter* below). It also counts key presses (see *Who has the focus* below). Back is not touched, so it still closes the player.
 - `handleKeyDown` runs in the bubble phase and does the navigation. In a text field Left/Right (the caret) and Enter (submit, keyboard) are left to the browser, and so are Left/Right on a slider. Up/Down leave the field.
 
 ### A held Enter
@@ -48,7 +50,8 @@ Many focus moves happen on a timer: the refocus poll, the fingerprint restore, s
 | The route changed | Every pending focus move of the old page stops |
 | The user pressed a key and is on a real element | The poll and the restore stop, focus stays where the user put it |
 | The user pressed a key but focus is on `<body>` | The poll and the restore go on: there is nothing to take away |
-| A modal, the drawer, the fullscreen player or the reader is open, or a text field has focus | The poll stops |
+| A modal is open | The poll and the restore stop |
+| The drawer, the fullscreen player or the reader is open, or a text field has focus | The poll stops |
 | Content arrived late, but the user has pressed arrows since the Enter that asked for it | The poll does not start moving focus |
 | A server event reports new content while the user is on a card that is still there | The user stays on the card |
 
@@ -67,6 +70,13 @@ TV overlay/target detection uses dedicated `data-*` attributes rather than Tailw
 | `data-tv-target="checkbox"` | the visible box of `components/ui/Checkbox.vue` | the focus ring in `assets/css/tv-focus.css` |
 | `data-tv-target="modal-back"` | a back arrow inside a modal | `focusOpenModal()` and `recoverFocusInOverlay()` (`overlayFocus.js`), which never pick it as the first control |
 | `data-tv-target="play-button"` | primary Play `<ui-btn>` on item / episode / playlist / collection detail pages | `findPlayButton()` → `focusFirstContentElement()` (`focusEntry.js`) + redirect handler (`listeners.js`) |
+| `data-tv-overlay="reader"` | root of `components/readers/Reader.vue` (rendered only while a book is open) | `findReader()` in `utils/openReader.js` → `readerNav.js`, `focusEntry.js`, Back in `init.client.js` |
+| `data-tv-overlay="reader-toolbar"` | the reader's toolbar (bound to `showingToolbar` — present only while shown) | `readerNav.js`, `tv-focus.css` |
+| `data-tv-target="reader-scroll"` | scroll container of a reader without pages (`MobiReader.vue`); Up/Down scroll it | `readerNav.js` |
+| `data-tv-target="reader-info"` | the list in the comic info modal of `ComicReader.vue`; its rows can be taller than the list, so it jumps to a row instead of gliding | `readerNav.js` |
+| `data-tv-target="modal-close"` | close buttons of the reader's contents and settings modals, so focus starts on the first real row | `readerNav.js` |
+| `data-tv-group` | `components/ui/ToggleBtns.vue` root: its options count as one row | `readerNav.js` |
+| `data-tv-selected` | the chosen option in `ToggleBtns.vue` and `components/modals/Dialog.vue` | `readerNav.js` |
 
 When adding a new overlay or primary action that TV nav must find, add the documented `data-*` attribute rather than relying on a styling class.
 
@@ -205,7 +215,11 @@ When a modal or drawer opens, the currently focused element is pushed to `focusH
 
 When one modal closes and another opens in quick succession (e.g., ellipsis → More Info), a debounce timer prevents the focus history from being corrupted. The original pre-modal element is preserved.
 
-When both happen in the same tick (More menu → Add to Playlist), the second modal can open before the first one closes. `mixins/modalState.js` therefore keeps track of every open modal: `isModalOpen` and the `modal-open` class are cleared only when the last one closes. If another modal is still open, it emits `modal-swapped` on the event bus, and the engine focuses the first item of that modal.
+When both happen in the same tick (More menu → Add to Playlist), the second modal can open before the first one closes. `mixins/modalState.js` therefore keeps track of every open modal: `isModalOpen` and the `modal-open` class are cleared only when the last one closes. Whenever another modal is on top than before, it emits `top-modal-changed` on the event bus, and the engine focuses the first displayed item of that modal that is not a back arrow, unless the user has gone into it already. This is the only thing that gives a modal its first focus, except while a book is open: then the engine leaves it to `readerNav.js`. Do not rely on `isModalOpen` for it: the flag stays true when a modal opens over another one, or when one closes and another opens in the same tick.
+
+**The modal on top** is `findTopModal()` in `plugins/tv/selectors.js`: the last modal in `<body>` that is not closing. The engine and the ebook reader both use it; do not query `body > .modal` yourself. `FullscreenModal.vue` slides out for 250 ms and carries `data-modal-closing` during that time. It gives up the focus at once, so the next key goes to what is below it.
+
+The mixin also cleans up when a modal is destroyed while it is open, because its page or layout went away: the element leaves `<body>` at once, without the closing animation, and the flag and the class follow the same rule. The modal underneath only gets a new focus if the destroyed one had it. A modal that was never shown changes nothing.
 
 ### Inside an Open Overlay
 
@@ -224,6 +238,38 @@ An open dropdown is an overlay: the engine keeps Up/Down inside the list and tur
 When the focused element disappears or is disabled, `registerFocusOutHandler()` finds it a new place after 200 ms: the player if it is fullscreen, else the page's Play button, else the first content element. A Play button that is disabled because playback is starting is waited for. The recovery stays out of the way while an overlay is open or has just closed, because the overlay watchers restore focus themselves.
 
 If focus is on `<body>` anyway, Up/Down on Home and on detail pages focus the visible control closest to where focus was lost (`findNearestControl()`).
+
+---
+
+## Ebook Reader
+
+`plugins/tv/pageHandlers/readerNav.js`, registered by `registerReaderNav(store)` in `plugins/tv/index.js` **before** any other key listener. It does not go through `handleKeyDown`: while a book is open, a capture-phase `keydown` listener takes every key and stops it, so no other TV handler and no element on the hidden page sees one.
+
+"A book is open" is `isReaderOpen(store)` in `utils/openReader.js`: `store.state.showReader` is true **and** the reader is on the page. The Back handler in `init.client.js` uses the same check. Do not test the store flag alone: only the default layout has a `Reader`, so on `/connect` nothing could act on the key.
+
+### Keys
+
+The innermost open layer gets the key. `currentLayer()` works it out from the store and the `data-tv-*` hooks on every press; there is no separate state to go stale.
+
+| Layer | Left / Right | Up / Down | Enter | Back |
+|---|---|---|---|---|
+| Page | Previous / next page | Up opens the toolbar | Opens the toolbar | Closes the book |
+| Page (MOBI, no pages) | — | Scroll | Opens the toolbar | Closes the book |
+| Toolbar | Move between buttons | Down closes it | Activates | Closes the toolbar |
+| Modal (contents, settings, comic pages, comic info) | Change a slider or toggle | Move between rows, wrapping at the ends | Activates | Closes the modal |
+
+Page and toolbar actions are sent to `Reader.vue` as `ebook-remote` events on `$eventBus` (`next`, `prev`, `show-toolbar`, `hide-toolbar`). Back arrives through Capacitor's `backButton` in `init.client.js`, which emits `close-modal` or `close-ebook`; on TV, `Reader.vue` answers `close-ebook` by closing the toolbar first if it is open.
+
+Held keys: the general rule in `index.js` never sees a key while a book is open, so the reader has its own, with the same result: a held Enter acts once. Opening the toolbar does not go on to press its close button. The reader also drops the repeats of whichever key was held as the book closed, arrows included, so closing does not press Read again or move focus on the page. A held Left/Right turns one page per 300 ms.
+
+### Focus
+
+Exactly one element (`owned`) may have focus while a book is open: the reader root, a toolbar button or a modal row. Anything else that takes focus is corrected at once from `focusin` / `focusout` / window `blur`. That covers the native focus engine, and the focus-out and content-change timers in `listeners.js`, so none of those need to know about the reader. The first focus of a modal does: it checks `isReading()` and leaves the modal to the reader. A modal row that gets the focus is scrolled into view in its list.
+
+- **Iframes.** EPUB and MOBI pages are iframes. When one takes focus, key events go only to its own document. Focus is pulled back to the reader on window `blur`, and each iframe's document also has the reader's key listener, for a key that arrives before that. epubjs adds iframes as chapters load, so a `MutationObserver` finds them.
+- **Closing.** Focus returns to the element that opened the book, and is held there for one second or until the next key press, because recovery timers from a just-closed modal may still be running. If the page was redrawn meanwhile, the element's fingerprint is used. If the route has changed, neither is used. A modal that is still open after the book is gone keeps the focus.
+- **Layout change.** A new sign-in can replace the default layout while a book is open. `Reader.vue` then clears `showReader` as it is destroyed, and its open menus go with it (see *Modal Transitions*), so the sign-in page gets the remote.
+- **Fullscreen player.** It is drawn above the reader. While it is up, the reader steps aside: the player gets the keys, and Back closes the player before the book.
 
 ---
 

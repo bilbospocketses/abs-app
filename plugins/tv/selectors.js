@@ -20,6 +20,8 @@
  *   while the drawer is open (bound to its `show` state in SideDrawer.vue).
  * - [data-tv-overlay="dropdown"]    — the option list of a dropdown, present
  *   ONLY while it is open (components/ui/Dropdown.vue, MultiSelect.vue).
+ * - [data-modal-closing]           — a modal that is only sliding out. Set by
+ *   mixins/modalState.js, which also moves every open modal to the end of <body>.
  */
 
 // Every kind of card a content page can show.
@@ -35,6 +37,11 @@ export function findVisibleSideDrawer() {
 
 export function findOpenDropdown() {
   return document.querySelector('[data-tv-overlay="dropdown"]')
+}
+
+// The modal the user sees on top, or null when none is open.
+export function findTopModal() {
+  return Array.from(document.querySelectorAll('body > .modal:not([data-modal-closing])')).pop() || null
 }
 
 // The audio player, only while it covers the page.

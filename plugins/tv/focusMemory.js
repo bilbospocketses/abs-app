@@ -13,6 +13,7 @@
 import { tvContext } from './context.js'
 import { isVisible, getAllFocusable } from './visibility.js'
 import { findPageScrollContainer, scrollParentToReveal } from './scrollHelpers.js'
+import { findTopModal } from './selectors.js'
 import { takeCheckpoint, hasNavigatedSince, hasUserMovedSince } from './userActivity.js'
 
 // The key a page's focus is saved under: the URL the browser shows, including
@@ -117,7 +118,8 @@ function findByStructuralPath(path) {
 }
 
 // Resolves true when focus was restored, false when nothing was found, and null
-// when the restore was called off because the user left the page or moved focus.
+// when the restore was called off because the user left the page or moved focus, or
+// because a modal has opened.
 // After null the caller must leave focus alone.
 export function restoreFromFingerprint(fingerprint) {
   if (!fingerprint) return false
@@ -145,7 +147,7 @@ export function restoreFromFingerprint(fingerprint) {
     // Fast-poll first, then slow down for patient retries
     const retryDelay = () => attempts < 5 ? 250 : 500
     const tryRestore = () => {
-      if (hasNavigatedSince(checkpoint) || hasUserMovedSince(checkpoint)) {
+      if (hasNavigatedSince(checkpoint) || hasUserMovedSince(checkpoint) || findTopModal()) {
         resolve(null)
         return
       }

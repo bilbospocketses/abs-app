@@ -30,6 +30,7 @@ import {
   refocusAfterContentChange
 } from './focusEntry.js'
 import { applyTvFocusColor } from './focusColor.js'
+import { isReading } from './pageHandlers/readerNav.js'
 
 // Module-scope state shared between router hooks + focus-out handler.
 // (Not on tvContext because these are listener-internal coordination.)
@@ -383,8 +384,9 @@ function registerOverlayWatchers(store) {
     }
   )
 
-  // Track modal state with debouncing to handle rapid open/close transitions
-  // (e.g. "More Info" closes one modal and opens another in quick succession)
+  // Remember what had focus before the first modal, and go back to it after the last
+  // one. Debounced to handle rapid open/close transitions (e.g. "More Info" closes
+  // one modal and opens another in quick succession).
   let modalDebounceTimer = null
   let modalWasOpen = false
   store.watch(
@@ -395,11 +397,7 @@ function registerOverlayWatchers(store) {
         // First modal opening — save focus immediately
         modalWasOpen = true
         saveFocusBeforeOverlay()
-        enterOverlay(focusOpenModal, 350)
-      } else if (newVal && modalWasOpen) {
-        // Modal transition (one closed, another opened) — focus the new modal's first item
-        enterOverlay(focusOpenModal, 350)
-      } else {
+      } else if (!newVal) {
         // Modal closed — wait a beat to see if another opens immediately
         modalDebounceTimer = setTimeout(() => {
           if (!store.state.globals.isModalOpen) {
@@ -411,9 +409,12 @@ function registerOverlayWatchers(store) {
     }
   )
 
-  // A modal closed while another one stays open (e.g. "Add to Playlist" from the
-  // More menu). isModalOpen never changed, so the watcher above did not run.
-  store.app?.$eventBus?.$on('modal-swapped', () => enterOverlay(focusOpenModal, 350))
+  // Whichever modal is on top now (mixins/modalState.js). While a book is open,
+  // readerNav.js alone places the focus in it.
+  const focusUnlessReading = () => {
+    if (!isReading()) focusOpenModal()
+  }
+  store.app?.$eventBus?.$on('top-modal-changed', () => enterOverlay(focusUnlessReading, 350))
 }
 
 // Switching between grid and list view changes how many books are in a row
