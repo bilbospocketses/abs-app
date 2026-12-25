@@ -81,18 +81,13 @@ export default {
     },
     setShow() {
       this.setModalOpen()
-
-      document.body.appendChild(this.el)
       setTimeout(() => {
         this.content.style.transform = 'scale(1)'
       }, 10)
     },
     setHide() {
-      this.setModalClosed()
-
       this.content.style.transform = 'scale(0)'
-      this.el.remove()
-      this.removeModalOpenClass()
+      this.setModalClosed()
     },
     closeModalEvt() {
       console.log('Close modal event')
@@ -110,8 +105,6 @@ export default {
   },
   beforeDestroy() {
     this.$eventBus.$off('close-modal', this.closeModalEvt)
-    // An open modal sits in <body>, so it would outlive the page that opened it
-    if (this.show) this.setHide()
   }
 }
 </script>
