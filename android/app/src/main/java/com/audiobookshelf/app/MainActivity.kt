@@ -20,6 +20,7 @@ import com.anggrayudi.storage.SimpleStorageHelper
 import com.audiobookshelf.app.device.DeviceManager
 import com.audiobookshelf.app.managers.DbManager
 import com.audiobookshelf.app.managers.DownloadItemManager
+import com.audiobookshelf.app.player.PlayerListener
 import com.audiobookshelf.app.player.PlayerNotificationService
 import com.audiobookshelf.app.plugins.AbsAudioPlayer
 import com.audiobookshelf.app.plugins.AbsDatabase
@@ -41,6 +42,12 @@ class MainActivity : BridgeActivity() {
 
     // The activity in use, null once it is destroyed
     private var current: MainActivity? = null
+
+    /**
+     * On Android TV audio plays only while the app is open. In the background, where it stays for a
+     * download or a screen it opened, audio is paused. Phones and tablets may always play.
+     */
+    fun mayPlay(context: Context): Boolean = startedActivities > 0 || !DeviceManager.isAndroidTV(context)
 
     /** Closes the app on Android TV if it only stayed open to finish its downloads. */
     fun onDownloadsFinished(context: Context) {
@@ -192,9 +199,12 @@ class MainActivity : BridgeActivity() {
         // Closing now would lose the sign-in, the chosen folder or the download.
         Log.i(tag, "Staying open: waiting on an opened activity or a download")
         if (isPlayerNotificationServiceInitialized()) {
+          // This activity may be gone by the time the app closes, so save now. Before the pause,
+          // because that saves nothing if the last sync was less than a second ago.
+          val syncer = foregroundService.mediaProgressSyncer
+          syncer.saveBeforeExit()
           foregroundService.pause()
-          // This activity may be gone by the time the app closes
-          foregroundService.mediaProgressSyncer.saveBeforeExit()
+          if (syncer.listeningTimerRunning) PlayerListener.onPausedWhileBuffering(foregroundService)
         }
       } else {
         closeApp()
