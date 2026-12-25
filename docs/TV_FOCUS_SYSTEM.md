@@ -26,8 +26,18 @@ The rects are read before any computed style (`getFocusableRects()` in `visibili
 
 ### Two key listeners
 
-- `handleKeyDownCapture` runs in the capture phase, before any element's own key handler. It swallows arrows and Enter meant for a page that is covered: with the ebook reader open (`showReader`), they do nothing; with the fullscreen player open and focus outside it, any of these keys puts focus on the player's `.play-btn`. It also counts key presses (see *Who has the focus* below). Back is not touched, so it still closes the player or the reader.
+- `handleKeyDownCapture` runs in the capture phase, before any element's own key handler. It swallows arrows and Enter meant for a page that is covered: with the ebook reader open (`showReader`), they do nothing; with the fullscreen player open and focus outside it, any of these keys puts focus on the player's `.play-btn`. It ignores the repeats of a held Enter (see *A held Enter* below). It also counts key presses (see *Who has the focus* below). Back is not touched, so it still closes the player or the reader.
 - `handleKeyDown` runs in the bubble phase and does the navigation. In a text field Left/Right (the caret) and Enter (submit, keyboard) are left to the browser, and so are Left/Right on a slider. Up/Down leave the field.
+
+### A held Enter
+
+A held button on a remote sends the key again and again. One press is one action: `handleKeyDownCapture` drops every repeated Enter (`event.repeat`), whether the control has its own Enter handler, is a plain button or sits in a modal. No component needs its own check for this on TV.
+
+- A control that should go on while Enter is held gets `data-tv-repeat`: plus and minus of the playback speed and the sleep timers, and the jump and chapter buttons of the player.
+- Text fields keep the browser's behavior.
+- Repeats count only while focus is still where Enter went down (`tvContext.enterTarget`, `repeatsWhileHeld()` in `userActivity.js`), so a held OK never presses a control that the ring has just moved to.
+
+Two components have a check of their own, because it also helps a hardware keyboard without the `android-tv` class: play/pause (`AudioPlayer.vue`) and the button of `ui/Dropdown.vue`.
 
 ### Who has the focus: checkpoints
 
@@ -52,6 +62,7 @@ TV overlay/target detection uses dedicated `data-*` attributes rather than Tailw
 |---|---|---|
 | `data-tv-overlay="side-drawer"` | side-drawer panel in `components/app/SideDrawer.vue` (bound to `show` — present only while open) | `findVisibleSideDrawer()` → `getActiveOverlay()` (`overlayFocus.js`) + drawer-open watcher (`listeners.js`) |
 | `data-tv-overlay="dropdown"` | the option list in `components/ui/Dropdown.vue` and `MultiSelect.vue` (present only while an option can have the focus) | `findOpenDropdown()` → `getActiveOverlay()` (`overlayFocus.js`) + the Back handler in `plugins/init.client.js` |
+| `data-tv-repeat` | controls that act repeatedly while Enter is held (plus/minus, player jumps) | `repeatsWhileHeld()` (`userActivity.js`) |
 | `data-tv-target="play-button"` | primary Play `<ui-btn>` on item / episode / playlist / collection detail pages | `findPlayButton()` → `focusFirstContentElement()` (`focusEntry.js`) + redirect handler (`listeners.js`) |
 
 When adding a new overlay or primary action that TV nav must find, add the documented `data-*` attribute rather than relying on a styling class.
@@ -66,7 +77,7 @@ Anything with `@click` that is not a button or a link needs `tabindex="0"` to wo
 
 A back arrow inside a modal also gets `data-tv-target="modal-back"`, so that it can be reached but is never the first control to get focus.
 
-`ui/Checkbox.vue` is an invisible `<input type="checkbox">` inside a drawn box. The engine lets it take focus although its opacity is 0, switches it once per press of Enter, and `tv-focus.css` puts the ring on the box. A checkbox inside a row with `tabindex="0"` is not a stop of its own.
+`ui/Checkbox.vue` is an invisible `<input type="checkbox">` inside a drawn box. The engine lets it take focus although its opacity is 0, switches it on Enter, and `tv-focus.css` puts the ring on the box. A checkbox inside a row with `tabindex="0"` is not a stop of its own.
 
 ---
 
@@ -189,12 +200,11 @@ When both happen in the same tick (More menu → Add to Playlist), the second mo
 ### Inside an Open Overlay
 
 - When the focused control goes away (a list is replaced by a form) or is disabled, `recoverFocusInOverlay()` finds a new place at once: the neighbor of a disabled control, otherwise the first text field, otherwise the first control that is not a back arrow.
-- The repeats of a held Enter count only while focus is on the control that was pressed (`tvContext.enterTarget`). Without that, a held OK would press whatever control the ring moved to.
 - An overlay without any control in it (More Info) scrolls with Up/Down.
 
 ### Dropdown Lists
 
-An open dropdown is an overlay: the engine keeps Up/Down inside the list and turns Enter into a click. The component moves the focus itself, only when `isAndroidTv` is set: into the list when it opens, back to the button when it closes. Back emits `close-dropdown` before anything else is closed. A held Enter neither chooses an option nor opens the list again.
+An open dropdown is an overlay: the engine keeps Up/Down inside the list and turns Enter into a click. The component moves the focus itself, only when `isAndroidTv` is set: into the list when it opens, back to the button when it closes. Back emits `close-dropdown` before anything else is closed.
 
 `MultiSelect` opens its list when its text field gets focus, so there OK stays with the field (typing, keyboard). Down goes into the list, Enter switches an option on or off, Back returns to the field with the list closed.
 
