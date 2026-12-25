@@ -20,10 +20,10 @@ import { tvContext } from './context.js'
 import { isVisible, getAllFocusable } from './visibility.js'
 import { scrollParentToReveal } from './scrollHelpers.js'
 import { getElementFingerprint, restoreFromFingerprint, getPageKey, forgetPageFocus } from './focusMemory.js'
-import { saveFocusBeforeOverlay, restoreFocusAfterOverlay, recoverFocusInOverlay, focusOpenModal } from './overlayFocus.js'
+import { saveFocusBeforeOverlay, restoreFocusAfterOverlay, recoverFocusInOverlay, focusOpenModal, getActiveOverlay } from './overlayFocus.js'
 import { findFullscreenPlayer, findPlayButton, findVisibleSideDrawer } from './selectors.js'
 import { resetGridMemory } from './spatialNav.js'
-import { isFocusLost, takeCheckpoint, hasNavigatedSince } from './userActivity.js'
+import { isFocusLost, takeCheckpoint, hasNavigatedSince, hasPressedKeySince } from './userActivity.js'
 import {
   focusFirstContentElement,
   focusAfterPlayerClose,
@@ -351,6 +351,16 @@ function registerFocusOutHandler(store) {
   })
 }
 
+// Puts focus into an overlay that is opening, unless the user has moved it in there
+// already. A key press alone does not count: focus can still be behind the overlay.
+function enterOverlay(focusInside, delay) {
+  const checkpoint = takeCheckpoint()
+  setTimeout(() => {
+    if (hasPressedKeySince(checkpoint) && getActiveOverlay()?.contains(document.activeElement)) return
+    focusInside()
+  }, delay)
+}
+
 function registerOverlayWatchers(store) {
   // Side drawer open/close
   store.watch(
@@ -385,10 +395,10 @@ function registerOverlayWatchers(store) {
         // First modal opening — save focus immediately
         modalWasOpen = true
         saveFocusBeforeOverlay()
-        setTimeout(focusOpenModal, 350)
+        enterOverlay(focusOpenModal, 350)
       } else if (newVal && modalWasOpen) {
         // Modal transition (one closed, another opened) — focus the new modal's first item
-        setTimeout(focusOpenModal, 350)
+        enterOverlay(focusOpenModal, 350)
       } else {
         // Modal closed — wait a beat to see if another opens immediately
         modalDebounceTimer = setTimeout(() => {
@@ -403,7 +413,7 @@ function registerOverlayWatchers(store) {
 
   // A modal closed while another one stays open (e.g. "Add to Playlist" from the
   // More menu). isModalOpen never changed, so the watcher above did not run.
-  store.app?.$eventBus?.$on('modal-swapped', () => setTimeout(focusOpenModal, 350))
+  store.app?.$eventBus?.$on('modal-swapped', () => enterOverlay(focusOpenModal, 350))
 }
 
 // Switching between grid and list view changes how many books are in a row
@@ -423,6 +433,9 @@ function registerEventBusSubscribers(store) {
   // Fires when bookshelf content changes (after filter, sort, or data load, and
   // when the server adds or removes an author)
   store.app.$eventBus.$on('bookshelf-total-entities', () => {
+    // The new content can have another number of books in a row, and the user's old
+    // column means nothing in it
+    resetGridMemory()
     refocusAfterContentChange({ keepFocusedCard: true })
   })
   // TV focus ring color — apply current value, then react to user-settings broadcasts

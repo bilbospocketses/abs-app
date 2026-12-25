@@ -63,6 +63,8 @@ TV overlay/target detection uses dedicated `data-*` attributes rather than Tailw
 | `data-tv-overlay="side-drawer"` | side-drawer panel in `components/app/SideDrawer.vue` (bound to `show` — present only while open) | `findVisibleSideDrawer()` → `getActiveOverlay()` (`overlayFocus.js`) + drawer-open watcher (`listeners.js`) |
 | `data-tv-overlay="dropdown"` | the option list in `components/ui/Dropdown.vue` and `MultiSelect.vue` (present only while an option can have the focus) | `findOpenDropdown()` → `getActiveOverlay()` (`overlayFocus.js`) + the Back handler in `plugins/init.client.js` |
 | `data-tv-repeat` | controls that act repeatedly while Enter is held (plus/minus, player jumps) | `repeatsWhileHeld()` (`userActivity.js`) |
+| `data-tv-target="checkbox"` | the visible box of `components/ui/Checkbox.vue` | the focus ring in `assets/css/tv-focus.css` |
+| `data-tv-target="modal-back"` | a back arrow inside a modal | `recoverFocusInOverlay()` (`overlayFocus.js`), which never picks it as the first control |
 | `data-tv-target="play-button"` | primary Play `<ui-btn>` on item / episode / playlist / collection detail pages | `findPlayButton()` → `focusFirstContentElement()` (`focusEntry.js`) + redirect handler (`listeners.js`) |
 
 When adding a new overlay or primary action that TV nav must find, add the documented `data-*` attribute rather than relying on a styling class.
@@ -173,7 +175,7 @@ Shelf-grid cards encode their position in their id (`book-card-42` → absolute 
 - **Resting correction** — a `focusin` watcher in `listeners.js` re-asserts the intended column every 100 ms for ~2 s after a hijack, out-persisting the engine. Each tick no-ops once focus is already correct, only runs at rest (the keydown re-assert owns the column mid-scroll), and is time-boxed by `tvContext.lastVerticalNavAt` so it never overrides a deliberate first-card reset.
 - The geometric `findVerticalTarget` fallback (grid-exit ArrowUp → toolbar, non-shelf Authors flex-grid) **must not write `gridIntendedCol`** — doing so poisoned the intended column with the engine's hijacked column, which was the original bug.
 
-All grid state (`gridIntendedCol`, `lastGridIndex`, `lastGridPrefix`, `gridItemsPerRow`, `lastVerticalNavAt`, `gridCorrectionInterval`/`Until`) lives on `tvContext` and resets on route change and when the user switches between grid and list view (`resetGridMemory()`).
+All grid state (`gridIntendedCol`, `lastGridIndex`, `lastGridPrefix`, `gridItemsPerRow`, `lastVerticalNavAt`, `gridCorrectionInterval`/`Until`) lives on `tvContext` and resets on route change, when the user switches between grid and list view, and when the shelf gets new content: another library, sort or filter (`resetGridMemory()`).
 
 ---
 

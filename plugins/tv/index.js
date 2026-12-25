@@ -113,12 +113,6 @@ function dispatchKey(event) {
         refocusAfterClose()
         return
       }
-      // Close library modal (uses Vuex directly, not the modal base)
-      if (tvContext.store?.state?.libraries?.showModal) {
-        tvContext.store.commit('libraries/setShowModal', false)
-        refocusAfterClose()
-        return
-      }
     }
     return
   }
