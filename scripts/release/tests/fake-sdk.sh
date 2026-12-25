@@ -20,7 +20,6 @@ case "$*" in
     # timing: allow -- stands in for a server that never gets ready; the supervisor ends it, nothing waits for its time
     [ ! -e "$st/hang-server" ] || exec sleep "98760.$run_id"
     exec python3 -m http.server "$ANDROID_ADB_SERVER_PORT" --bind 127.0.0.1 --directory "$st" ;;
-  devices) echo 'List of devices attached'; exit ;;
 esac
 [ "$1 $2" = '-s emulator-5640' ] || { echo "wrong device: $*" >&2; exit 9; }
 shift 2

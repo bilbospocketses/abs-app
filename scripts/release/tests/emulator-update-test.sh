@@ -37,6 +37,11 @@ for tool in "$adb" "$emulator" "$avdmanager"; do [ -x "$tool" ] || die "not foun
 # and above 5585 only the server that ANDROID_ADB_SERVER_PORT names finds it, because the emulator reports to that one.
 port=5640
 serial="emulator-$port"
+port_is_open() { (: <"/dev/tcp/127.0.0.1/$1") 2>/dev/null; }
+# An emulator has its port and the next one. The test's adb server would not find one that is there already.
+for taken in "$port" $((port + 1)); do
+  if port_is_open "$taken"; then die "port $taken is in use, perhaps by another emulator; this test needs it"; fi
+done
 
 # Every image must be there before anything starts: a level that cannot run is a failure, not a skip.
 declare -A images
@@ -144,7 +149,6 @@ trap 'exit 130' INT TERM
 # It ignores USB devices and does not look for devices on the network. With ADB_EMU=0 it does not look for emulators on
 # ports 5555 to 5585 either, where it would find those of others. The test's own emulator reports to it.
 export ADB_MDNS_AUTO_CONNECT=0 ADB_EMU=0
-port_is_open() { (: <"/dev/tcp/127.0.0.1/$1") 2>/dev/null; }
 ANDROID_ADB_SERVER_PORT=5038
 while port_is_open "$ANDROID_ADB_SERVER_PORT"; do ANDROID_ADB_SERVER_PORT=$((ANDROID_ADB_SERVER_PORT + 1)); done
 export ANDROID_ADB_SERVER_PORT
@@ -155,8 +159,6 @@ until port_is_open "$ANDROID_ADB_SERVER_PORT"; do
   is_running "$server_pid" || die "the adb server did not start: $(tail -n 5 "$work/adb-server.log")"
   sleep 0.2
 done
-if "${supervise[@]}" 'adb devices' -- "$adb" devices | command grep -q "^$serial"; then die "$serial is already running"; fi
-check_stuck
 
 start_emulator() {
   local waited=0 version

@@ -11,7 +11,7 @@ set -uo pipefail
 scripts="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 . "$scripts/lib.sh"
 . "$scripts/tests/common.sh"
-EXPECTED_CASES=307
+EXPECTED_CASES=319
 
 work="$1"
 [ -n "$work" ] || die 'usage: run-tests.sh NEW_WORK_DIR'
@@ -759,6 +759,18 @@ setup() {
   "$here/setup-signing.sh" --old-keystore "$work/old/debug.keystore" --old-password-file "$work/old/password" \
     --old-cert "$old_cert" --backup "$1" --slug o/r
 }
+# same_backup NAME REASON FILE COMMAND...: a setup that is given the path of an existing backup. That file may be the only
+# readable copy of the release key, so no refusal may speak of deleting it, and it stays as it is.
+same_backup() {
+  local name="$1" reason="$2" existing="$3" before
+  shift 3
+  before="$(sha256sum "$existing" "$existing.certificates.env")" || die "no backup $existing"
+  refuses "$name" "$reason" "$@"
+  cp "$work/output" "$work/refused.output"
+  accepts 'it does not speak of deleting the backup' speaks_of_no_deletion
+  accepts 'and leaves the backup as it was' test "$(sha256sum "$existing" "$existing.certificates.env")" = "$before"
+}
+speaks_of_no_deletion() { [ -s "$work/refused.output" ] && ! command grep -iE 'delet|remov' "$work/refused.output"; }
 # The drive fails at the last moment, and the backup cannot even be removed.
 stuck="$disk/local/stuck/release-keys.tar.gpg"
 echo "$disk/local/stuck" >"$work/sync-fails"
@@ -773,11 +785,10 @@ no_claim() { ! command grep -F -e 'The keys are in the backup' -e 'with-signing-
 accepts 'it does not call the keys backed up, nor say how to finish' no_claim
 accepts 'and leaves no key and no private folder' nothing_left
 accepts 'nor anything on GitHub' test -z "$(find "$FAKE_GH" -name 'secret-*' -o -name variable)"
-refuses 'a second setup then says to delete that backup first' \
-  'If it said the backup is not proven, delete that file and its .certificates.env and run the setup again.' setup "$stuck"
+same_backup 'a second setup then says to give the backup another name' \
+  'If it said the backup is not proven, run the setup again with another name for --backup' "$stuck" setup "$stuck"
 chmod u+w "$disk/local/stuck"
-rm "$stuck" "$stuck.certificates.env"
-accepts 'and once both are deleted, the setup works' setup "$stuck"
+accepts 'and with another name the setup works' setup "$disk/local/stuck/second.tar.gpg"
 empty_github
 find "$disk/local/stuck" "$XDG_RUNTIME_DIR" -mindepth 1 -delete
 
@@ -797,6 +808,7 @@ github_has_new_key() {
 accepts 'GitHub has that key too' github_has_new_key
 refuses 'a second setup is refused once GitHub has a key' 'GitHub already has a signing key' setup "$disk/local/second.tar.gpg"
 accepts 'and makes no other key or backup' test ! -e "$disk/local/second.tar.gpg"
+same_backup 'with the path of the first backup it is refused for the same reason' 'GitHub already has a signing key' "$whole" setup "$whole"
 empty_github
 accepts 'the setup works with another GH_HOST left over' with_other_host can_swap setup "$disk/local/host.tar.gpg"
 accepts 'but sends the keys, and everything else, to github.com' only_github 5 ' secret set RELEASE_'
@@ -814,6 +826,8 @@ command grep 'with-signing-keys.sh --file' "$work/output" >"$work/finish.sh"
 rm "$FAKE_GH/no-RELEASE_NEW_KEYSTORE_B64"
 accepts 'GitHub then has some of the secrets' test "$(find "$FAKE_GH" -name 'secret-*' | wc -l)" -eq 2
 refuses 'a new setup is refused then' 'GitHub already has a signing key' setup "$disk/local/another.tar.gpg"
+same_backup 'and with the path of the first backup too' 'GitHub already has a signing key' "$disk/local/broken.tar.gpg" \
+  setup "$disk/local/broken.tar.gpg"
 refuses 'and so is another key' 'GitHub already has the key with certificate' "$here/set-github-secrets.sh" --dir "$work/keys" --slug o/r
 accepts 'the command it printed finishes the job' bash "$work/finish.sh"
 broken_key_is_there() {
@@ -854,13 +868,14 @@ cp -r "$here" "$work/pinned"
 printf 'OLD_CERT_SHA256=%s\nNEW_CERT_SHA256=%s\n' "$old_cert" "$new_cert" >"$work/pinned/certificates.env"
 pinned_setup() {
   "$work/pinned/setup-signing.sh" --old-keystore "$work/old/debug.keystore" --old-password-file "$work/old/password" \
-    --backup "$disk/local/pinned.tar.gpg" --slug o/r
+    --backup "${1:-$disk/local/pinned.tar.gpg}" --slug o/r
 }
 refuses 'a setup is refused once a release key is pinned' 'a release key already exists' without_memory pinned_setup
 no_second_key() {
   ! command grep -qE '(-genkeypair|gh secret set|gh api -X|gh variable set)' "$work/argv.log" && nothing_left && [ ! -e "$disk/local/pinned.tar.gpg" ]
 }
 accepts 'it makes no key and changes nothing on GitHub' no_second_key
+same_backup 'and with the path of an existing backup too' 'a release key already exists' "$whole" pinned_setup "$whole"
 pinned_secrets() { "$work/pinned/set-github-secrets.sh" --dir "$1" --slug o/r; }
 accepts 'the pinned key itself can be stored' pinned_secrets "$work/keys"
 (cd "$work/other-keys" && sha256sum "${KEY_FILES[@]}" >backup-verified)
@@ -1013,7 +1028,8 @@ ln -s "$work/android/build-tools" "$sdk/build-tools"
 run=0
 update_test() {
   run=$((run + 1))
-  ANDROID_HOME="$sdk" "$here/tests/emulator-update-test.sh" --work "$work/emulator-$run" --api 33 \
+  # Without an ADB_EMU from outside, or the case about it could not fail.
+  env -u ADB_EMU ANDROID_HOME="$sdk" "$here/tests/emulator-update-test.sh" --work "$work/emulator-$run" --api 33 \
     --from "$work/old-only.apk" --to "$work/good.apk"
 }
 no_leftovers() { gone 98760 && gone 98761 && gone 98762 && none_running "/sdk-$run_id/"; }
@@ -1033,6 +1049,29 @@ looks_for_none() {
   [ "$(cat "$sdk/state/adb-emu")" = 0 ]
 }
 accepts 'and its own adb server does not look for any' looks_for_none
+# An emulator has its port and the next one. Whoever has one of them already, the test stops before it starts anything.
+is_open() { (: <"/dev/tcp/127.0.0.1/$1") 2>/dev/null; }
+stops_for_taken_ports() {
+  local port taken pid status
+  read -r _ port _ <"$sdk/state/ports"
+  mkdir "$work/nothing" || return 1
+  for taken in "$port" $((port + 1)); do
+    ! is_open "$taken" || { echo "something else has port $taken"; return 1; }
+    python3 -m http.server "$taken" --bind 127.0.0.1 --directory "$work/nothing" >"$work/taken.log" 2>&1 &
+    pid=$!
+    until is_open "$taken"; do
+      kill -0 "$pid" 2>/dev/null || { cat "$work/taken.log"; return 1; }
+      sleep 0.1
+    done
+    update_test >"$work/taken.output" 2>&1
+    status=$?
+    kill "$pid"
+    wait "$pid"
+    cat "$work/taken.output"
+    [ "$status" -ne 0 ] && command grep -qF "port $taken is in use" "$work/taken.output" && [ ! -e "$work/emulator-$run" ] || return 1
+  done
+}
+accepts 'stops at once when either of its emulator ports is taken' stops_for_taken_ports
 touch "$sdk/state/stall-boot"
 # Only the program that must be found stuck gets a short window; every healthy one keeps the usual window.
 stuck_update_test() {
