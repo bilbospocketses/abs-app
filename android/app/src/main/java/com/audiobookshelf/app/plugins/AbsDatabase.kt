@@ -318,7 +318,8 @@ class AbsDatabase : Plugin() {
       if (savedSessions.isNotEmpty()) {
         apiHandler.sendSyncLocalSessions(savedSessions) { success, errorMsg ->
           if (!success) {
-            call.resolve(JSObject("{\"error\":\"$errorMsg\"}"))
+            // put() takes the name away if there is no text, and the page would take that for a success
+            call.resolve(JSObject().put("error", errorMsg ?: "Failed to send the saved sessions"))
           } else {
             AbsLogger.info("AbsDatabase", "syncLocalSessionsWithServer: Finished sending local playback sessions to server. Removing ${savedSessions.size} saved sessions.")
             // Remove all local sessions that were not saved again in the meantime
