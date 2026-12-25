@@ -119,6 +119,7 @@ export default {
       authMethods: [],
       oauth: {
         state: null,
+        server: null, // id and address of the server the state belongs to
         verifier: null,
         challenge: null,
         buttonText: 'Login with OpenID',
@@ -278,7 +279,8 @@ export default {
       }
 
       // First request that we want to do oauth/openid and get the URL which a browser window should open
-      const redirectUrl = await this.oauthRequest(this.serverConfig.address)
+      const server = { id: this.serverConfig.id, address: this.serverConfig.address }
+      const redirectUrl = await this.oauthRequest(server.address)
       if (!redirectUrl) {
         // error message handled by oauthRequest
         return
@@ -315,6 +317,7 @@ export default {
 
       // We need to verify if the state is the same later
       this.oauth.state = state
+      this.oauth.server = server
 
       const host = `${redirectUrl.protocol}//${redirectUrl.host}`
       const buildUrl = `${host}${redirectUrl.pathname}?response_type=code` + `&client_id=${encodeURIComponent(client_id)}&scope=${encodeURIComponent(scope)}&state=${encodeURIComponent(state)}` + `&redirect_uri=${encodeURIComponent(redirect_uri_param)}` + `&code_challenge=${encodeURIComponent(this.oauth.challenge)}&code_challenge_method=S256`
@@ -430,6 +433,13 @@ export default {
         if (this.oauth.state !== state) {
           console.warn(`[SSO] Wrong state returned by SSO Provider`)
           this.$toast.error(`SSO: The response from the SSO Provider was invalid (wrong state)`)
+          return
+        }
+
+        // The code only belongs to the server the login was started for
+        if (this.oauth.server?.id !== this.serverConfig.id || this.oauth.server?.address !== this.serverConfig.address) {
+          console.warn(`[SSO] Another server was picked since the login was started`)
+          this.$toast.error(`SSO: Another server was picked since the login was started`)
           return
         }
 
@@ -973,7 +983,10 @@ export default {
      * @param {Object} serverConfig - The config the request was made with
      */
     async setUserAndConnection({ user, userDefaultLibraryId, serverSettings, ereaderDevices }, serverConfig) {
-      if (!user) return
+      if (!user) {
+        this.$nativeHttp.endSignIn(serverConfig)
+        return
+      }
       // The user may have picked another server, gone back to the list or signed out in the meantime
       if (this.$nativeHttp.signingInTo !== serverConfig) return
 
