@@ -486,11 +486,15 @@ class PlayerNotificationService : MediaBrowserServiceCompat() {
 
     // The syncer may still have the book before this one, because it was played again while this one
     // was loading, or because Android Auto does not stop it. It would save this book's position for
-    // that one. A switch of the player keeps its session.
+    // that one. A switch of the player keeps its session. If the syncer is empty, because the page
+    // stopped it for a book that is not here yet, the listener still takes the old book for the one
+    // that plays: it would ignore the start of this one, and nothing of it would be saved. An old
+    // pause must not move the start back; ExoPlayer clears it with the seek below, a cast device not.
     val syncerSessionId = mediaProgressSyncer.currentSessionId
-    if (syncerSessionId != "" && syncerSessionId != playbackSession.id) {
-      mediaProgressSyncer.drop()
+    if (syncerSessionId != playbackSession.id) {
+      if (syncerSessionId != "") mediaProgressSyncer.drop()
       PlayerListener.lazyIsPlaying = false
+      PlayerListener.lastPauseTime = 0
     }
 
     if (mPlayer == currentPlayer) {
