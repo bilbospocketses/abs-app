@@ -20,8 +20,8 @@ import { tvContext } from './context.js'
 import { isVisible, getAllFocusable } from './visibility.js'
 import { scrollParentToReveal } from './scrollHelpers.js'
 import { getElementFingerprint, restoreFromFingerprint, getPageKey, forgetPageFocus } from './focusMemory.js'
-import { saveFocusBeforeOverlay, restoreFocusAfterOverlay, recoverFocusInOverlay, focusOpenModal } from './overlayFocus.js'
-import { findFullscreenPlayer, findPlayButton, findTopModal, findVisibleSideDrawer } from './selectors.js'
+import { saveFocusBeforeOverlay, restoreFocusAfterOverlay, recoverFocusInOverlay, focusOpenModal, getActiveOverlay } from './overlayFocus.js'
+import { findFullscreenPlayer, findPlayButton, findVisibleSideDrawer } from './selectors.js'
 import { resetGridMemory } from './spatialNav.js'
 import { isFocusLost, takeCheckpoint, hasNavigatedSince, hasPressedKeySince } from './userActivity.js'
 import {
@@ -351,6 +351,16 @@ function registerFocusOutHandler(store) {
   })
 }
 
+// Puts focus into an overlay that is opening, unless the user has moved it in there
+// already. A key press alone does not count: focus can still be behind the overlay.
+function enterOverlay(focusInside, delay) {
+  const checkpoint = takeCheckpoint()
+  setTimeout(() => {
+    if (hasPressedKeySince(checkpoint) && getActiveOverlay()?.contains(document.activeElement)) return
+    focusInside()
+  }, delay)
+}
+
 function registerOverlayWatchers(store) {
   // Side drawer open/close
   store.watch(
@@ -398,17 +408,8 @@ function registerOverlayWatchers(store) {
     }
   )
 
-  // Focus the first item of whichever modal is on top now (mixins/modalState.js), once
-  // it has opened. The user may have gone into it already, and then stays put.
-  let modalFocusTimer = null
-  store.app?.$eventBus?.$on('top-modal-changed', () => {
-    clearTimeout(modalFocusTimer)
-    const checkpoint = takeCheckpoint()
-    modalFocusTimer = setTimeout(() => {
-      if (hasPressedKeySince(checkpoint) && findTopModal()?.contains(document.activeElement)) return
-      focusOpenModal()
-    }, 350)
-  })
+  // Whichever modal is on top now (mixins/modalState.js)
+  store.app?.$eventBus?.$on('top-modal-changed', () => enterOverlay(focusOpenModal, 350))
 }
 
 // Switching between grid and list view changes how many books are in a row
