@@ -325,7 +325,8 @@ export default {
         height: window.innerHeight - this.readerHeightOffset,
         snap: true,
         manager: 'continuous',
-        flow: 'paginated'
+        flow: 'paginated',
+        allowPopups: true // without it, web links in a book do nothing
       })
 
       reader.book.ready.then(() => {
