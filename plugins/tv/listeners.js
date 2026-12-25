@@ -23,10 +23,11 @@ import { getElementFingerprint, restoreFromFingerprint, getPageKey, forgetPageFo
 import { saveFocusBeforeOverlay, restoreFocusAfterOverlay, recoverFocusInOverlay, focusOpenModal, getActiveOverlay } from './overlayFocus.js'
 import { findFullscreenPlayer, findPlayButton, findVisibleSideDrawer } from './selectors.js'
 import { resetGridMemory } from './spatialNav.js'
-import { isFocusLost, takeCheckpoint, hasNavigatedSince, hasPressedKeySince } from './userActivity.js'
+import { isFocusLost, takeCheckpoint, hasNavigatedSince, hasPressedKeySince, hasUserMovedSince, runUnlessUserMoves } from './userActivity.js'
 import {
   focusFirstContentElement,
   focusAfterPlayerClose,
+  focusFullscreenPlayer,
   refocusAfterContentChange
 } from './focusEntry.js'
 import { applyTvFocusColor } from './focusColor.js'
@@ -159,9 +160,13 @@ function registerRouterHooks(store) {
     // maintainer's restore has likely completed, to ensure we win the race.
     if (pendingScrollToTop) {
       pendingScrollToTop = false
+      const checkpoint = takeCheckpoint()
       const scrollToTop = () => {
         const sc = document.getElementById('bookshelf-wrapper')
-        if (sc) sc.scrollTop = 0
+        if (!sc || hasNavigatedSince(checkpoint)) return
+        // The user is already going through the new page
+        if (hasPressedKeySince(checkpoint) && (sc.contains(document.activeElement) || tvContext.verticalNavInProgress)) return
+        sc.scrollTop = 0
       }
       setTimeout(scrollToTop, 200)
       setTimeout(scrollToTop, 800)
@@ -196,7 +201,7 @@ function registerPlayerWatchers(store) {
       if (mutation.attributeName === 'class') {
         const sc = mutation.target
         if (sc.id === 'streamContainer' && !sc.classList.contains('fullscreen')) {
-          setTimeout(() => focusAfterPlayerClose(), 400)
+          runUnlessUserMoves(focusAfterPlayerClose, 400)
         }
       }
     }
@@ -245,15 +250,15 @@ function registerPlayerWatchers(store) {
             const playerContent = document.getElementById('playerContent')
             if (playerContent) playerContent.click()
             setTimeout(() => {
-              const playBtn = sc.querySelector('.play-btn')
-              if (playBtn) playBtn.focus({ preventScroll: true })
+              // Not if it was closed again or a window has opened over it
+              if (findFullscreenPlayer() === sc && !getActiveOverlay()) focusFullscreenPlayer(sc)
             }, 400)
           }
         }, 800)
       } else if (!newVal && oldVal) {
         // Player closed — unified restore via focusAfterPlayerClose (tries
         // the fingerprint saved above on playback-start, then falls back).
-        setTimeout(async () => {
+        runUnlessUserMoves(async () => {
           await focusAfterPlayerClose()
           // Scroll the focused element into view
           setTimeout(() => {
@@ -331,8 +336,9 @@ function registerFocusOutHandler(store) {
         return
       }
       playBtn.focus({ preventScroll: true })
-    } else {
-      focusFirstContentElement()
+    } else if (!focusFirstContentElement()) {
+      // Nothing there yet: the page is still loading (e.g. Home's local books)
+      refocusAfterContentChange()
     }
   }
 
@@ -362,6 +368,14 @@ function enterOverlay(focusInside, delay) {
   }, delay)
 }
 
+// Returns focus to where it was before the overlay, unless the user has moved on
+// since it began to close. On a new page the place remembered for it comes first.
+function leaveOverlay(checkpoint) {
+  const hasRememberedPlace = tvContext.fingerprintRestoreActive && (hasNavigatedSince(checkpoint) || !isFocusLost())
+  if (hasUserMovedSince(checkpoint)) tvContext.focusHistory.pop()
+  else if (!restoreFocusAfterOverlay() && !hasRememberedPlace) focusFirstContentElement()
+}
+
 function registerOverlayWatchers(store) {
   // Side drawer open/close
   store.watch(
@@ -369,7 +383,7 @@ function registerOverlayWatchers(store) {
     (newVal) => {
       if (newVal) {
         saveFocusBeforeOverlay()
-        setTimeout(() => {
+        enterOverlay(() => {
           const drawer = findVisibleSideDrawer()
           if (drawer) {
             const first = drawer.querySelector('button, a')
@@ -377,11 +391,14 @@ function registerOverlayWatchers(store) {
           }
         }, 300)
       } else {
-        setTimeout(() => {
-          if (!restoreFocusAfterOverlay()) focusFirstContentElement()
-        }, 300)
+        // The drawer only slides out of view, so focus would stay on a button in it
+        // that the user can no longer see
+        if (document.activeElement?.closest('[data-tv-overlay="side-drawer"]')) document.activeElement.blur()
+        const checkpoint = takeCheckpoint()
+        setTimeout(() => leaveOverlay(checkpoint), 300)
       }
-    }
+    },
+    { sync: true } // before the drawer is drawn again and loses its data-tv-overlay
   )
 
   // Remember what had focus before the first modal, and go back to it after the last
@@ -399,10 +416,11 @@ function registerOverlayWatchers(store) {
         saveFocusBeforeOverlay()
       } else if (!newVal) {
         // Modal closed — wait a beat to see if another opens immediately
+        const checkpoint = takeCheckpoint()
         modalDebounceTimer = setTimeout(() => {
           if (!store.state.globals.isModalOpen) {
             modalWasOpen = false
-            if (!restoreFocusAfterOverlay()) focusFirstContentElement()
+            leaveOverlay(checkpoint)
           }
         }, 400)
       }

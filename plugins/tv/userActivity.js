@@ -78,3 +78,12 @@ export function hasUserMovedSinceAction() {
 export function hasUserMovedSince(checkpoint) {
   return hasPressedKeySince(checkpoint) && !isFocusLost()
 }
+
+// For everything that places focus after a delay, while something opens or closes:
+// runs action, unless the user has moved on to another page or element by then.
+export function runUnlessUserMoves(action, delay) {
+  const checkpoint = takeCheckpoint()
+  setTimeout(() => {
+    if (!hasNavigatedSince(checkpoint) && !hasUserMovedSince(checkpoint)) action()
+  }, delay)
+}

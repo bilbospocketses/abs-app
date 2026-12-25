@@ -28,7 +28,7 @@ The rects are read before any computed style (`getFocusableRects()` in `visibili
 
 An open ebook comes before both: `readerNav.js` takes every key while it is open (see *Ebook Reader* below).
 
-- `handleKeyDownCapture` runs in the capture phase, before any element's own key handler. With the fullscreen player open and focus outside it, it swallows arrows and Enter and puts focus on the player's `.play-btn`, so the covered page never reacts. While a modal or the drawer is opening and focus is still behind it, Enter does nothing. It ignores the repeats of a held Enter (see *A held Enter* below). It also counts key presses (see *Who has the focus* below). Back is not touched, so it still closes the player.
+- `handleKeyDownCapture` runs in the capture phase, before any element's own key handler. With the fullscreen player open and focus outside it, it swallows arrows and Enter and puts focus on the player's `.play-btn`, so the covered page never reacts. While a modal or the drawer is opening and focus is still behind it, Enter does nothing and an arrow goes into it. It ignores the repeats of a held Enter (see *A held Enter* below). It also counts key presses (see *Who has the focus* below). Back is not touched, so it still closes the player.
 - `handleKeyDown` runs in the bubble phase and does the navigation. In a text field Left/Right (the caret) and Enter (submit, keyboard) are left to the browser, and so are Left/Right on a slider. Up/Down leave the field.
 
 ### A held Enter
@@ -43,12 +43,13 @@ Two components have a check of their own, because it also helps a hardware keybo
 
 ### Who has the focus: checkpoints
 
-Many focus moves happen on a timer: the refocus poll, the fingerprint restore, scroll-and-retry. Each takes a checkpoint when it starts (`takeCheckpoint()` in `userActivity.js`) and checks it before it acts. Any new timer that moves focus should do the same.
+Many focus moves happen on a timer: the refocus poll, the fingerprint restore, scroll-and-retry. Each takes a checkpoint when it starts (`takeCheckpoint()` in `userActivity.js`) and checks it before it acts. Any new timer that moves focus should do the same; `runUnlessUserMoves(action, delay)` does both for a single delayed move.
 
 | What happened since | Effect |
 |---|---|
 | The route changed | Every pending focus move of the old page stops |
 | The user pressed a key and is on a real element | The poll and the restore stop, focus stays where the user put it |
+| The user moved right after a window, the side menu or the player opened or closed | Focus is no longer taken to its usual place there |
 | The user pressed a key but focus is on `<body>` | The poll and the restore go on: there is nothing to take away |
 | A modal is open | The poll and the restore stop |
 | The drawer, the fullscreen player or the reader is open, or a text field has focus | The poll stops |
@@ -201,7 +202,7 @@ Authors follows the same rules as the shelves, the stop at the first row include
 
 ### Focus History Stack
 
-When a modal or drawer opens, the currently focused element is pushed to `focusHistory[]`. On close, the element is popped and re-focused. Supports nested overlays.
+When a modal or drawer opens, the currently focused element is pushed to `focusHistory[]`. On close, the element is popped and re-focused, unless the user has moved to another element since the overlay began to close (`leaveOverlay()` in `listeners.js`). Supports nested overlays.
 
 | Trigger | Overlay Type | Open Behavior | Close Behavior |
 |---|---|---|---|
@@ -210,6 +211,8 @@ When a modal or drawer opens, the currently focused element is pushed to `focusH
 | Hamburger menu (☰) | Side drawer (Vuex) | Save focus, focus first drawer item | Pop focus history, restore to hamburger |
 | Sleep timer / Chapters | Modal | Save focus, focus first option | Pop focus history, restore to player button. If that button is gone (the moon icon turns into the timer), focus the player's play button |
 | More Info (from ellipsis) | Modal → Modal transition | Debounced — keeps original focus saved | Pop returns to original ellipsis, not intermediate modal |
+
+The side drawer only slides out of view when it closes. It gives up the focus at once, so that OK does not press a button in it that is no longer in view.
 
 ### Modal Transitions
 
@@ -235,7 +238,7 @@ An open dropdown is an overlay: the engine keeps Up/Down inside the list and tur
 
 ### Focus-out Recovery
 
-When the focused element disappears or is disabled, `registerFocusOutHandler()` finds it a new place after 200 ms: the player if it is fullscreen, else the page's Play button, else the first content element. A Play button that is disabled because playback is starting is waited for. The recovery stays out of the way while an overlay is open or has just closed, because the overlay watchers restore focus themselves.
+When the focused element disappears or is disabled, `registerFocusOutHandler()` finds it a new place after 200 ms: the player if it is fullscreen, else the page's Play button, else the first content element. A Play button that is disabled because playback is starting is waited for. When the page has nothing to focus yet, `refocusAfterContentChange()` goes on looking for about six seconds, under its usual rules, so it stops when the user has moved, an overlay is open or the page has changed. The recovery stays out of the way while an overlay is open or has just closed, because the overlay watchers restore focus themselves.
 
 If focus is on `<body>` anyway, Up/Down on Home and on detail pages focus the visible control closest to where focus was lost (`findNearestControl()`).
 
@@ -280,7 +283,7 @@ When switching between top-level sections via the nav bar (e.g., Library → Aut
 1. Delete fingerprints for both source and destination pages
 2. Set `pendingScrollToTop = true`
 3. Clear `lastBookshelfScrollData` in Vuex (prevents LazyBookshelf from restoring old scroll position)
-4. In `afterEach`: scroll to top (twice, at 200ms and 800ms, to beat LazyBookshelf's restore race)
+4. In `afterEach`: scroll to top (twice, at 200ms and 800ms, to beat LazyBookshelf's restore race), unless the user has pressed a key and is in the new page's content by then
 5. `refocusAfterContentChange()` polls for the first card and focuses it
 
 ---

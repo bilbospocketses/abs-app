@@ -12,6 +12,7 @@
 
 import { findHorizontalTarget, findVerticalTarget } from '../spatialNav.js'
 import { focusAfterPlayerClose } from '../focusEntry.js'
+import { runUnlessUserMoves } from '../userActivity.js'
 
 export function handlePlayerNav(event, key, activeEl, streamContainer) {
   const isFullscreen = streamContainer.classList.contains('fullscreen')
@@ -27,7 +28,7 @@ export function handlePlayerNav(event, key, activeEl, streamContainer) {
     if (collapseSpan) collapseSpan.click()
     // Player closes — restore pre-playback fingerprint if one was saved,
     // else fall back to first content element.
-    setTimeout(() => focusAfterPlayerClose(), 500)
+    runUnlessUserMoves(focusAfterPlayerClose, 500)
     return true
   }
 

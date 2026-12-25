@@ -56,6 +56,8 @@ export function getFocusableRects(container, options = {}) {
     if (isCheckbox(el) && el.parentElement.closest('[tabindex="0"]')) return
     const rect = el.getBoundingClientRect()
     if (!isRectVisible(rect, options) || !isStyleVisible(el)) return
+    // Exclude a window that is only sliding out
+    if (el.closest('[data-modal-closing]')) return
     // Exclude links inside podcast episode descriptions (RSS feed content
     // with random URLs that aren't meaningful navigation targets on TV)
     if (el.tagName === 'A' && el.closest('.episode-subtitle, .description-container')) return
