@@ -56,8 +56,12 @@ class InternalDownloadManager(
                             // The body of an error answer is not the file
                             if (!it.isSuccessful) throw IOException("Server answered ${it.code}")
                             val responseBody = it.body ?: throw IOException("Response doesn't contain a file")
-                            val length: Long = it.header("Content-Length")?.toLongOrNull() ?: 0L
-                            writer.write(responseBody.byteStream(), length)
+                            val length = it.header("Content-Length")?.toLongOrNull()
+                            val written = writer.write(responseBody.byteStream(), length ?: 0L)
+                            // Over HTTP/2 an answer that ends too early looks like a complete one
+                            if (length != null && written != length) {
+                              throw IOException("Got $written of $length bytes")
+                            }
                           }
                           false
                         } catch (e: Exception) {
