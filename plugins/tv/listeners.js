@@ -333,8 +333,9 @@ function registerFocusOutHandler(store) {
         return
       }
       playBtn.focus({ preventScroll: true })
-    } else {
-      focusFirstContentElement()
+    } else if (!focusFirstContentElement()) {
+      // Nothing there yet: the page is still loading (e.g. Home's local books)
+      refocusAfterContentChange()
     }
   }
 

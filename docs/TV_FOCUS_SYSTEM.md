@@ -238,7 +238,7 @@ An open dropdown is an overlay: the engine keeps Up/Down inside the list and tur
 
 ### Focus-out Recovery
 
-When the focused element disappears or is disabled, `registerFocusOutHandler()` finds it a new place after 200 ms: the player if it is fullscreen, else the page's Play button, else the first content element. A Play button that is disabled because playback is starting is waited for. The recovery stays out of the way while an overlay is open or has just closed, because the overlay watchers restore focus themselves.
+When the focused element disappears or is disabled, `registerFocusOutHandler()` finds it a new place after 200 ms: the player if it is fullscreen, else the page's Play button, else the first content element. A Play button that is disabled because playback is starting is waited for. When the page has nothing to focus yet, `refocusAfterContentChange()` goes on looking for about six seconds, under its usual rules, so it stops when the user has moved, an overlay is open or the page has changed. The recovery stays out of the way while an overlay is open or has just closed, because the overlay watchers restore focus themselves.
 
 If focus is on `<body>` anyway, Up/Down on Home and on detail pages focus the visible control closest to where focus was lost (`findNearestControl()`).
 
