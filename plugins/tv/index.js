@@ -38,11 +38,21 @@ import { registerAllTvListeners } from './listeners.js'
 const navigationKeys = ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Enter']
 
 // Runs in the capture phase, before any element's own key handler, so that a
-// page hidden behind the fullscreen player never reacts, and a held Enter never
-// acts twice. While an ebook is open, readerNav.js takes the keys before this.
+// page hidden behind a modal, the drawer or the fullscreen player never reacts, and
+// a held Enter never acts twice. While an ebook is open, readerNav.js takes the keys
+// before this.
 function handleKeyDownCapture(event) {
   // One press of Enter is one action, however long it is held
   if (event.key === 'Enter' && event.repeat && !repeatsWhileHeld(document.activeElement)) {
+    event.preventDefault()
+    event.stopPropagation()
+    return
+  }
+
+  // A modal or the drawer has just opened and focus is still on something behind it.
+  // (Not for a dropdown: its button stays in view and closes it.)
+  const overlay = getActiveOverlay()
+  if (event.key === 'Enter' && overlay && overlay !== findOpenDropdown() && !overlay.contains(document.activeElement)) {
     event.preventDefault()
     event.stopPropagation()
     return
@@ -52,7 +62,7 @@ function handleKeyDownCapture(event) {
 
   // Focus was left behind the fullscreen player: bring it back instead of moving it
   const player = findFullscreenPlayer()
-  if (player && navigationKeys.includes(event.key) && !player.contains(document.activeElement) && !getActiveOverlay()) {
+  if (player && navigationKeys.includes(event.key) && !player.contains(document.activeElement) && !overlay) {
     event.preventDefault()
     event.stopPropagation()
     focusFullscreenPlayer(player)

@@ -28,7 +28,7 @@ The rects are read before any computed style (`getFocusableRects()` in `visibili
 
 An open ebook comes before both: `readerNav.js` takes every key while it is open (see *Ebook Reader* below).
 
-- `handleKeyDownCapture` runs in the capture phase, before any element's own key handler. With the fullscreen player open and focus outside it, it swallows arrows and Enter and puts focus on the player's `.play-btn`, so the covered page never reacts. It ignores the repeats of a held Enter (see *A held Enter* below). It also counts key presses (see *Who has the focus* below). Back is not touched, so it still closes the player.
+- `handleKeyDownCapture` runs in the capture phase, before any element's own key handler. With the fullscreen player open and focus outside it, it swallows arrows and Enter and puts focus on the player's `.play-btn`, so the covered page never reacts. While a modal or the drawer is opening and focus is still behind it, Enter does nothing. It ignores the repeats of a held Enter (see *A held Enter* below). It also counts key presses (see *Who has the focus* below). Back is not touched, so it still closes the player.
 - `handleKeyDown` runs in the bubble phase and does the navigation. In a text field Left/Right (the caret) and Enter (submit, keyboard) are left to the browser, and so are Left/Right on a slider. Up/Down leave the field.
 
 ### A held Enter

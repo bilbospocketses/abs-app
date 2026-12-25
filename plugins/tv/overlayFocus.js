@@ -103,11 +103,6 @@ export function handleOverlayNavigation(event, overlay) {
     // The element has its own Enter handler, which ran already. Clicking it as
     // well would run the action twice.
     if (event.defaultPrevented) return
-    // The overlay has just opened and focus is still on something below it
-    if (!overlay.contains(active)) {
-      event.preventDefault()
-      return
-    }
     // In a text field Enter submits the form or opens the keyboard
     if (isTextField(active)) return
     // Trigger a click on the focused element (modal items use @click, not @keydown)
