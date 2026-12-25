@@ -15,7 +15,6 @@ import com.fasterxml.jackson.core.json.JsonReadFeature
 import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
 import com.getcapacitor.*
 import com.getcapacitor.annotation.CapacitorPlugin
-import com.google.android.exoplayer2.Player
 import com.google.android.gms.cast.CastDevice
 import com.google.android.gms.common.ConnectionResult
 import com.google.android.gms.common.GoogleApiAvailability
@@ -270,22 +269,25 @@ class AbsAudioPlayer : Plugin() {
         syncer.stop {
           apiHandler.playLibraryItem(libraryItemId, episodeId, playItemRequestPayload) {
             if (it == null) {
-              // The book before plays on, so its progress must be saved again. Also while it buffers:
-              // PlayerListener ignores the start that follows.
+              // The book before is still in the player, so the syncer gets its session back. Only a book
+              // that really plays starts the timer: here, or in PlayerListener with the next start.
               Handler(Looper.getMainLooper()).post {
-                val player = playerNotificationService.currentPlayer
-                val stillPlaying = player.isPlaying ||
-                        (player.playWhenReady && player.playbackState == Player.STATE_BUFFERING)
                 if (sessionBefore != null &&
                         syncer.currentPlaybackSession == null &&
                         playerNotificationService.currentPlaybackSession?.id == sessionBefore.id
                 ) {
-                  if (stillPlaying) {
+                  val player = playerNotificationService.currentPlayer
+                  syncer.currentPlaybackSession = sessionBefore
+                  if (player.isPlaying) {
                     syncer.start(sessionBefore)
                   } else if (PlayerListener.lazyIsPlaying) {
-                    // Paused while it buffered, which PlayerListener has missed. The syncer is off
-                    // already, but without this the next start would be ignored too.
-                    PlayerListener.onPausedWhileBuffering(playerNotificationService)
+                    // It loads, or was paused while it loaded. The listener must not ignore the next start
+                    if (player.playWhenReady) {
+                      PlayerListener.lazyIsPlaying = false
+                      PlayerListener.lastPauseTime = 0 // an old pause must not move the start back
+                    } else {
+                      PlayerListener.onPausedWhileBuffering(playerNotificationService)
+                    }
                   }
                 }
               }
