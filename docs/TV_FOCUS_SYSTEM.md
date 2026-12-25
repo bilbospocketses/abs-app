@@ -183,7 +183,7 @@ All grid state (`gridIntendedCol`, `gridIntendedX`, `lastGridIndex`, `lastGridPr
 
 Authors and an author's own page show all their cards at once in a wrapping flex grid (`data-tv-grid`), with the last row centered. Their cards have no index in the id, and the ones in the last row are not in the columns of the other rows. `findWrappedVerticalTarget()` therefore takes the rows from the cards' own positions (`offsetTop`), not from what is on screen, and remembers the chosen column as a position: `tvContext.gridIntendedX`, the middle of the card. The rules for it are those of `gridIntendedCol`: set by Left/Right and on entering the grid, never by Up/Down.
 
-Authors follows the same rules as the shelves, the stop at the first row included. On an author's own page (`itemPage.js`) a held Up goes on past the first row and scrolls the biography back into view, and while the first book is still below the screen, Down scrolls through the biography. Home does not use this: its rows scroll sideways on their own, so there is no fixed column, and a held Up goes on to the bars.
+Authors follows the same rules as the shelves, the stop at the first row included. On an author's own page (`itemPage.js`) a held Up goes on past the first row and scrolls the biography back into view, and while the first book is still below the screen, Down scrolls through the biography. The Down that brings the first row onto the screen then shows it whole and leaves the focus there; the next one goes to the second row. Home does not use this: its rows scroll sideways on their own, so there is no fixed column, and a held Up goes on to the bars.
 
 ---
 
