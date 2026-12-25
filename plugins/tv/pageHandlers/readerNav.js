@@ -25,7 +25,8 @@
  *   [data-tv-selected]                  the chosen option of a list or group
  */
 
-import { findReader, isReaderOpen } from '@/utils/openReader'
+import Vue from 'vue'
+import { findReader, isPlayerFullscreen, isReaderOpen } from '@/utils/openReader'
 import { tvContext } from '../context.js'
 import { findScrollableParent } from '../scrollHelpers.js'
 import { focusFirstContentElement } from '../focusEntry.js'
@@ -40,11 +41,11 @@ const PAGE_REPEAT_MS = 300
 const HOLD_AFTER_CLOSE_MS = 1000
 
 let owned = null
-let opening = false
 let openedOn = null
 let opener = null
 let openerFingerprint = null
 let holdOpenerUntil = 0
+let pendingRestore = null
 let lastPageTurnAt = 0
 let lastHandledKey = null
 let scrollTarget = 0
@@ -57,11 +58,11 @@ const emit = (...args) => tvContext.store.app.$eventBus.$emit(...args)
 const currentPath = () => tvContext.store.app.router.currentRoute.fullPath
 const clamp = (value, min, max) => Math.min(Math.max(value, min), max)
 
-// `opening` covers the moment between the store flag and the reader being rendered.
+// Opening leaves no gap: Vue renders the reader in a microtask after the store flag is
+// set, so it is on the page before the next key event.
 // The fullscreen player is drawn over the reader. While it is up, it has the remote.
 function isReading() {
-  const { playerIsFullscreen, currentPlaybackSession } = getState()
-  return (opening || isReaderOpen(tvContext.store)) && !(playerIsFullscreen && currentPlaybackSession)
+  return isReaderOpen(tvContext.store) && !isPlayerFullscreen(tvContext.store)
 }
 
 // ── Layers ──
@@ -242,6 +243,7 @@ function onKeyDown(event) {
     } else {
       lastHandledKey = null
       holdOpenerUntil = 0
+      pendingRestore = null
     }
     return
   }
@@ -285,6 +287,7 @@ function watchFrame(frame) {
 }
 
 function watchFrames(reader) {
+  frameObserver?.disconnect()
   const scan = () => reader.querySelectorAll('iframe').forEach(watchFrame)
   frameObserver = new MutationObserver(scan)
   frameObserver.observe(reader, { childList: true, subtree: true })
@@ -299,31 +302,44 @@ function onOpen() {
   openerFingerprint = getElementFingerprint(opener)
   openedOn = currentPath()
   owned = null
-  opening = true
-  // The reader is rendered after this watcher runs
-  setTimeout(() => {
-    opening = false
-    const reader = findReader()
-    if (!reader) return
-    watchFrames(reader)
+  pendingRestore = null
+  // This watcher runs just before the reader is rendered
+  Vue.nextTick(() => {
+    if (!isReaderOpen(tvContext.store)) return
+    watchFrames(findReader())
     syncFocus()
-  }, 0)
+  })
+}
+
+function focusOpener() {
+  holdOpenerUntil = Date.now() + HOLD_AFTER_CLOSE_MS
+  opener.focus({ preventScroll: true })
+}
+
+// The page was redrawn behind the book, so the opener has to be found again. That takes
+// a moment: a key press, another book or another page in the meantime calls it off.
+async function restoreRedrawnOpener() {
+  const restore = {}
+  pendingRestore = restore
+  const restored = await restoreFromFingerprint(openerFingerprint)
+  if (pendingRestore !== restore || currentPath() !== openedOn) return
+  pendingRestore = null
+  if (restored) {
+    opener = document.activeElement
+    focusOpener()
+  } else if (restored === false) {
+    focusFirstContentElement()
+  }
 }
 
 function onClose() {
   frameObserver?.disconnect()
   frameObserver = null
   owned = null
-  opening = false
   const samePage = currentPath() === openedOn
-  if (samePage && opener && document.contains(opener)) {
-    holdOpenerUntil = Date.now() + HOLD_AFTER_CLOSE_MS
-    opener.focus({ preventScroll: true })
-  } else if (samePage && openerFingerprint) {
-    restoreFromFingerprint(openerFingerprint)
-  } else {
-    focusFirstContentElement()
-  }
+  if (samePage && opener && document.contains(opener)) focusOpener()
+  else if (samePage && openerFingerprint) restoreRedrawnOpener()
+  else focusFirstContentElement()
 }
 
 export function registerReaderNav(store) {

@@ -1014,6 +1014,8 @@ export default {
       console.log('[AudioPlayer] Before destroy closing playback')
       this.closePlayback()
     }
+    // The showFullscreen watcher no longer runs, and Back would look for a player that is gone
+    this.$store.commit('setPlayerFullscreen', false)
 
     this.forceCloseDropdownMenu()
     this.$eventBus.$off('minimize-player', this.minimizePlayerEvt)

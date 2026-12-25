@@ -1,5 +1,5 @@
-// The one test for "a book is open", used by the Back button (plugins/init.client.js)
-// and the TV remote (plugins/tv/pageHandlers/readerNav.js).
+// What covers the page: an open book, or the fullscreen player on top of it. The Back
+// button (plugins/init.client.js) and the TV remote (plugins/tv/*) must agree on both.
 
 /** @returns {Element | null} the element Reader.vue renders while a book is open */
 export function findReader() {
@@ -12,4 +12,9 @@ export function findReader() {
  */
 export function isReaderOpen(store) {
   return store.state.showReader && !!findReader()
+}
+
+/** The player is only there while something is loaded in it, whatever the flag says. */
+export function isPlayerFullscreen(store) {
+  return store.state.playerIsFullscreen && !!store.state.currentPlaybackSession
 }
