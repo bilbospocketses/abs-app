@@ -132,7 +132,7 @@ const syncFocusSoon = () => setTimeout(syncFocus, 0)
 function onFocusIn(event) {
   if (isReading()) {
     if (event.target !== owned) syncFocus()
-  } else if (Date.now() < holdOpenerUntil && event.target !== opener && document.contains(opener)) {
+  } else if (Date.now() < holdOpenerUntil && event.target !== opener && document.contains(opener) && !findTopModal()) {
     opener.focus({ preventScroll: true })
   }
 }
@@ -171,17 +171,30 @@ function handleToolbarKey(key, toolbar) {
   }
 }
 
-// Scroll the focused row into view inside its list. Rects are only compared with
-// each other, so this also works while the modal is still sliding in.
+// Distance from the top of the document in the layout. offsetTop alone only counts to
+// the offsetParent, which can lie inside or outside the list.
+function layoutTop(el) {
+  let top = el.offsetTop
+  for (let parent = el.offsetParent; parent; parent = parent.offsetParent) top += parent.offsetTop + parent.clientTop
+  return top
+}
+
+// Where a row lies in the content of its list. Taken from the layout, like the scroll
+// position: getBoundingClientRect is smaller while a modal is still growing (Modal.vue).
+function getRowBounds(row, list) {
+  const top = layoutTop(row) - layoutTop(list) - list.clientTop
+  return { top, bottom: top + row.offsetHeight }
+}
+
+// Scroll the focused row into view inside its list
 function revealRow(row, behavior) {
   const list = findScrollableParent(row)
   if (!list) return
-  const rowRect = row.getBoundingClientRect()
-  const listRect = list.getBoundingClientRect()
-  if (rowRect.top < listRect.top || rowRect.height > listRect.height) {
-    list.scrollBy({ top: rowRect.top - listRect.top - 8, behavior })
-  } else if (rowRect.bottom > listRect.bottom) {
-    list.scrollBy({ top: rowRect.bottom - listRect.bottom + 8, behavior })
+  const { top, bottom } = getRowBounds(row, list)
+  if (top < list.scrollTop || row.offsetHeight > list.clientHeight) {
+    list.scrollTo({ top: top - 8, behavior })
+  } else if (bottom > list.scrollTop + list.clientHeight) {
+    list.scrollTo({ top: bottom - list.clientHeight + 8, behavior })
   }
 }
 
@@ -189,12 +202,13 @@ function revealRow(row, behavior) {
 function scrollWithinTallRow(direction) {
   const list = findScrollableParent(owned)
   if (!list) return false
-  const rowRect = owned.getBoundingClientRect()
-  const listRect = list.getBoundingClientRect()
-  const hidden = direction > 0 ? rowRect.bottom - listRect.bottom : listRect.top - rowRect.top
-  if (rowRect.height <= listRect.height || hidden <= 1) return false
+  const { top, bottom } = getRowBounds(owned, list)
+  const before = list.scrollTop
+  const hidden = direction > 0 ? bottom - before - list.clientHeight : before - top
+  if (owned.offsetHeight <= list.clientHeight || hidden <= 1) return false
   list.scrollBy({ top: direction * Math.min(hidden + 8, list.clientHeight * 0.6), behavior: 'auto' })
-  return true
+  // Layout sizes are rounded: at the end of the list nothing moves, and focus goes on
+  return list.scrollTop !== before
 }
 
 function moveRow(modal, direction, repeat) {
@@ -337,10 +351,15 @@ function onClose() {
   frameObserver?.disconnect()
   frameObserver = null
   owned = null
-  const samePage = currentPath() === openedOn
-  if (samePage && opener && document.contains(opener)) focusOpener()
-  else if (samePage && openerFingerprint) restoreRedrawnOpener()
-  else focusFirstContentElement()
+  // This watcher runs just before the reader and its own modals are removed. A modal that
+  // is still there afterwards keeps the focus.
+  Vue.nextTick(() => {
+    if (findTopModal()) return
+    const samePage = currentPath() === openedOn
+    if (samePage && opener && document.contains(opener)) focusOpener()
+    else if (samePage && openerFingerprint) restoreRedrawnOpener()
+    else focusFirstContentElement()
+  })
 }
 
 export function registerReaderNav(store) {
