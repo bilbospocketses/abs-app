@@ -78,12 +78,14 @@ scripts/release/setup-signing.sh --old-keystore <old keystore> --old-password-fi
 
 Then commit the `NEW_CERT_SHA256` line it prints to `scripts/release/certificates.env`. Until that is merged, the workflow refuses every release tag.
 
-If it stops before the backup is written, nothing is lost: run it again. If it stops later, at GitHub, do not run it again. Finish from the backup, as often as needed; this also holds when you pressed Ctrl-C or closed the terminal:
+If it stops before the backup is written, nothing is lost: run it again. If it said the backup is not proven, run it again with another name for `--backup`, and leave the old file and its `.certificates.env` where they are until the new setup has said it is done. If a power cut left a backup without its `.certificates.env`, nothing was lost either: run the setup with another backup name. If it stops later, at GitHub, do not run it again. Finish from the backup, as often as needed; this also holds when you pressed Ctrl-C or closed the terminal:
 
 ```bash
 scripts/release/with-signing-keys.sh --file "$BACKUP" --certificates "$BACKUP.certificates.env" -- \
   scripts/release/set-github-secrets.sh --slug bilbospocketses/abs-app --dir
 ```
+
+If GitHub ever loses the keys, the backup is the only copy: keep it, and give GitHub the keys again with the same command.
 
 `$BACKUP.certificates.env` also holds the `NEW_CERT_SHA256` line. GitHub shows the same value as the variable `RELEASE_NEW_CERT_SHA256` of the environment `release`; the scripts use it to refuse any other key.
 
