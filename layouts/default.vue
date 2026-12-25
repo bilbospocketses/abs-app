@@ -21,7 +21,7 @@ import { AbsLogger } from '@/plugins/capacitor'
 export default {
   data() {
     return {
-      inittingLibraries: false,
+      inittingLibraries: null, // id of the server the libraries are being loaded from
       hasMounted: false,
       disconnectTime: 0,
       socketDisconnectedTime: 0,
@@ -30,6 +30,10 @@ export default {
     }
   },
   watch: {
+    serverConnectionConfigId(newVal, oldVal) {
+      // A sign-in from the connect page can finish after the user came back here, then nothing else loads the libraries
+      if (newVal && (oldVal || this.hasMounted)) this.initLibraries()
+    },
     networkConnected: {
       handler(newVal, oldVal) {
         if (!this.hasMounted) {
@@ -43,6 +47,9 @@ export default {
           } else if (!this.currentLibraryId) {
             this.initLibraries()
           } else {
+            // The list may not have arrived at the start
+            if (!this.$store.state.libraries.libraries.length) this.initLibraries()
+
             var timeSinceDisconnect = Date.now() - this.disconnectTime
             if (timeSinceDisconnect > 5000) {
               console.log('[default] Time since disconnect was', timeSinceDisconnect, 'sync with server')
@@ -96,6 +103,9 @@ export default {
     user() {
       return this.$store.state.user.user
     },
+    serverConnectionConfigId() {
+      return this.$store.getters['user/getServerConnectionConfigId']
+    },
     currentLibraryId() {
       return this.$store.state.libraries.currentLibraryId
     },
@@ -135,32 +145,45 @@ export default {
       if (this.attemptingConnection) {
         return
       }
+      // Stays set until this attempt has ended, so only one attempt runs at a time
       this.attemptingConnection = true
 
-      const deviceData = await this.$db.getDeviceData()
       let serverConfig = null
-      if (deviceData) {
-        this.$store.commit('globals/setHapticFeedback', deviceData.deviceSettings?.hapticFeedback)
+      try {
+        const deviceData = await this.$db.getDeviceData()
+        if (deviceData) {
+          this.$store.commit('globals/setHapticFeedback', deviceData.deviceSettings?.hapticFeedback)
 
-        if (deviceData.lastServerConnectionConfigId && deviceData.serverConnectionConfigs.length) {
-          serverConfig = deviceData.serverConnectionConfigs.find((scc) => scc.id == deviceData.lastServerConnectionConfigId)
+          if (deviceData.lastServerConnectionConfigId && deviceData.serverConnectionConfigs.length) {
+            serverConfig = deviceData.serverConnectionConfigs.find((scc) => scc.id == deviceData.lastServerConnectionConfigId)
+          }
         }
-      }
 
-      if (!serverConfig) {
-        // No last server config set
+        if (!serverConfig) {
+          // No last server config set
+          AbsLogger.info({ tag: 'default', message: 'attemptConnection: No last server config set' })
+          return
+        }
+
+        await this.connectToLastServer(serverConfig)
+      } catch (error) {
+        console.error('[default] attemptConnection failed', error)
+        AbsLogger.error({ tag: 'default', message: `attemptConnection: Failed (${serverConfig?.name}): ${error.message || error}` })
+      } finally {
+        this.$nativeHttp.endSignIn(serverConfig)
         this.attemptingConnection = false
-        AbsLogger.info({ tag: 'default', message: 'attemptConnection: No last server config set' })
-        return
       }
-
+    },
+    async connectToLastServer(serverConfig) {
       AbsLogger.info({ tag: 'default', message: `attemptConnection: Got server config, attempt authorize (${serverConfig.name})` })
+      this.$nativeHttp.signingInTo = serverConfig
 
       const nativeHttpOptions = {
         headers: {
           Authorization: `Bearer ${serverConfig.token}`
         },
         connectTimeout: 6000,
+        readTimeout: 30000, // Android waits forever for an answer without it, iOS only uses connectTimeout
         serverConnectionConfig: serverConfig
       }
       const authRes = await this.$nativeHttp.post(`${serverConfig.address}/api/authorize`, null, nativeHttpOptions).catch((error) => {
@@ -168,12 +191,11 @@ export default {
         return false
       })
 
-      if (!authRes) {
-        this.attemptingConnection = false
-        return
-      }
+      // The user may have signed in to another server or signed out in the meantime
+      if (!authRes || this.$nativeHttp.signingInTo !== serverConfig) return
 
       const { user, userDefaultLibraryId, serverSettings, ereaderDevices } = authRes
+      if (!user || !serverSettings) throw new Error('Invalid answer from the server')
       this.$store.commit('setServerSettings', serverSettings)
       this.$store.commit('libraries/setEReaderDevices', ereaderDevices)
 
@@ -181,16 +203,13 @@ export default {
         // Check if the server is using the new JWT auth and is still using an old token in the server config
         // If so, redirect to /connect and request to re-login
         if (serverConfig.token === user.token || user.isOldToken) {
-          this.attemptingConnection = false
           AbsLogger.info({ tag: 'default', message: `attemptConnection: Server is using new JWT auth but config is still using an old token (server version: ${serverSettings.version}) (${serverConfig.name})` })
           // Clear last server config
           await this.$store.dispatch('user/logout')
           this.$router.push(`/connect?error=oldAuthToken&serverConnectionConfigId=${serverConfig.id}`)
           return
         }
-
-        // Token may have been refreshed during the authorize call so refetch from store
-        serverConfig.token = this.$store.getters['user/getToken'] || serverConfig.token
+        // If the token was refreshed during the authorize call then nativeHttp.js updated it in serverConfig
       }
 
       // Set library - Use last library if set and available fallback to default user library
@@ -202,16 +221,17 @@ export default {
       }
       serverConfig.version = serverSettings.version
       const serverConnectionConfig = await this.$db.setServerConnectionConfig(serverConfig)
+      if (this.$nativeHttp.signingInTo !== serverConfig) return
 
       this.$store.commit('user/setUser', user)
       this.$store.commit('user/setAccessToken', serverConnectionConfig.token)
       this.$store.commit('user/setServerConnectionConfig', serverConnectionConfig)
+      this.$nativeHttp.endSignIn(serverConfig)
 
       this.$socket.connect(serverConnectionConfig.address, serverConnectionConfig.token)
 
       AbsLogger.info({ tag: 'default', message: `attemptConnection: Successful connection to last saved server config (${serverConnectionConfig.name})` })
       await this.initLibraries()
-      this.attemptingConnection = false
     },
     itemRemoved(libraryItem) {
       if (this.$route.name.startsWith('item')) {
@@ -224,16 +244,20 @@ export default {
       this.$toast.error('Socket connection error: ' + err.message)
     },
     async initLibraries() {
-      if (this.inittingLibraries) {
+      const serverId = this.serverConnectionConfigId
+      if (this.inittingLibraries === serverId) {
         return
       }
-      this.inittingLibraries = true
+      this.inittingLibraries = serverId
       await this.$store.dispatch('libraries/load')
 
-      AbsLogger.info({ tag: 'default', message: `initLibraries loading library ${this.currentLibraryName}` })
-      await this.$store.dispatch('libraries/fetch', this.currentLibraryId)
-      this.$eventBus.$emit('library-changed')
-      this.inittingLibraries = false
+      // If the user has switched servers in the meantime, the new server's own call does the rest
+      if (this.serverConnectionConfigId === serverId) {
+        AbsLogger.info({ tag: 'default', message: `initLibraries loading library ${this.currentLibraryName}` })
+        await this.$store.dispatch('libraries/fetch', this.currentLibraryId)
+      }
+      if (this.serverConnectionConfigId === serverId) this.$eventBus.$emit('library-changed')
+      if (this.inittingLibraries === serverId) this.inittingLibraries = null
     },
     async syncLocalSessions(isFirstSync) {
       if (!this.user) {

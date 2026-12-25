@@ -76,7 +76,7 @@ export default {
       }
     },
     user(newVal, oldVal) {
-      if ((newVal && !oldVal) || (!newVal && oldVal)) {
+      if (newVal?.id !== oldVal?.id) {
         console.log(`[categories] user changed so fetching categories`)
         this.fetchCategories()
       }
@@ -242,10 +242,13 @@ export default {
       console.log('[categories] Local shelves set', this.shelves.length, this.lastLocalFetch)
 
       if (isConnectedToServerWithInternet) {
-        const categories = await this.$nativeHttp.get(`/api/libraries/${this.currentLibraryId}/personalized?minified=1&include=rssfeed,numEpisodesIncomplete`, { connectTimeout: 10000 }).catch((error) => {
+        const libraryId = this.currentLibraryId
+        const categories = await this.$nativeHttp.get(`/api/libraries/${libraryId}/personalized?minified=1&include=rssfeed,numEpisodesIncomplete`, { connectTimeout: 10000 }).catch((error) => {
           console.error('[categories] Failed to fetch categories', error)
           return []
         })
+        // The user has switched the library or the server in the meantime, the shelves of the new one are loaded by a call of their own
+        if (this.currentLibraryId !== libraryId) return
         if (!categories.length) {
           // Failed to load categories so use local shelves
           console.warn(`[categories] Failed to get server categories so using local categories`)
