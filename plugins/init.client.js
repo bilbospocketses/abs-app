@@ -3,6 +3,7 @@ import vClickOutside from 'v-click-outside'
 import { App } from '@capacitor/app'
 import { Dialog } from '@capacitor/dialog'
 import { AbsFileSystem } from '@/plugins/capacitor'
+import { isPlayerFullscreen, isReaderOpen } from '@/utils/openReader'
 import { StatusBar, Style } from '@capacitor/status-bar'
 import { Clipboard } from '@capacitor/clipboard'
 import { Capacitor } from '@capacitor/core'
@@ -300,6 +301,11 @@ export default ({ store, app }, inject) => {
 
   // Android only
   App.addListener('backButton', async ({ canGoBack }) => {
+    // On Android TV an open dropdown list has the focus, so Back closes it first
+    if (document.querySelector('.android-tv [data-tv-overlay="dropdown"]')) {
+      eventBus.$emit('close-dropdown')
+      return
+    }
     if (store.state.showSideDrawer) {
       store.commit('setShowSideDrawer', false)
       return
@@ -308,18 +314,19 @@ export default ({ store, app }, inject) => {
       eventBus.$emit('close-modal')
       return
     }
-    if (store.state.showReader) {
+    // On TV the fullscreen player covers an open ebook, so it closes first
+    const isTV = document.documentElement.classList.contains('android-tv')
+    if (isReaderOpen(store) && !(isTV && isPlayerFullscreen(store))) {
       eventBus.$emit('close-ebook')
       return
     }
-    if (store.state.playerIsFullscreen) {
+    if (isPlayerFullscreen(store)) {
       eventBus.$emit('minimize-player')
       return
     }
     // On Android TV, if logged out and on Home, treat as exit regardless
     // of history depth — stale history entries from before logout should
     // not prevent the user from exiting.
-    const isTV = document.documentElement.classList.contains('android-tv')
     const isLoggedOut = !store.state.user?.user
     const isHome = window.location.pathname === '/' || window.location.pathname === '/bookshelf'
     if (!canGoBack || (isTV && isLoggedOut && isHome)) {

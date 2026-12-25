@@ -37,7 +37,10 @@ class InternalDownloadManager(
               Log.e(tag, "Download URL $loggedUrl is not valid", e)
               return finish(true)
             }
-    client.newCall(request)
+    // A file of a server saved with https is only loaded over https
+    val callClient =
+            if (request.isHttps) client.newBuilder().followSslRedirects(false).build() else client
+    callClient.newCall(request)
             .enqueue(
                     object : Callback {
                       override fun onFailure(call: Call, e: IOException) {

@@ -184,6 +184,26 @@ class AbsDatabase : Plugin() {
     }
   }
 
+  /** Saves a renewed login for a saved server, without making that server the current one */
+  @PluginMethod
+  fun updateServerConnectionTokens(call:PluginCall) {
+    val serverConnectionConfigId = call.getString("serverConnectionConfigId", "").toString()
+    val accessToken = call.getString("accessToken", "").toString()
+    val refreshToken = call.getString("refreshToken", "").toString()
+
+    GlobalScope.launch(Dispatchers.IO) {
+      val serverConnectionConfig = DeviceManager.getServerConnectionConfig(serverConnectionConfigId)
+      // The server may have been removed since the login was renewed
+      if (serverConnectionConfig != null && accessToken.isNotEmpty()) {
+        if (refreshToken.isNotEmpty()) secureStorage.storeRefreshToken(serverConnectionConfigId, refreshToken)
+        serverConnectionConfig.token = accessToken
+        DeviceManager.serverConnectionConfig?.takeIf { it.id == serverConnectionConfigId }?.token = accessToken
+        DeviceManager.dbManager.saveDeviceData(DeviceManager.deviceData)
+      }
+      call.resolve()
+    }
+  }
+
   @PluginMethod
   fun removeServerConnectionConfig(call:PluginCall) {
     GlobalScope.launch(Dispatchers.IO) {

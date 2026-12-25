@@ -14,7 +14,92 @@
 import { tvContext } from '../context.js'
 import { getScrollBehavior, scrollParentToReveal, findPageScrollContainer } from '../scrollHelpers.js'
 import { isVisible } from '../visibility.js'
-import { findHorizontalTarget, findVerticalTarget, findShelfVerticalTarget, rememberGridCol, rememberGridRow } from '../spatialNav.js'
+import { getActiveOverlay } from '../overlayFocus.js'
+import { findShelfCard, findWrappedCard } from '../selectors.js'
+import { findHorizontalTarget, findVerticalTarget, findShelfVerticalTarget, findWrappedVerticalTarget, findNearestControl, forgetPageScan, isInFirstGridRow, rememberGridCol, rememberGridRow } from '../spatialNav.js'
+import { isFocusLost, takeCheckpoint, hasPressedKeySince } from '../userActivity.js'
+
+// Suppress focusout recovery until callback has run. There is one timer for all
+// presses: a new Up/Down replaces the timer of the one before it, so an earlier
+// press can neither end the guard early nor move focus again later.
+function holdNavGuard(callback, delay) {
+  clearTimeout(tvContext.verticalNavTimeoutId)
+  tvContext.verticalNavInProgress = true
+  tvContext.verticalNavTimeoutId = setTimeout(() => {
+    tvContext.verticalNavInProgress = false
+    callback()
+  }, delay)
+}
+
+// Nothing has focus and the card it was on is not coming back: take the visible
+// card closest to where it was, so the user is never left without a focus ring.
+function focusNearestCard() {
+  if (getActiveOverlay()) return
+  const container = findPageScrollContainer()
+  const nearest = container && findNearestControl(container)
+  if (!nearest) return
+  const target = findShelfCard(nearest) || nearest
+  rememberGridRow(target)
+  target.focus({ preventScroll: true })
+  tvContext.lastFocusRect = target.getBoundingClientRect()
+}
+
+// The virtualizer may remount cards during scroll, which can drop focus.
+// Re-find and re-focus the target card after the scroll settles, and wait a
+// little longer if the card is not back yet.
+function refocusAfterSettle(targetId, delay = 500, retries = 4) {
+  holdNavGuard(() => {
+    if (!isFocusLost()) return
+    // Prefer the visible instance (stale orphans may share the same ID)
+    const matches = targetId ? Array.from(document.querySelectorAll('#' + tvContext.cssEscape(targetId))) : []
+    const refound = matches.find((m) => isVisible(m))
+    if (refound) {
+      refound.focus({ preventScroll: true })
+      tvContext.lastFocusRect = refound.getBoundingClientRect()
+    } else if (targetId && retries > 0) {
+      refocusAfterSettle(targetId, 250, retries - 1)
+    } else {
+      focusNearestCard()
+    }
+  }, delay)
+}
+
+// Move focus one row up or down. Returns the element that got focus, or null.
+function moveVertically(key) {
+  // Column-stable structural target first. It resolves the column from the
+  // remembered grid position when focus has dropped to <body> during
+  // virtualizer churn — exactly when the geometric finder sampled a
+  // half-rendered row and collapsed focus to column 1 / the last column.
+  // The wrapped grid of Authors has a finder of its own. Falls through to
+  // geometry for grid-exit moves (e.g. ArrowUp to the toolbar) and other pages;
+  // a not-yet-mounted target row takes the scroll-and-retry path in handleGridNav.
+  const shelfHit = findShelfVerticalTarget(key)
+  // Geometry can land on the play button inside a list-view card. Up/Down move
+  // between cards, so take the card.
+  const nearest = shelfHit ? shelfHit.card : findWrappedVerticalTarget(key) || findVerticalTarget(key)
+  const next = findShelfCard(nearest) || nearest
+  if (!next) return null
+
+  if (shelfHit) {
+    tvContext.lastGridIndex = shelfHit.index
+    tvContext.lastGridPrefix = shelfHit.prefix
+    tvContext.gridIntendedCol = shelfHit.col
+  } else if (!isFocusLost() && !findShelfCard(document.activeElement) && !findWrappedCard(document.activeElement)) {
+    // Coming into the grid from the toolbar or tab bar is a fresh choice of
+    // column, not a hijack
+    rememberGridCol(next)
+  } else {
+    // Geometry fallback: track the row anchor only — NEVER let a fallback
+    // (which may land on the engine's hijacked column) overwrite the
+    // intended column.
+    rememberGridRow(next)
+  }
+  tvContext.lastVerticalNavAt = Date.now()
+  next.focus({ preventScroll: true })
+  tvContext.lastFocusRect = next.getBoundingClientRect()
+  scrollParentToReveal(next)
+  return next
+}
 
 export function handleGridNav(event, key) {
   if (key === 'ArrowLeft' || key === 'ArrowRight') {
@@ -33,88 +118,42 @@ export function handleGridNav(event, key) {
 
   if (key === 'ArrowUp' || key === 'ArrowDown') {
     event.preventDefault()
+    // A held Up stops at the first row. Leaving the grid takes a fresh press, so
+    // that fast scrolling never runs on into the toolbar and the tab bar.
+    if (key === 'ArrowUp' && isInFirstGridRow()) {
+      if (event.repeat) return true
+      // The bars are only a target when the page is at its top, and after quick
+      // presses it is still on its way there. Finish that scroll first.
+      const container = findPageScrollContainer()
+      if (container?.scrollTop > 0) {
+        container.scrollTop = 0
+        forgetPageScan()
+      }
+    }
     // Guard: the virtualizer can't remove series/collection/playlist cards
     // (wrong ID prefix) so it re-appends them via appendChild, which briefly
     // detaches the focused element.  Suppress focusout recovery during scroll.
     tvContext.verticalNavInProgress = true
-    const clearNavGuard = () => { tvContext.verticalNavInProgress = false }
-    // Column-stable structural target first. It resolves the column from the
-    // remembered grid position when focus has dropped to <body> during
-    // virtualizer churn — exactly when the geometric finder sampled a
-    // half-rendered row and collapsed focus to column 1 / the last column.
-    // Falls through to geometry for grid-exit moves (e.g. ArrowUp to the
-    // toolbar) and non-shelf pages; a not-yet-mounted target row takes the
-    // scroll-and-retry path below.
-    const shelfHit = findShelfVerticalTarget(key)
-    const next = shelfHit ? shelfHit.card : findVerticalTarget(key)
+    const next = moveVertically(key)
     if (next) {
-      if (shelfHit) {
-        tvContext.lastGridIndex = shelfHit.index
-        tvContext.lastGridPrefix = shelfHit.prefix
-        tvContext.gridIntendedCol = shelfHit.col
-      } else {
-        // Geometry fallback: track the row anchor only — NEVER let a fallback
-        // (which may land on the engine's hijacked column) overwrite the
-        // intended column.
-        rememberGridRow(next)
-      }
-      tvContext.lastVerticalNavAt = Date.now()
-      const targetId = next.id
-      next.focus({ preventScroll: true })
-      tvContext.lastFocusRect = next.getBoundingClientRect()
-      scrollParentToReveal(next)
-      // The virtualizer may remount cards during scroll, which can drop focus.
-      // Re-find and re-focus the target card after the scroll settles.
-      if (targetId) {
-        setTimeout(() => {
-          try {
-            if (!document.activeElement || document.activeElement === document.body) {
-              // Prefer the visible instance (stale orphans may share the same ID)
-              const matches = Array.from(document.querySelectorAll('#' + tvContext.cssEscape(targetId)))
-              const refound = matches.find((m) => isVisible(m))
-              if (refound) {
-                refound.focus({ preventScroll: true })
-                tvContext.lastFocusRect = refound.getBoundingClientRect()
-              }
-            }
-          } finally {
-            clearNavGuard()
-          }
-        }, 500)
-      } else {
-        setTimeout(clearNavGuard, 500)
-      }
-    } else {
-      // Virtualized rows — scroll to trigger rendering, then retry
-      const scrollContainer = document.getElementById('bookshelf-wrapper') || findPageScrollContainer()
-      if (scrollContainer) {
-        const scrollAmount = key === 'ArrowDown' ? 240 : -240
-        scrollContainer.scrollBy({ top: scrollAmount, behavior: getScrollBehavior() })
-        setTimeout(() => {
-          try {
-            const retryHit = findShelfVerticalTarget(key)
-            const retryTarget = retryHit ? retryHit.card : findVerticalTarget(key)
-            if (retryTarget) {
-              if (retryHit) {
-                tvContext.lastGridIndex = retryHit.index
-                tvContext.lastGridPrefix = retryHit.prefix
-                tvContext.gridIntendedCol = retryHit.col
-              } else {
-                rememberGridRow(retryTarget)
-              }
-              tvContext.lastVerticalNavAt = Date.now()
-              retryTarget.focus({ preventScroll: true })
-              tvContext.lastFocusRect = retryTarget.getBoundingClientRect()
-              scrollParentToReveal(retryTarget)
-            }
-          } finally {
-            clearNavGuard()
-          }
-        }, 500)
-      } else {
-        clearNavGuard()
-      }
+      refocusAfterSettle(next.id)
+      return true
     }
+    // Virtualized rows — scroll to trigger rendering, then retry
+    const scrollContainer = findPageScrollContainer()
+    if (!scrollContainer) {
+      holdNavGuard(() => {}, 0)
+      return true
+    }
+    const scrollAmount = key === 'ArrowDown' ? 240 : -240
+    scrollContainer.scrollBy({ top: scrollAmount, behavior: getScrollBehavior() })
+    const checkpoint = takeCheckpoint()
+    holdNavGuard(() => {
+      if (hasPressedKeySince(checkpoint)) return
+      const retryTarget = moveVertically(key)
+      if (retryTarget) refocusAfterSettle(retryTarget.id)
+      else if (isFocusLost()) focusNearestCard()
+    }, 500)
     return true
   }
 
