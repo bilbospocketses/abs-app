@@ -203,7 +203,9 @@ When a modal or drawer opens, the currently focused element is pushed to `focusH
 
 When one modal closes and another opens in quick succession (e.g., ellipsis → More Info), a debounce timer prevents the focus history from being corrupted. The original pre-modal element is preserved.
 
-When both happen in the same tick (More menu → Add to Playlist), the second modal can open before the first one closes. `mixins/modalState.js` therefore keeps track of every open modal: `isModalOpen` and the `modal-open` class are cleared only when the last one closes. If another modal is still open, it emits `modal-swapped` on the event bus, and the engine focuses the first item of that modal.
+When both happen in the same tick (More menu → Add to Playlist), the second modal can open before the first one closes. `mixins/modalState.js` therefore keeps track of every open modal: `isModalOpen` and the `modal-open` class are cleared only when the last one closes. When a modal opens or closes while another one stays open, it emits `modal-swapped` on the event bus, and the engine focuses the first item of the modal on top, unless the user has moved in the meantime.
+
+**The modal on top** is `findTopModal()` in `plugins/tv/selectors.js`: the last modal in `<body>` that is not closing. The engine and the ebook reader both use it; do not query `body > .modal` yourself. `FullscreenModal.vue` slides out for 250 ms and carries `data-modal-closing` during that time. It gives up the focus at once, so the next key goes to what is below it.
 
 The mixin also cleans up when a modal is destroyed while it is open, because its page or layout went away: the element leaves `<body>` at once, without the closing animation, and the flag and the class follow the same rule. The modal underneath only gets a new focus if the destroyed one had it. A modal that was never shown changes nothing.
 

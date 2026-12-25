@@ -23,7 +23,7 @@ import { getElementFingerprint, restoreFromFingerprint, getPageKey, forgetPageFo
 import { saveFocusBeforeOverlay, restoreFocusAfterOverlay, recoverFocusInOverlay, focusOpenModal } from './overlayFocus.js'
 import { findFullscreenPlayer, findPlayButton, findVisibleSideDrawer } from './selectors.js'
 import { resetGridMemory } from './spatialNav.js'
-import { isFocusLost, takeCheckpoint, hasNavigatedSince } from './userActivity.js'
+import { isFocusLost, takeCheckpoint, hasNavigatedSince, hasUserMovedSince } from './userActivity.js'
 import {
   focusFirstContentElement,
   focusAfterPlayerClose,
@@ -401,9 +401,15 @@ function registerOverlayWatchers(store) {
     }
   )
 
-  // A modal closed while another one stays open (e.g. "Add to Playlist" from the
-  // More menu). isModalOpen never changed, so the watcher above did not run.
-  store.app?.$eventBus?.$on('modal-swapped', () => setTimeout(focusOpenModal, 350))
+  // Another modal is on top now, while one stayed open all along (e.g. "Add to
+  // Playlist" from the More menu). isModalOpen never changed, so the watcher above
+  // did not run.
+  store.app?.$eventBus?.$on('modal-swapped', () => {
+    const checkpoint = takeCheckpoint()
+    setTimeout(() => {
+      if (!hasUserMovedSince(checkpoint)) focusOpenModal()
+    }, 350)
+  })
 }
 
 // Switching between grid and list view changes how many books are in a row

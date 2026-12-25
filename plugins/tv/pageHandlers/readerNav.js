@@ -29,6 +29,7 @@ import Vue from 'vue'
 import { findReader, isPlayerFullscreen, isReaderOpen } from '@/utils/openReader'
 import { tvContext } from '../context.js'
 import { findScrollableParent } from '../scrollHelpers.js'
+import { findTopModal } from '../selectors.js'
 import { focusFirstContentElement } from '../focusEntry.js'
 import { getElementFingerprint, restoreFromFingerprint } from '../focusMemory.js'
 
@@ -53,7 +54,6 @@ let lastScrollAt = 0
 let frameObserver = null
 const watchedFrames = new WeakSet()
 
-const getState = () => tvContext.store.state
 const emit = (...args) => tvContext.store.app.$eventBus.$emit(...args)
 const currentPath = () => tvContext.store.app.router.currentRoute.fullPath
 const clamp = (value, min, max) => Math.min(Math.max(value, min), max)
@@ -68,11 +68,8 @@ function isReading() {
 // ── Layers ──
 
 function currentLayer() {
-  if (getState().globals.isModalOpen) {
-    // The newest modal is last; one that is still animating out may precede it
-    const modal = Array.from(document.querySelectorAll('body > .modal')).pop()
-    if (modal) return { name: 'modal', el: modal }
-  }
+  const modal = findTopModal()
+  if (modal) return { name: 'modal', el: modal }
   const reader = findReader()
   const toolbar = reader?.querySelector('[data-tv-overlay="reader-toolbar"]')
   if (toolbar) return { name: 'toolbar', el: toolbar }
@@ -353,6 +350,7 @@ export function registerReaderNav(store) {
     (isOpen) => (isOpen ? onOpen() : onClose())
   )
   store.watch((state) => state.globals.isModalOpen, syncFocusSoon)
+  store.app.$eventBus.$on('modal-swapped', syncFocusSoon)
   store.watch((state) => state.playerIsFullscreen, syncFocusSoon)
   // Back closes the toolbar without a key press reaching onKeyDown
   store.app.$eventBus.$on('close-ebook', syncFocusSoon)

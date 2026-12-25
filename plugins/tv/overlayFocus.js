@@ -8,7 +8,7 @@
 
 import { tvContext } from './context.js'
 import { getAllFocusable } from './visibility.js'
-import { findOpenDropdown, findVisibleSideDrawer } from './selectors.js'
+import { findOpenDropdown, findTopModal, findVisibleSideDrawer } from './selectors.js'
 import { findNearestControl } from './spatialNav.js'
 import { isFocusLost, isTextField, usesHorizontalKeys } from './userActivity.js'
 
@@ -47,7 +47,7 @@ function makeOptionsFocusable(list) {
  * Returns the overlay element if found, null otherwise.
  *
  * Detection methods:
- * 1. modal-open class on <html> (set by modals-modal base component via Vuex)
+ * 1. The top modal in <body> (mixins/modalState.js puts it there)
  * 2. Side drawer panel without translate-x-64 class (visible drawer)
  * 3. The open option list of a dropdown
  */
@@ -62,25 +62,14 @@ export function getActiveOverlay() {
   const drawerPanel = findVisibleSideDrawer()
   if (drawerPanel) return drawerPanel
 
-  // Check for any open modal (the Modal.vue base component adds modal-open to <html>
-  // and appends the modal to document.body)
-  if (document.documentElement.classList.contains('modal-open')) {
-    // Find the visible modal in document.body
-    const modals = document.querySelectorAll('body > .modal')
-    for (const modal of modals) {
-      if (modal.style.opacity !== '0') {
-        makeOptionsFocusable(modal)
-        return modal
-      }
-    }
-  }
-
-  return null
+  const modal = findTopModal()
+  if (modal) makeOptionsFocusable(modal)
+  return modal
 }
 
-// Focus the first item of the modal on screen.
+// Focus the first item of the modal on top.
 export function focusOpenModal() {
-  const modal = document.querySelector('body > .modal')
+  const modal = findTopModal()
   if (!modal) return
   makeOptionsFocusable(modal)
   modal.querySelector('[tabindex="0"], button, a, input')?.focus()
@@ -114,6 +103,11 @@ export function handleOverlayNavigation(event, overlay) {
     // The element has its own Enter handler, which ran already. Clicking it as
     // well would run the action twice.
     if (event.defaultPrevented) return
+    // The overlay has just opened and focus is still on something below it
+    if (!overlay.contains(active)) {
+      event.preventDefault()
+      return
+    }
     // In a text field Enter submits the form or opens the keyboard
     if (isTextField(active)) return
     // Trigger a click on the focused element (modal items use @click, not @keydown)
