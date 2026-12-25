@@ -144,9 +144,10 @@ port_is_open() { (: <"/dev/tcp/127.0.0.1/$1") 2>/dev/null; }
 ANDROID_ADB_SERVER_PORT=5038
 while port_is_open "$ANDROID_ADB_SERVER_PORT"; do ANDROID_ADB_SERVER_PORT=$((ANDROID_ADB_SERVER_PORT + 1)); done
 export ANDROID_ADB_SERVER_PORT
-"${supervise[@]}" 'adb server' --service -- "$adb" --one-device "$serial" server nodaemon >"$work/adb-server.log" 2>&1 </dev/null &
+"${supervise[@]}" 'adb server' --service-port "$ANDROID_ADB_SERVER_PORT" -- "$adb" --one-device "$serial" server nodaemon >"$work/adb-server.log" 2>&1 </dev/null &
 server_pid=$!
 until port_is_open "$ANDROID_ADB_SERVER_PORT"; do
+  check_stuck
   is_running "$server_pid" || die "the adb server did not start: $(tail -n 5 "$work/adb-server.log")"
   sleep 0.2
 done
@@ -154,7 +155,7 @@ if "${supervise[@]}" 'adb devices' -- "$adb" devices | command grep -q "^$serial
 check_stuck
 
 start_emulator() {
-  local waited=0
+  local waited=0 version
   echo no | "${supervise[@]}" 'avdmanager' -- "$avdmanager" create avd -n "abs-$api" -k "${images[$api]}" >"$work/avd-$api.log" 2>&1 ||
     die "cannot create the API $api emulator: $(tail -n 3 "$work/avd-$api.log")"
   "${supervise[@]}" "API $api emulator" -- "$emulator" -avd "abs-$api" -port "$port" -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect \
@@ -169,13 +170,17 @@ start_emulator() {
     waited=$((waited + 2))
     [ $((waited % 60)) -ne 0 ] || echo "      API $api: still booting after $waited s"
   done
-  [ "$(device shell getprop ro.build.version.sdk | tr -d '\r')" = "$api" ] || die "the emulator is not API $api"
+  version="$(device shell getprop ro.build.version.sdk | tr -d '\r')"
+  check_stuck
+  [ "$version" = "$api" ] || die "the emulator is not API $api"
 }
 
 expected=0
 for api in $levels; do
   start_emulator
-  if device shell pm path "$package" | command grep -q package:; then die "$package is already on the API $api emulator"; fi
+  installed="$(device shell pm path "$package")"
+  check_stuck
+  [[ "$installed" != *package:* ]] || die "$package is already on the API $api emulator"
 
   install "$from" && version_is "$from_code"
   result $? "installs the old-key APK ($from_code)"
@@ -203,6 +208,7 @@ for api in $levels; do
   fi
 
   device uninstall "$package" >"$work/output" 2>&1
+  check_stuck
   install "$to" && version_is "$to_code"
   result $? 'installs the two-key APK on a clean device'
   stop "$emulator_pid" || die "$(cat "$stuck")"

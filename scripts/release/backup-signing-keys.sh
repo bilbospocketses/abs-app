@@ -18,6 +18,7 @@ while [ $# -gt 0 ]; do
   shift 2
 done
 [ -n "$dir" ] && [ -n "$backup_file" ] || die '--dir and --out are required'
+require_memory "$dir/new.p12"
 for file in "${KEY_FILES[@]}"; do require_file "$dir/$file"; done
 require_drive "$backup_file"
 [ ! -e "$backup_file" ] || die "$backup_file already exists; a backup is never overwritten"

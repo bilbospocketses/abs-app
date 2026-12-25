@@ -9,7 +9,7 @@ set -uo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 . "$here/lib.sh"
 . "$here/tests/common.sh"
-EXPECTED_CASES=137
+EXPECTED_CASES=193
 
 work="$1"
 [ -n "$work" ] || die 'usage: run-tests.sh NEW_WORK_DIR'
@@ -101,30 +101,60 @@ case "$*" in
 esac
 STUB
 # shellcheck disable=SC2016
+# A made-up kernel view. By default there is a swap file, and this session may not use it.
+export SIGNING_TEST_ROOT="$work/root"
+groups="$SIGNING_TEST_ROOT/sys/fs/cgroup" btrfs="$SIGNING_TEST_ROOT/sys/fs/btrfs"
+mkdir -p "$SIGNING_TEST_ROOT/proc/self" "$groups/user.slice/session.scope" "$btrfs/uuid-system/devices" \
+  "$btrfs/uuid-backup/devices" "$btrfs/uuid-spanned/devices"
+echo '0::/user.slice/session.scope' >"$SIGNING_TEST_ROOT/proc/self/cgroup"
+touch "$btrfs/uuid-system/devices/fakea2" "$btrfs/uuid-backup/devices/fakeb1" "$btrfs/uuid-spanned/devices"/fake{b2,a4}
+# swap_is on|off|unknown OUTER_LIMIT SESSION_LIMIT
+swap_is() {
+  printf 'Filename\tType\tSize\tUsed\tPriority\n' >"$SIGNING_TEST_ROOT/proc/swaps"
+  case "$1" in
+    on) printf '/swapfile file 100 50 -1\n' >>"$SIGNING_TEST_ROOT/proc/swaps" ;;
+    unknown) rm "$SIGNING_TEST_ROOT/proc/swaps" ;;
+  esac
+  echo "$2" >"$groups/user.slice/memory.swap.max"
+  echo "$3" >"$groups/user.slice/session.scope/memory.swap.max"
+}
+swap_is on max 0
+# systemd-run gives its command a session that may not swap, unless told not to.
+cat >"$work/bin/systemd-run" <<'STUB'
+#!/usr/bin/env bash
+echo "systemd-run $*" >>"$FAKE_WALLET/../argv.log"
+[ "$1 $2" = '--user --scope' ] && [[ " $* " == *' -p MemorySwapMax=0 -- '* ]] || exit 1
+[ -e "$FAKE_WALLET/../no-scope" ] || echo 0 >"$SIGNING_TEST_ROOT/sys/fs/cgroup/user.slice/session.scope/memory.swap.max"
+while [ "$1" != -- ]; do shift; done
+shift
+exec "$@"
+STUB
+
 # The system is on drive /dev/fakea. The backup drive is $work/disk, mounted while $work/disk/mounted exists; that
-# file says which device and file system are behind it. Only $XDG_RUNTIME_DIR is in memory.
+# file says which device, kind and file system are behind it. Only $XDG_RUNTIME_DIR and $work/keys are in memory.
 cat >"$work/bin/findmnt" <<'STUB'
 #!/usr/bin/env bash
 disk="$FAKE_WALLET/../disk"
-[ "$1 $2 $3 $4 $5 $6" = '-n -r -v -o SOURCE,UUID -T' ] || exit 1
-if [[ "$7/" == "$(realpath "$disk")"/* ]] && [ -e "$disk/mounted" ]; then cat "$disk/mounted"; else echo '/dev/fakea2 uuid-system'; fi
+[ "$1 $2 $3 $4 $5 $6" = '-n -r -v -o SOURCE,FSTYPE,UUID -T' ] || exit 1
+if [[ "$7/" == "$(realpath "$disk")"/* ]] && [ -e "$disk/mounted" ]; then cat "$disk/mounted"; else echo '/dev/fakea2 btrfs uuid-system'; fi
 STUB
 cat >"$work/bin/lsblk" <<'STUB'
 #!/usr/bin/env bash
 case "$*" in
-  '-n -l -p -o NAME,UUID') printf '%s\n' '/dev/fakea' '/dev/fakea2 uuid-system' '/dev/fakea3 uuid-other' '/dev/fakea4 uuid-spanned' \
-    '/dev/fakeb' '/dev/fakeb1 uuid-backup' '/dev/fakeb2 uuid-spanned' '/dev/loop9 uuid-loop' ;;
   '-s -n -l -p -o NAME,TYPE /dev/fakea'[234]) printf '%s part\n/dev/fakea disk\n' "$7" ;;
   '-s -n -l -p -o NAME,TYPE /dev/fakeb'[12]) printf '%s part\n/dev/fakeb disk\n' "$7" ;;
   '-s -n -l -p -o NAME,TYPE /dev/loop9') echo '/dev/loop9 loop' ;;
+  '-s -n -l -p -o NAME,TYPE /dev/'@(zram1|ram1|nbd1)) echo "$7 disk" ;;
+  '-s -n -l -p -o NAME,TYPE /dev/mapper/vault') printf '/dev/mapper/vault crypt\n/dev/nbd1p1 part\n/dev/nbd1 disk\n' ;;
   *) exit 1 ;;
 esac
 STUB
-printf '#!/usr/bin/env bash\nif [ "$1 $2 $3" = "-f -c %%T" ] && [[ "$4/" == "%s"/* ]]; then echo tmpfs; else exec "%s" "$@"; fi\n' \
-  "$XDG_RUNTIME_DIR" "$(command -v stat)" >"$work/bin/stat"
-chmod +x "$work/bin/busctl" "$work/bin/kwallet-query" "$work/bin/findmnt" "$work/bin/lsblk" "$work/bin/stat"
+sed -i '2i shopt -s extglob' "$work/bin/lsblk"
+printf '#!/usr/bin/env bash\nif [ "$1 $2 $3" = "-f -c %%T" ] && [[ "$4/" == "%s"/* || "$4/" == "%s"/* ]]; then echo tmpfs; else exec "%s" "$@"; fi\n' \
+  "$XDG_RUNTIME_DIR" "$work/keys" "$(command -v stat)" >"$work/bin/stat"
+chmod +x "$work/bin/busctl" "$work/bin/kwallet-query" "$work/bin/findmnt" "$work/bin/lsblk" "$work/bin/stat" "$work/bin/systemd-run"
 PATH="$work/tools:$work/bin:$PATH"
-for tool in gh busctl kwallet-query findmnt lsblk stat; do
+for tool in gh busctl kwallet-query findmnt lsblk stat systemd-run; do
   [ "$(command -v "$tool")" = "$work/bin/$tool" ] || die "the tests would use the real $tool"
 done
 
@@ -159,6 +189,8 @@ refuses() {
   fi
 }
 
+gone() { ! pgrep -f "sleep $1\$" >/dev/null; }
+
 echo '== keys'
 old_cert="$("$here/throwaway-old-key.sh" "$work/old")" || die 'no throwaway key'
 prepare=("$here/prepare-signing-keys.sh" --old-keystore "$work/old/debug.keystore" --old-password-file "$work/old/password")
@@ -176,6 +208,17 @@ new_cert="$(sed -n 's/^NEW_CERT_SHA256=//p' "$certs")"
 other_old="$("$here/throwaway-old-key.sh" "$work/other")" || die 'no second throwaway key'
 "$here/prepare-signing-keys.sh" --old-keystore "$work/other/debug.keystore" --old-password-file "$work/other/password" \
   --old-cert "$other_old" --out "$work/other-keys" >/dev/null || die 'no second key set'
+
+swap_is on max max
+unswapped='systemd-run --user --scope -p MemorySwapMax=0 -- bash'
+refuses 'makes no real key while memory can be swapped to disk' "$unswapped" "${prepare[@]}" --out "$XDG_RUNTIME_DIR/keys2"
+swap_is unknown max max
+refuses 'nor when it cannot tell' "$unswapped" "${prepare[@]}" --out "$XDG_RUNTIME_DIR/keys2"
+swap_is off max max
+refuses 'without a swap file it goes on' 'did not sign' "${prepare[@]}" --out "$XDG_RUNTIME_DIR/keys2"
+swap_is on 0 max
+refuses 'and with a limit on an outer group too' 'did not sign' "${prepare[@]}" --out "$XDG_RUNTIME_DIR/keys2"
+swap_is on max 0
 
 echo '== version'
 repo="$work/repo"
@@ -233,6 +276,13 @@ signs_from_folder() {
     "$here/verify-apk.sh" "$work/folder.apk" 1.0.12 "$certs" && [ -s "$work/keys/old.p12" ]
 }
 accepts 'signs from a key folder too, and keeps the folder' signs_from_folder
+swap_is on max max
+refuses 'does not sign from a key folder that can be swapped to disk' "$unswapped" "$here/sign-apk.sh" "$work/raw.apk" "$work/no.apk" "$work/keys"
+swap_is on max 0
+mkdir "$work/plain"
+cp "$work/keys"/* "$work/plain/"
+refuses 'nor from one on a disk' 'is not in memory' "$here/sign-apk.sh" "$work/raw.apk" "$work/no.apk" "$work/plain"
+rm "$work/plain"/*
 accepts 'leaves no key files behind' test -z "$(find "$TMPDIR" -name 'signing.*')"
 
 echo '== verifying'
@@ -256,6 +306,13 @@ refuses 'refuses an unsigned APK' 'does not verify' verify "$work/raw.apk"
 refuses 'refuses another version' "expected '1.0.13'" verify "$work/good.apk" 1.0.13
 refuses 'refuses other certificates' 'API level 24 (old key)' verify "$work/good.apk" 1.0.12 "$work/other-keys/certificates.env"
 refuses 'refuses while no release key is pinned' 'NEW_CERT_SHA256 is not set' verify "$work/good.apk" 1.0.12 "$work/unpinned.env"
+for min in 33 37; do
+  MIN_SDK=$min make_apk "$work/min-$min.apk" 1000012 1.0.12
+  "$real_tools/apksigner" sign --in "$work/min-$min.apk" --out "$work/min-$min-signed.apk" --v2-signing-enabled false \
+    --lineage "$work/keys/lineage.bin" --ks "$work/keys/old.p12" --ks-pass "file:$work/keys/old.password" \
+    --next-signer --ks "$work/keys/new.p12" --ks-pass "file:$work/keys/new.password" 2>/dev/null || die "cannot sign min-$min.apk"
+  refuses "refuses an APK for API $min and up, where the old key would go unchecked" "minSdkVersion $min" verify "$work/min-$min-signed.apk"
+done
 make_apk "$work/other-package.apk" 1000012 1.0.12 com.example.other
 "$here/sign-apk.sh" "$work/other-package.apk" "$work/other-package-signed.apk" >/dev/null || die 'cannot sign other-package'
 refuses 'refuses another package name' 'package name' verify "$work/other-package-signed.apk"
@@ -280,6 +337,8 @@ cp "$work/good.apk" "$work/releases/abs-android-tv-release-1.0.12.apk"
 echo android-tv-v1.0.12 >"$FAKE_GH/tags"
 accepts 'accepts a last release that already has both keys' previous 1.0.13
 accepts 'accepts 1.1.0 after 1.0.12' previous 1.1.0
+MIN_SDK=37 publish 1.0.11 117 "$work/other-keys"
+refuses 'refuses a last release whose signers it cannot check' 'minSdkVersion 37' previous 1.0.12
 : >"$FAKE_GH/tags"
 refuses 'refuses an empty release list' 'found no published' previous 1.0.12
 touch "$FAKE_GH/fail"
@@ -298,17 +357,25 @@ check() { ENV_LOG="$work/backup-env.log" "$here/check-signing-backup.sh" --file 
 refuses 'sets no secret before a backup exists' 'back the keys up first' secrets
 refuses 'refuses when the backup drive is not mounted' 'same drive as the system' backup
 drive_is() { echo "$1" >"$disk/mounted"; }
-drive_is '/dev/fakea2 uuid-system'
+drive_is '/dev/fakea2 btrfs uuid-system'
 refuses 'refuses a folder of the system drive mounted elsewhere' 'same drive as the system' backup
-drive_is '/dev/fakea3 uuid-other'
+drive_is '/dev/fakea3 ext4 uuid-other'
 refuses 'refuses another partition of the system drive' 'same drive as the system' backup
-drive_is '/dev/fakeb2 uuid-spanned'
+drive_is '/dev/fakeb2 btrfs uuid-spanned'
 refuses 'refuses a file system that also uses the system drive' 'same drive as the system' backup
-drive_is 'nas:/share'
+drive_is 'nas:/share nfs4'
 refuses 'refuses a network folder, whose drive it cannot see' 'cannot tell which drive' backup
-drive_is '/dev/loop9 uuid-loop'
+drive_is '/dev/loop9 ext4 uuid-loop'
 refuses 'refuses a disk image, whose drive it cannot see' 'cannot tell which drive' backup
-drive_is '/dev/fakeb1 uuid-backup'
+drive_is '/dev/fakeb1 btrfs'
+refuses 'refuses btrfs without an ID, which may use more drives' 'cannot tell which drive' backup
+drive_is '/dev/fakeb1 btrfs uuid-unlisted'
+refuses 'refuses btrfs whose drives the kernel does not list' 'cannot tell which drive' backup
+for device in zram1 ram1 nbd1 mapper/vault; do
+  drive_is "/dev/$device ext4 uuid-virtual"
+  refuses "refuses /dev/$device, which is no physical drive" 'cannot tell which drive' backup
+done
+drive_is '/dev/fakeb1 btrfs uuid-backup'
 refuses 'refuses a backup on the system disk' 'same drive as the system' backup "$work/keys.tar.gpg"
 refuses 'refuses a relative path' 'full path' backup keys.tar.gpg
 refuses 'needs to be told where the backup goes' '--out are required' "$here/backup-signing-keys.sh" --dir "$work/keys"
@@ -335,11 +402,14 @@ without_memory() {
   "$@"
 }
 untouched() { ! command grep -qE '^(gpg|kwallet-query|busctl)' "$work/argv.log"; }
-mkdir "$work/plain"
 no_runtime() { (unset XDG_RUNTIME_DIR; without_memory "$@"); }
 plain_runtime() { (export XDG_RUNTIME_DIR="$work/plain"; without_memory "$@"); }
 refuses 'the backup needs a memory folder' 'XDG_RUNTIME_DIR is not set' no_runtime backup
 accepts 'and stops before the wallet and gpg' untouched
+can_swap() { swap_is on max max; without_memory "$@"; }
+refuses 'the backup stops while memory can be swapped to disk' "$unswapped" can_swap backup
+accepts 'and stops before the wallet and gpg then' untouched
+swap_is on max 0
 refuses 'the backup refuses a memory folder that is on a disk' 'is not in memory' plain_runtime backup
 accepts 'and stops before the wallet and gpg too' untouched
 accepts 'none of these wrote a backup' test ! -e "$disk/local"
@@ -355,6 +425,13 @@ refuses 'the check needs a memory folder' 'XDG_RUNTIME_DIR is not set' no_runtim
 accepts 'and opens nothing' untouched
 refuses 'the check refuses a memory folder that is on a disk' 'is not in memory' plain_runtime check
 accepts 'and opens nothing either' untouched
+accepts 'the check starts its own session when memory can be swapped' can_swap check
+accepts 'with swapping turned off' command grep -q '^systemd-run --user --scope .*-p MemorySwapMax=0 -- .*check-signing-backup.sh' "$work/argv.log"
+touch "$work/no-scope"
+refuses 'and stops when that does not help' 'did not turn swapping off' can_swap check
+accepts 'without opening anything' untouched
+rm "$work/no-scope"
+swap_is on max 0
 touch "$FAKE_WALLET/locked"
 refuses 'the check stops when the wallet is locked' 'is locked' check
 rm "$FAKE_WALLET/locked"
@@ -392,8 +469,65 @@ same_keys() { for name in "${KEY_FILES[@]}"; do cmp "$work/keys/$name" "$again/$
 accepts 'and they are the same' same_keys
 accepts 'restored keys are private to the user' test -z "$(find "$again" -perm /077)"
 refuses 'never restores over a folder' 'already exists' restore
+refuses 'restores nothing while memory can be swapped to disk' "$unswapped" can_swap restore "$XDG_RUNTIME_DIR/again2"
+accepts 'and opens nothing then' untouched
+refuses 'reads no key for GitHub then either' "$unswapped" "$here/set-github-secrets.sh" --dir "$again" --slug o/r
+swap_is on max 0
 accepts 'GitHub can get its secrets from restored keys' "$here/set-github-secrets.sh" --dir "$again" --slug o/r
 rm "$FAKE_GH/rules" "$FAKE_GH"/secret-*
+find "$again" -depth -delete
+
+nothing_left() { test -z "$(find "$XDG_RUNTIME_DIR" -mindepth 1)"; }
+with_keys() { "$here/with-signing-keys.sh" --file "$file" --certificates "$certs" -- "$@"; }
+accepts 'one command restores the keys, signs, and removes them' can_swap with_keys "$here/sign-apk.sh" "$work/raw.apk" "$work/with.apk"
+accepts 'in a session that cannot swap' command grep -q '^systemd-run .*with-signing-keys.sh' "$work/argv.log"
+accepts 'the APK is good' "$here/verify-apk.sh" "$work/with.apk" 1.0.12 "$certs"
+accepts 'and no key is left' nothing_left
+accepts 'its command may not dump its memory to disk' with_keys bash -c '[ "$(ulimit -Hc)" = 0 ] && [ -s "$0/new.p12" ]'
+status_seven() { with_keys bash -c 'exit 7'; [ $? -eq 7 ]; }
+accepts 'it passes a failure on' status_seven
+accepts 'and leaves no key then either' nothing_left
+ended_from_outside() {
+  local pid
+  # timing: allow -- never ends by itself; the test ends it from outside, nothing waits for its time
+  setsid "$here/with-signing-keys.sh" --file "$file" --certificates "$certs" -- bash -c 'echo up; exec sleep 98767' >"$work/ended.log" 2>&1 &
+  pid=$!
+  until command grep -q up "$work/ended.log"; do
+    kill -0 "$pid" 2>/dev/null || return 1
+    sleep 0.1
+  done
+  kill -TERM -- "-$pid"
+  wait "$pid"
+  [ $? -eq 143 ]
+}
+accepts 'it can be ended from outside' ended_from_outside
+accepts 'and leaves no key even so' nothing_left
+accepts 'nor its command' gone 98767
+
+setup() {
+  "$here/setup-signing.sh" --old-keystore "$work/old/debug.keystore" --old-password-file "$work/old/password" \
+    --old-cert "$old_cert" --backup "$1" --slug o/r
+}
+whole="$disk/local/whole/release-keys.tar.gpg"
+accepts 'one command does the whole setup' can_swap setup "$whole"
+cp "$work/output" "$work/setup.output"
+accepts 'in a session that cannot swap to disk' command grep -q '^systemd-run .*setup-signing.sh' "$work/argv.log"
+accepts 'it leaves no key behind' nothing_left
+sed -n "s/^NEW_CERT_SHA256=/OLD_CERT_SHA256=$old_cert\n&/p" "$work/setup.output" | tail -n 2 >"$work/setup.env"
+accepts 'it prints the new certificate, and the backup holds that key' \
+  "$here/check-signing-backup.sh" --file "$whole" --certificates "$work/setup.env"
+github_has_new_key() {
+  base64 -d "$FAKE_GH/secret-RELEASE_NEW_KEYSTORE_B64" >"$work/github.p12"
+  tr -d '\n' <"$FAKE_GH/secret-RELEASE_NEW_KEYSTORE_PASSWORD" >"$work/github.password"
+  [ "$(keystore_cert "$work/github.p12" "$work/github.password" release)" = "$(sed -n 's/^NEW_CERT_SHA256=//p' "$work/setup.env")" ]
+}
+accepts 'GitHub has that key too' github_has_new_key
+rm "$FAKE_GH"/secret-* "$FAKE_GH/rules"
+echo 'branch *' >"$FAKE_GH/rules"
+refuses 'a setup that fails at GitHub says how to finish' 'with-signing-keys.sh --file' setup "$disk/local/late.tar.gpg"
+accepts 'and leaves its keys only in the backup' nothing_left
+accepts 'which is there' test -s "$disk/local/late.tar.gpg"
+rm "$FAKE_GH/rules"
 accepts 'no window was opened' test ! -e "$FAKE_WALLET/prompted"
 accepts 'no decrypted key is left behind' test -z "$(find "$XDG_RUNTIME_DIR" "$disk" "$work/plain" -name 'abs-app-backup.*' -o -name '*.partial')"
 echo 'branch *' >"$FAKE_GH/rules"
@@ -417,7 +551,7 @@ no_password_seen() {
   [ "$(wc -l <"$work/argv.log.saved")" -gt 50 ] || return 1
   [ -s "$work/backup-env.log" ] && [ -s "$work/backup.password" ] || return 1
   for secret in "$work"/keys/*.password "$work/backup.password"; do
-    if command grep -qF -- "$(cat "$secret")" "$work/argv.log.saved" "$work/restore.output" "$work/prepare.output" "$work/seen" \
+    if command grep -qF -- "$(cat "$secret")" "$work/argv.log.saved" "$work/restore.output" "$work/setup.output" "$work/ended.log" "$work/prepare.output" "$work/seen" \
       "$work/backup.output" "$work/check.output" "$work/backup-env.log"; then return 1; fi
   done
 }
@@ -434,7 +568,6 @@ done
 # How programs end is tried on real ones. They never end by themselves, and the short windows below only bring
 # forward what must happen to them anyway: a slow machine makes that later, never different.
 supervise() { "$here/tests/supervise.py" --label 'test child' "$@"; }
-gone() { ! pgrep -f "sleep $1\$" >/dev/null; }
 status_is() {
   local want="$1" got=0
   shift
@@ -483,7 +616,7 @@ update_test() {
   ANDROID_HOME="$work/sdk" "$here/tests/emulator-update-test.sh" --work "$work/emulator-$run" --api 33 \
     --from "$work/old-only.apk" --to "$work/good.apk"
 }
-no_leftovers() { gone 98761 && gone 98762 && ! pgrep -f "$work/sdk" >/dev/null; }
+no_leftovers() { gone 98760 && gone 98761 && gone 98762 && ! pgrep -f "$work/sdk" >/dev/null; }
 accepts 'updates on the stand-in emulator' update_test
 accepts 'and leaves no process' no_leftovers
 touch "$work/sdk/state/stall-boot"
@@ -496,11 +629,17 @@ refuses 'fails when the emulator stops working during boot' 'API 33 emulator: no
   stuck_update_test 'API 33 emulator'
 accepts 'and leaves no process after that' no_leftovers
 rm "$work/sdk/state/stall-boot"
-touch "$work/sdk/state/hang-adb"
-hanging_call="adb shell pm path $PACKAGE_NAME"
-refuses 'fails when an adb call never returns' "$hanging_call: no output and no CPU use" stuck_update_test "$hanging_call"
-accepts 'and leaves no process after that either' no_leftovers
+for hanging in 'shell getprop ro.build.version.sdk' "shell pm path $PACKAGE_NAME" "uninstall $PACKAGE_NAME"; do
+  echo "$hanging" >"$work/sdk/state/hang-adb"
+  refuses "fails when 'adb $hanging' never returns" "adb $hanging: no output and no CPU use" stuck_update_test "adb $hanging"
+  accepts 'and makes no further call' test "$(tail -n 1 "$work/sdk/state/calls")" = "$hanging"
+  accepts 'and leaves no process after that either' no_leftovers
+done
 rm "$work/sdk/state/hang-adb"
+touch "$work/sdk/state/hang-server"
+refuses 'fails when the adb server never gets ready' 'adb server: no output and no CPU use' stuck_update_test 'adb server'
+accepts 'and leaves no process after that server' no_leftovers
+rm "$work/sdk/state/hang-server"
 touch "$work/sdk/state/ignore-stop"
 stubborn_update_test() {
   # timing: allow -- brings the forced end of a stand-in that ignores the request forward; load only delays it

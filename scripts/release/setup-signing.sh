@@ -1,0 +1,36 @@
+#!/usr/bin/env bash
+# The whole one-time key setup: creates the release key, backs it up, and stores both keys on GitHub.
+#   setup-signing.sh --old-keystore FILE --old-password-file FILE --backup FILE.tar.gpg --slug OWNER/REPO
+#                    [--old-alias NAME] [--old-cert SHA256]
+# The unencrypted keys exist only in memory that cannot be swapped to a disk, and are removed when this ends, whether
+# it worked or not. Afterward the encrypted backup is the only copy that can be read.
+set -euo pipefail
+here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+. "$here/lib.sh"
+no_swap_session "${BASH_SOURCE[0]}" "$@"
+
+backup='' slug='' prepare=()
+while [ $# -gt 0 ]; do
+  [ $# -ge 2 ] || die "missing value for $1"
+  case "$1" in
+    --old-keystore | --old-password-file | --old-alias | --old-cert) prepare+=("$1" "$2") ;;
+    --backup) backup="$2" ;;
+    --slug) slug="$2" ;;
+    *) die "unknown option $1" ;;
+  esac
+  shift 2
+done
+[ -n "$backup" ] && [ -n "$slug" ] || die '--backup and --slug are required'
+[ ! -e "$backup" ] || die "$backup already exists; a backup is never overwritten"
+gh api "repos/$slug" >/dev/null || die "GitHub does not let you read $slug; check: gh auth status"
+
+make_key_session
+"$here/prepare-signing-keys.sh" "${prepare[@]}" --out "$session/keys"
+new_cert="$(command grep '^NEW_CERT_SHA256=' "$session/keys/certificates.env")"
+"$here/backup-signing-keys.sh" --dir "$session/keys" --out "$backup"
+"$here/set-github-secrets.sh" --dir "$session/keys" --slug "$slug" || die "the keys are in the backup, but not all on GitHub.
+Put $new_cert in scripts/release/certificates.env, then finish with:
+$here/with-signing-keys.sh --file '$backup' -- $here/set-github-secrets.sh --slug $slug --dir"
+
+echo 'The setup is done. Commit this line to scripts/release/certificates.env:'
+echo "$new_cert"

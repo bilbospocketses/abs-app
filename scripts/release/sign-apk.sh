@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Signs a release APK with both keys:  sign-apk.sh UNSIGNED.apk SIGNED.apk [KEY_DIR]
 # The workflow gives the keys as the five environment variables below. On a workstation, KEY_DIR is the folder
-# made by prepare-signing-keys.sh. Either way no secret is an argument or reaches another program's environment.
+# in memory that with-signing-keys.sh provides. Either way no secret is an argument or reaches another program's environment.
 set -euo pipefail
 . "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 [ $# -eq 2 ] || [ $# -eq 3 ] || die 'usage: sign-apk.sh UNSIGNED.apk SIGNED.apk [KEY_DIR]'
@@ -10,6 +10,7 @@ apksigner="$(build_tool apksigner)" || exit 1
 
 if [ $# -eq 3 ]; then
   keys="$3"
+  require_memory "$keys/new.p12"
 else
   secrets=(RELEASE_OLD_KEYSTORE_B64 RELEASE_OLD_KEYSTORE_PASSWORD
     RELEASE_NEW_KEYSTORE_B64 RELEASE_NEW_KEYSTORE_PASSWORD RELEASE_LINEAGE_B64)

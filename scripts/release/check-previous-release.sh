@@ -44,6 +44,7 @@ last_code="$(apk_field "$apk" versionCode)" || exit 1
 
 if [ -n "$certificates" ]; then
   min_sdk="$(apk_min_sdk "$apk")" || exit 1
+  require_checked_sdk "$apk" "$min_sdk"
   for ((api = min_sdk; api <= MAX_CHECKED_SDK; api++)); do
     signer="$(signer_at "$apk" "$api")" || exit 1
     if [ "$signer" = "$OLD_CERT_SHA256" ]; then continue; fi

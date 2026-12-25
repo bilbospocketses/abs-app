@@ -9,6 +9,12 @@ ROTATION_MIN_SDK=33
 MAX_CHECKED_SDK=36
 BUILD_TOOLS_VERSION='36.0.0'
 
+# The kernel's files are read below this folder; the tests put made-up ones there.
+KERNEL_ROOT="${SIGNING_TEST_ROOT:-}"
+
+# A crash must not write a program's memory, and the keys in it, to a disk.
+ulimit -c 0
+
 die() {
   if [ -n "${GITHUB_ACTIONS:-}" ]; then
     echo "::error::$*" >&2
@@ -51,8 +57,8 @@ existing_folder() {
   echo "$folder"
 }
 
-# require_memory PATH: stops unless PATH would be in memory. Unencrypted release keys never go on a disk: deleting
-# them there does not undo the write, and a nightly backup may have copied them.
+# require_memory PATH: stops unless PATH would be in memory, and that memory cannot be swapped to a disk. Unencrypted
+# release keys never go on a disk: deleting them there does not undo the write, and a backup may have copied them.
 require_memory() {
   local kind
   [[ "$1" == /* ]] || die "give the full path, not '$1'"
@@ -61,6 +67,48 @@ require_memory() {
     tmpfs | ramfs) ;;
     *) die "$1 is not in memory but on $kind; use a folder in \$XDG_RUNTIME_DIR" ;;
   esac
+  swapping_is_off ||
+    die 'the swap file could write the keys to a disk; first start: systemd-run --user --scope -p MemorySwapMax=0 -- bash'
+}
+
+# True when there is no swap, or when this process and all it starts may not use it. That covers the files they put in
+# memory and the programs themselves; a file system mounted with noswap would leave the programs out.
+swapping_is_off() {
+  local swaps group limit
+  swaps="$(cat "$KERNEL_ROOT/proc/swaps" 2>/dev/null)" || return 1
+  [[ "$swaps" == Filename* ]] || return 1
+  if [ "$(wc -l <<<"$swaps")" -eq 1 ]; then return 0; fi
+  group="$(sed -n 's/^0:://p' "$KERNEL_ROOT/proc/self/cgroup" 2>/dev/null)" || return 1
+  while [ -n "${group#/}" ]; do
+    limit="$(cat "$KERNEL_ROOT/sys/fs/cgroup$group/memory.swap.max" 2>/dev/null)" || limit=''
+    if [ "$limit" = 0 ]; then return 0; fi
+    group="${group%/*}" # a limit on an outer group holds for this one too
+  done
+  return 1
+}
+
+# no_swap_session SCRIPT ARGUMENTS...: starts SCRIPT again where nothing can be swapped, unless that is already so.
+# The keys must be gone before the session ends, because their memory can be swapped again after it.
+no_swap_session() {
+  if swapping_is_off; then
+    unset RELEASE_NO_SWAP_SESSION
+    return
+  fi
+  [ -z "${RELEASE_NO_SWAP_SESSION:-}" ] || die 'systemd did not turn swapping off, so the keys could reach a disk'
+  export RELEASE_NO_SWAP_SESSION=1
+  exec systemd-run --user --scope --quiet --expand-environment=no -p MemorySwapMax=0 -- "$(realpath "$1")" "${@:2}"
+}
+
+# Sets session to a private folder in memory for unencrypted keys. It is removed when the script ends, also by Ctrl-C.
+make_key_session() {
+  [ -n "${XDG_RUNTIME_DIR:-}" ] || die 'XDG_RUNTIME_DIR is not set; run this in the desktop session'
+  require_memory "$XDG_RUNTIME_DIR/abs-app-signing"
+  umask 077
+  session="$(mktemp -d "$XDG_RUNTIME_DIR/abs-app-signing.XXXXXX")" || die 'cannot create a private folder'
+  trap 'find "$session" -depth -delete' EXIT
+  trap 'exit 129' HUP
+  trap 'exit 130' INT
+  trap 'exit 143' TERM
 }
 
 is_sha256() {
@@ -98,6 +146,11 @@ apk_min_sdk() {
   value="$(sed -nE "s/^(minSdkVersion|sdkVersion):'([0-9]+)'.*/\2/p" <<<"$badging")"
   [[ "$value" =~ ^[0-9]+$ ]] || die "$1 has no minSdkVersion"
   echo "$value"
+}
+
+# require_checked_sdk APK MIN_SDK: the signer checks run up to MAX_CHECKED_SDK, and must check at least one level.
+require_checked_sdk() {
+  [ "$2" -le "$MAX_CHECKED_SDK" ] || die "$1 has minSdkVersion $2, but signers are only checked up to API $MAX_CHECKED_SDK"
 }
 
 # signer_at APK API_LEVEL prints the SHA-256 of the one certificate that API level sees.

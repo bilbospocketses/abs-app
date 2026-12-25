@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Makes a stand-in Android SDK for testing emulator-update-test.sh:  fake-sdk.sh NEW_DIR SCRIPTS_DIR API...
 # Its adb follows Android's signature rules, using what apksigner says each API level sees.
-# Files in NEW_DIR/state make it misbehave: stall-boot, hang-adb, ignore-stop.
+# Files in NEW_DIR/state make it misbehave: stall-boot, hang-server, ignore-stop, and hang-adb, which holds the adb
+# command that never returns. state/calls lists the adb commands so far.
 set -euo pipefail
 sdk="$1" scripts="$2"
 shift 2
@@ -12,24 +13,26 @@ for api in "$@"; do mkdir -p "$sdk/system-images/android-$api/google_apis/x86_64
   printf '#!/usr/bin/env bash\nst="%s"\n. "%s/lib.sh"\n' "$sdk/state" "$scripts"
   cat <<'STUB'
 case "$*" in
-  *'server nodaemon') exec python3 -m http.server "$ANDROID_ADB_SERVER_PORT" --bind 127.0.0.1 --directory "$st" ;;
+  *'server nodaemon')
+    # timing: allow -- stands in for a server that never gets ready; the supervisor ends it, nothing waits for its time
+    [ ! -e "$st/hang-server" ] || exec sleep 98760
+    exec python3 -m http.server "$ANDROID_ADB_SERVER_PORT" --bind 127.0.0.1 --directory "$st" ;;
   devices) echo 'List of devices attached'; exit ;;
 esac
 [ "$1 $2" = '-s emulator-5580' ] || { echo "wrong device: $*" >&2; exit 9; }
 shift 2
+echo "$*" >>"$st/calls"
+# timing: allow -- stands in for a call that never returns; the supervisor ends it, nothing waits for its time
+[ ! -e "$st/hang-adb" ] || [ "$(cat "$st/hang-adb")" != "$*" ] || exec sleep 98761
 case "$*" in
   'shell getprop sys.boot_completed') [ -e "$st/stall-boot" ] || echo 1 ;;
   'shell getprop ro.build.version.sdk') cat "$st/api" ;;
   'shell pm path android') echo package:/system ;;
-  'shell pm path '*)
-    # timing: allow -- stands in for a call that never returns; the supervisor ends it, nothing waits for its time
-    [ ! -e "$st/hang-adb" ] || exec sleep 98761
-    [ ! -e "$st/apk" ] || echo package:/data/app ;;
+  'shell pm path '*) [ ! -e "$st/apk" ] || echo package:/data/app ;;
   'shell dumpsys package '*)
     [ -e "$st/apk" ] || exit 0
     printf '    userId=10123\n    versionCode=%s minSdk=24\n    firstInstallTime=%s\n' "$(apk_field "$st/apk" versionCode)" "$(cat "$st/first")" ;;
   uninstall*) rm -f "$st/apk"; echo Success ;;
-  'emu kill') [ -e "$st/ignore-stop" ] || kill "$(cat "$st/pid")" ;;
   install*)
     file="${!#}" api="$(cat "$st/api")"
     if [ -e "$st/apk" ]; then
@@ -53,7 +56,6 @@ STUB
   cat <<'STUB'
 rm -f "$st/apk"
 echo "${2#abs-}" >"$st/api"
-echo $$ >"$st/pid"
 echo booting
 [ ! -e "$st/ignore-stop" ] || trap '' TERM
 # timing: allow -- stands in for an emulator that never boots; the supervisor ends it, nothing waits for its time

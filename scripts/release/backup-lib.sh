@@ -123,18 +123,24 @@ mark_backed_up() {
 # physical_drives FOLDER prints the drives (/dev/sda, ...) under the folder's file system, one per line. It follows
 # bind mounts, partitions, encryption and RAID, and fails when it cannot tell, as for a network folder or a disk image.
 physical_drives() {
-  local source uuid devices device tree drives=''
-  read -r source uuid < <(findmnt -n -r -v -o SOURCE,UUID -T "$1") || return 1
+  local source kind uuid devices device member tree drives=''
+  read -r source kind uuid < <(findmnt -n -r -v -o SOURCE,FSTYPE,UUID -T "$1") || return 1
   [[ "$source" == /dev/* ]] || return 1
   devices="$source"
-  # One file system can span several devices; they share its UUID.
-  if [ -n "$uuid" ]; then
-    devices+=$'\n'"$(lsblk -n -l -p -o NAME,UUID | awk -v uuid="$uuid" '$2 == uuid { print $1 }')" || return 1
+  if [ "$kind" = btrfs ]; then
+    # It can span several drives, and the kernel lists them all.
+    [ -n "$uuid" ] || return 1
+    devices=''
+    for member in "$KERNEL_ROOT/sys/fs/btrfs/$uuid/devices"/*; do
+      [ -e "$member" ] || return 1
+      devices+="/dev/$(basename "$member")"$'\n'
+    done
   fi
   while IFS= read -r device; do
     [ -n "$device" ] || continue
     tree="$(lsblk -s -n -l -p -o NAME,TYPE "$device")" || return 1
-    if command grep -q ' loop$' <<<"$tree"; then return 1; fi
+    # Disk images, memory and network block devices look like drives but are none.
+    if command grep -qE ' loop$|^/dev/(zram|ram|nbd)[0-9]' <<<"$tree"; then return 1; fi
     device="$(awk '$2 == "disk" { print $1 }' <<<"$tree")"
     [ -n "$device" ] || return 1
     drives+="$device"$'\n'

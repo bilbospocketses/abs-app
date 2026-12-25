@@ -42,32 +42,25 @@ Both groups update normally. Android supports rotation from version 9, but its d
 
 ## Set up the keys (once)
 
-These commands never print a password. `KEYS` must be a new folder. It must be in memory, as below, so that no disk or nightly backup holds the unencrypted keys; the scripts refuse anything else. It is gone after a logout or restart, and the encrypted backup brings it back.
-
-`BACKUP` is a file on the backup drive, in a folder that is not uploaded anywhere.
+One command creates the release key, backs up both keys, checks the backup, and stores the keys on GitHub. It never prints a password. Run it in the desktop session with the KDE wallet unlocked:
 
 ```bash
 export ANDROID_HOME=~/Android/Sdk JAVA_HOME=/path/to/jdk
-KEYS="$XDG_RUNTIME_DIR/abs-app-signing"
 BACKUP=<backup drive>/<folder>/release-keys.tar.gpg
 
-# 1. Create the release key and the old key's proof for it.
-scripts/release/prepare-signing-keys.sh --old-keystore <old keystore> --old-password-file <file> --out "$KEYS"
-
-# 2. Back everything up to the backup drive. The backup is opened again as a check.
-scripts/release/backup-signing-keys.sh --dir "$KEYS" --out "$BACKUP"
-
-# 3. Create the GitHub environment and its five secrets.
-scripts/release/set-github-secrets.sh --dir "$KEYS" --slug bilbospocketses/abs-app
+scripts/release/setup-signing.sh --old-keystore <old keystore> --old-password-file <file> \
+  --backup "$BACKUP" --slug bilbospocketses/abs-app
 ```
 
-Then commit the `NEW_CERT_SHA256` line that step 1 printed to `scripts/release/certificates.env`. Until that is merged, the workflow refuses every release tag.
+`BACKUP` must be on another physical drive than the system and the home folder, in a folder that is not uploaded anywhere.
 
-GitHub never gives a secret back, so the backup is the only copy once `KEYS` is deleted.
+Then commit the `NEW_CERT_SHA256` line it prints to `scripts/release/certificates.env`. Until that is merged, the workflow refuses every release tag.
+
+If it fails before the backup is written, nothing is lost: run it again. If it fails later, at GitHub, it prints the command that finishes the job from the backup.
 
 ## The backup
 
-Step 2 refuses a file on the same physical drive as the system or the home folder. It makes the password and keeps it in the KDE wallet, entry `Passwords/abs-app-release-key-backup`. The backup is useless without that entry.
+GitHub never gives a secret back, so the backup is the only copy of the keys. Its password is in the KDE wallet, entry `Passwords/abs-app-release-key-backup`, and the backup is useless without it.
 
 The scripts never open a window. If the wallet is locked, they stop and say so: unlock it and run them again.
 
@@ -77,19 +70,26 @@ Check at any time that the backup opens and holds the expected, working keys (on
 scripts/release/check-signing-backup.sh --file "$BACKUP"
 ```
 
-To restore the keys to a new folder in memory:
+To use the keys on the workstation, let one command have them. It gets the key folder as its last argument. This signs an APK without publishing anything, for example the `unsigned-apk` of a dry run:
 
 ```bash
-scripts/release/restore-signing-keys.sh --file "$BACKUP" --out "$KEYS"
+scripts/release/with-signing-keys.sh --file "$BACKUP" -- scripts/release/sign-apk.sh unsigned.apk signed.apk
 ```
+
+## Where the unencrypted keys can go
+
+`setup-signing.sh`, `with-signing-keys.sh` and `check-signing-backup.sh` keep the keys in memory, in a systemd session that may not use the swap file and writes no core dumps, and remove them before that session ends. The scripts they call refuse to work on unencrypted keys anywhere else.
+
+That does not cover:
+
+- the old keystore and its password file, which stay where they are
+- the wallet's own programs, which hold the backup's password outside the session
+- anything you copy to the clipboard
+- hibernation, which writes all memory to the disk, and a crash report of Java itself
+- a script ended with `kill -9`, which leaves the keys in memory that can be swapped, until you delete the folder `$XDG_RUNTIME_DIR/abs-app-signing.*` or log out
+- programs that run as you or as root during the session, which can read the keys
 
 ## Tests
 
 - `scripts/release/tests/run-tests.sh NEW_DIR` tests the scripts with throwaway keys. Every release run starts with it.
-- `scripts/release/tests/emulator-update-test.sh --work NEW_DIR` installs and updates on emulators from API 24 to 36. Add `--from OLD.apk --to NEW.apk` to test real APKs. A program that makes no progress for five minutes is ended and fails the test; slow ones are left alone. Run it before the first release with the new key, and after any change to the signing.
-
-To test a real update before the first tag, download `unsigned-apk` from a dry run and sign it on the workstation. Nothing is published:
-
-```bash
-scripts/release/sign-apk.sh unsigned.apk signed.apk "$KEYS"
-```
+- `scripts/release/tests/emulator-update-test.sh --work NEW_DIR` installs and updates on emulators from API 24 to 36. Add `--from OLD.apk --to NEW.apk` to test real APKs, for example the last release and a dry run's APK signed as shown above. A program that makes no progress for five minutes is ended and fails the test; slow ones are left alone. Run it before the first release with the new key, and after any change to the signing.

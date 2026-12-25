@@ -6,6 +6,7 @@
 set -euo pipefail
 . "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 . "$(dirname "${BASH_SOURCE[0]}")/backup-lib.sh"
+no_swap_session "${BASH_SOURCE[0]}" "$@"
 
 certificates="$(dirname "${BASH_SOURCE[0]}")/certificates.env" backup_file='' same_as=''
 while [ $# -gt 0 ]; do

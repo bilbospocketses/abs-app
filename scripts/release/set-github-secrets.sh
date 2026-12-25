@@ -16,6 +16,7 @@ while [ $# -gt 0 ]; do
   shift 2
 done
 [ -n "$dir" ] && [ -n "$slug" ] || die '--dir and --slug are required'
+require_memory "$dir/new.p12"
 for file in "${KEY_FILES[@]}"; do require_file "$dir/$file"; done
 [ -f "$dir/backup-verified" ] || die 'back the keys up first (backup-signing-keys.sh): GitHub never gives a secret back'
 (cd "$dir" && sha256sum --status -c backup-verified) || die 'the keys changed after the backup; back them up again'

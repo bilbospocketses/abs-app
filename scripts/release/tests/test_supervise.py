@@ -40,11 +40,11 @@ class Clock:
         return self.now
 
 
-def run(last, sampler, service=False):
+def run(last, sampler, service=False, ready=None):
     """(exit status, what was reported) of an idle child, with the clock running to step LAST."""
     supervise.POLL = 0  # nothing to wait for: the clock moves by itself
     clock = Clock(last)
-    clock.supervisor = supervise.Supervisor('child', '', service, IDLE_CHILD, stall=WINDOW, clock=clock, sampler=sampler)
+    clock.supervisor = supervise.Supervisor('child', '', service, IDLE_CHILD, stall=WINDOW, clock=clock, sampler=sampler, ready=ready)
     said = io.StringIO()
     with contextlib.redirect_stderr(said):
         status = clock.supervisor.run()
@@ -82,7 +82,6 @@ def output_is_progress():
 
     clock = LineClock()
     clock.supervisor = supervisor = supervise.Supervisor('child', '', False, ['cat'], stall=WINDOW, clock=clock, sampler=no_cpu_use)
-    # The constructor does not read the clock, so the first reading is the loop's.
     status = supervisor.run()
     check(status == 0, f'exit status {status}, not the child\'s own 0')
     check(clock.now >= 5 * (WINDOW - 1), 'the clock did not pass several windows')
@@ -132,9 +131,87 @@ def idle_service_is_never_stuck():
     check((status, said) == (0, ''), f'{status}: {said}')
 
 
+def service_must_get_ready():
+    status, said = run(20 * WINDOW, no_cpu_use, ready=lambda: False)
+    check(status == supervise.STUCK and 'no output and no CPU use' in said, f'never ready: {status}: {said}')
+    asked = iter(range(10 ** 9))
+    status, said = run(20 * WINDOW, no_cpu_use, ready=lambda: next(asked) >= WINDOW // 2)
+    check((status, said) == (0, ''), f'ready in time, then idle: {status}: {said}')
+
+
+def no_child_left():
+    try:
+        os.waitpid(-1, os.WNOHANG)
+    except ChildProcessError:
+        return True
+    return False
+
+
+def child_ends_when_the_supervisor_fails():
+    """Whatever breaks, the child must not outlive its supervisor."""
+    def broken():
+        raise ValueError('made-up fault')
+
+    status, said = run(20 * WINDOW, broken)
+    check(status == supervise.FAILED, f'exit status {status}')
+    check('made-up fault' in said, said)
+    check(no_child_left(), 'the child is still there')
+    supervisor = supervise.Supervisor('child', '', False, IDLE_CHILD, stall=WINDOW)
+    supervisor.selector.register = lambda *_: broken()  # fails right after the child has started
+    with contextlib.redirect_stderr(io.StringIO()):
+        status = supervisor.run()
+    check(status == supervise.FAILED and no_child_left(), f'failed at the start: {status}')
+
+
+def unreadable_process_entries_are_skipped():
+    child = subprocess.Popen(IDLE_CHILD)
+    names, real_open = os.listdir, open
+    supervise.os.listdir = lambda path: names(path) + ['999999991', '999999992']
+    supervise.open = lambda path, **options: (
+        io.StringIO('') if '999999991' in path else io.StringIO('1 (cut) S') if '999999992' in path else real_open(path, **options))
+    try:
+        found = supervise.descendants()
+    finally:
+        supervise.os.listdir = names
+        del supervise.open
+        child.kill()
+        child.wait()
+    check(child.pid in found, 'the healthy child is missing')
+
+
+def unwritable_record_does_not_save_the_child():
+    supervise.POLL = 0
+    clock = Clock(WINDOW + 1)
+    clock.supervisor = supervise.Supervisor('child', '/nonexistent/record', False, IDLE_CHILD, stall=WINDOW, clock=clock, sampler=no_cpu_use)
+    said = io.StringIO()
+    with contextlib.redirect_stderr(said):
+        status = clock.supervisor.run()
+    check(status == supervise.STUCK and no_child_left(), f'{status}: {said.getvalue()}')
+    check('/nonexistent/record' in said.getvalue(), 'nobody hears that the record is missing')
+
+
+def unproven_end_is_reported():
+    """The kernel never reports the end, until both waits are over on the made-up clock."""
+    supervise.POLL = 0
+    supervise.USUAL_WINDOW = 2 * WINDOW  # on the made-up clock
+    clock = Clock(10 ** 6)
+    supervisor = clock.supervisor = supervise.Supervisor('child', '', False, IDLE_CHILD, stall=WINDOW, clock=clock, sampler=no_cpu_use)
+    supervisor.reap = lambda: None
+    supervisor.request_stop()
+    said = io.StringIO()
+    with contextlib.redirect_stderr(said):
+        status = supervisor.run()
+    del supervisor.reap
+    os.waitpid(supervisor.child.pid, 0)
+    check(status == supervise.NOT_PROVEN, f'exit status {status}')
+    check('still running after the kill, end not proven' in said.getvalue(), said.getvalue())
+
+
 CASES = {case.__name__: case for case in (
     output_is_progress, cpu_use_is_progress, real_cpu_use_is_read, unreadable_cpu_use_is_not_stuck,
-    stuck_after_one_whole_window, only_cpu_use_gives_one_notice, idle_service_is_never_stuck)}
+    stuck_after_one_whole_window, only_cpu_use_gives_one_notice, idle_service_is_never_stuck,
+    service_must_get_ready, child_ends_when_the_supervisor_fails, unreadable_process_entries_are_skipped,
+    unwritable_record_does_not_save_the_child, unproven_end_is_reported)}
 
 if __name__ == '__main__':
     if sys.argv[1:] == ['--list']:

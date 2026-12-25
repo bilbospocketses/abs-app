@@ -30,6 +30,9 @@ zipalign="$(build_tool zipalign)" || exit 1
 "$zipalign" -c 4 "$apk" >/dev/null || die 'the APK is not aligned'
 
 min_sdk="$(apk_min_sdk "$apk")" || exit 1
+require_checked_sdk "$apk" "$min_sdk"
+[ "$min_sdk" -lt "$ROTATION_MIN_SDK" ] ||
+  die "$apk has minSdkVersion $min_sdk, so no supported version checks the old key; review the two-key rules first"
 for ((api = min_sdk; api <= MAX_CHECKED_SDK; api++)); do
   signer="$(signer_at "$apk" "$api")" || exit 1
   if [ "$api" -lt "$ROTATION_MIN_SDK" ]; then
