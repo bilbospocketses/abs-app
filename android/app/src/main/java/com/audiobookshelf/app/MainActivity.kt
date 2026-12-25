@@ -21,6 +21,8 @@ import com.anggrayudi.storage.SimpleStorage
 import com.anggrayudi.storage.SimpleStorageHelper
 import com.audiobookshelf.app.device.DeviceManager
 import com.audiobookshelf.app.managers.DbManager
+import com.audiobookshelf.app.managers.DownloadItemManager
+import com.audiobookshelf.app.player.PlayerListener
 import com.audiobookshelf.app.player.PlayerNotificationService
 import com.audiobookshelf.app.plugins.AbsAudioPlayer
 import com.audiobookshelf.app.plugins.AbsDatabase
@@ -32,6 +34,37 @@ import com.getcapacitor.WebViewListener
 
 
 class MainActivity : BridgeActivity() {
+  companion object {
+    // Process-wide on purpose: a download can outlive the activity that started it.
+    private var startedActivities = 0
+
+    // True from when the app opens another activity (sign-in browser, folder picker)
+    // until this one is back in front.
+    private var isWaitingOnOpenedActivity = false
+
+    // The activity in use, null once it is destroyed
+    private var current: MainActivity? = null
+
+    /**
+     * On Android TV audio plays only while the app is open. In the background, where it stays for a
+     * download or a screen it opened, audio is paused. Phones and tablets may always play.
+     */
+    fun mayPlay(context: Context): Boolean = startedActivities > 0 || !DeviceManager.isAndroidTV(context)
+
+    /** Closes the app on Android TV if it only stayed open to finish its downloads. */
+    fun onDownloadsFinished(context: Context) {
+      if (!DeviceManager.isAndroidTV(context) || startedActivities > 0 || isWaitingOnOpenedActivity) return
+      if (DownloadItemManager.hasPendingDownloads) return // One was added just now
+      val activity = current
+      if (activity != null) {
+        activity.closeApp()
+      } else {
+        // Already left with Back, onStop saved the position
+        android.os.Process.killProcess(android.os.Process.myPid())
+      }
+    }
+  }
+
   private val tag = "MainActivity"
 
   private var mBounded = false
@@ -49,6 +82,7 @@ class MainActivity : BridgeActivity() {
   )
 
   public override fun onCreate(savedInstanceState: Bundle?) {
+    current = this
     DbManager.initialize(applicationContext)
 
     registerPlugin(AbsAudioPlayer::class.java)
@@ -103,14 +137,10 @@ class MainActivity : BridgeActivity() {
     }
 
     // If running on Android TV, inject a CSS class for TV-specific styling.
-    // Primary path: WebViewClient.onPageStarted runs synchronously before the
-    // page's scripts (incl. the Nuxt tv plugin) execute, so the class is
-    // present before TV-mode init checks for it — fixes the CSS-injection race
-    // (I2). super.onCreate() above started the (async) page load, so this
-    // listener is registered before the first onPageStarted dispatches.
-    // Backup path: the original webView.post injection is retained — classList
-    // .add is idempotent, so a redundant late add is harmless and covers any
-    // first-load edge on flaky TV WebViews.
+    // Three ways, because each can miss the page's document: the script at the
+    // start of a document, onPageStarted and onPageLoaded, and webView.post.
+    // Adding the class again is harmless. plugins/tv/index.js does not rely on
+    // any of them: it also asks for the device data and sets the class itself.
     if (DeviceManager.isAndroidTV(this)) {
       Log.d(tag, "Android TV detected, injecting tv mode class")
       val tvClassJs = "if(document.documentElement)document.documentElement.classList.add('android-tv');"
@@ -147,21 +177,60 @@ class MainActivity : BridgeActivity() {
     }
   }
 
+  override fun onStart() {
+    super.onStart()
+    startedActivities++
+  }
+
+  override fun onResume() {
+    super.onResume()
+    isWaitingOnOpenedActivity = false
+  }
+
+  // startActivity, Capacitor's Browser and the folder picker all come through here. Permission
+  // dialogs do not, but they only pause this activity.
+  override fun startActivityForResult(intent: Intent, requestCode: Int, options: Bundle?) {
+    super.startActivityForResult(intent, requestCode, options)
+    isWaitingOnOpenedActivity = true
+  }
+
   override fun onStop() {
     super.onStop()
+    startedActivities--
     // On Android TV, fully terminate when the user leaves (Home button, etc.)
     // so the app always starts fresh. The WebView/JS state goes stale when
     // resumed from memory, breaking TV navigation. Mobile is unaffected.
-    // Audio is stopped and the process is killed — tester feedback indicates
-    // background audio on TV is not desired and causes confusion.
+    // Audio always stops — tester feedback indicates background audio on TV
+    // is not desired and causes confusion.
     if (DeviceManager.isAndroidTV(this) && !isChangingConfigurations) {
-      finishAndRemoveTask()
-      android.os.Process.killProcess(android.os.Process.myPid())
+      if (isWaitingOnOpenedActivity || DownloadItemManager.hasPendingDownloads) {
+        // Closing now would lose the sign-in, the chosen folder or the download.
+        Log.i(tag, "Staying open: waiting on an opened activity or a download")
+        if (isPlayerNotificationServiceInitialized()) {
+          // This activity may be gone by the time the app closes, so save now. Before the pause,
+          // because that saves nothing if the last sync was less than a second ago.
+          val syncer = foregroundService.mediaProgressSyncer
+          syncer.saveBeforeExit()
+          foregroundService.pause()
+          if (syncer.listeningTimerRunning) PlayerListener.onPausedWhileBuffering(foregroundService)
+        }
+      } else {
+        closeApp()
+      }
     }
+  }
+
+  private fun closeApp() {
+    if (isPlayerNotificationServiceInitialized()) {
+      foregroundService.mediaProgressSyncer.saveBeforeExit()
+    }
+    finishAndRemoveTask()
+    android.os.Process.killProcess(android.os.Process.myPid())
   }
 
   override fun onDestroy() {
     super.onDestroy()
+    if (current === this) current = null
   }
 
   override fun onPostCreate(savedInstanceState: Bundle?) {

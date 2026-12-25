@@ -172,6 +172,7 @@
 <script>
 import { Dialog } from '@capacitor/dialog'
 import { AbsFileSystem, AbsDownloader } from '@/plugins/capacitor'
+import { cleanHtml } from '@/plugins/cleanHtml'
 import { getAverageColorFromCoverUrl } from '@/utils/coverAverageColor'
 import cellularPermissionHelpers from '@/mixins/cellularPermissionHelpers'
 
@@ -342,7 +343,7 @@ export default {
       return this.mediaMetadata.narrators || []
     },
     description() {
-      return this.mediaMetadata.description || ''
+      return cleanHtml(this.mediaMetadata.description)
     },
     series() {
       return this.mediaMetadata.series || []

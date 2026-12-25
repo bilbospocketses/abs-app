@@ -179,6 +179,39 @@ Use **Left/Right** to move between controls in a row and **Up/Down** to move bet
 
 ---
 
+## Reading Ebooks
+
+If a book has an ebook, its detail page shows a **Read** button (the open-book icon). Press **Enter** on it to start reading. EPUB, PDF, comic (CBZ/CBR) and MOBI/AZW3 books all work with the remote.
+
+| Button | While reading |
+|--------|---------------|
+| **Right** | Next page |
+| **Left** | Previous page |
+| **Up** or **Enter** | Open the toolbar |
+| **Back** | Close the book and return to the Read button |
+
+Hold **Left** or **Right** to keep turning pages. MOBI and AZW3 books are one long page: scroll with **Up/Down**, and open the toolbar with **Enter**.
+
+### Toolbar
+
+The toolbar opens on its first button, which closes the book. Which other buttons it has depends on the book:
+
+- **Contents** — the chapters of an EPUB, or the pages of a comic
+- **Settings** — EPUB only
+- **Info** — details stored in a comic file, if it has any
+
+**Left/Right** moves between the buttons and **Enter** selects one. **Down** or **Back** closes the toolbar and returns to the page.
+
+### Contents, Settings and Comic Menus
+
+- **Up/Down** moves between rows, and **Enter** opens the chapter or page
+- In the settings, **Left/Right** changes the value of the row right away: theme, font, size, spacing, boldness, layout and more
+- **Back** closes the menu and returns to the page
+
+Audio that is already playing keeps playing while you read. The volume buttons always change the volume on a TV; turning pages with them is a phone and tablet setting.
+
+---
+
 ## Author Detail Page
 
 The author detail page shows the author's image, biography, and a grid of their books.
@@ -286,6 +319,7 @@ When you open a modal (ellipsis menu, library selector, chapter list, sleep time
 | Book/episode ellipsis (⋮) | More menu modal | The ellipsis button |
 | Library selector | Library list modal | The library selector button |
 | Hamburger menu (☰) | Side drawer | The hamburger button |
+| Read button | Ebook reader | The Read button |
 
 ### Section Switching
 
@@ -308,11 +342,11 @@ The server connection screen has its own focus management for TV:
 
 ## Tips and Tricks
 
-- **Quick scroll:** Press and hold an arrow key to rapidly navigate through long lists
+- **Quick scroll:** Press and hold an arrow key to rapidly navigate through long lists. In Library, Series, Collections, Playlists and Authors, holding Up stops at the first row; press Up again to go on to the toolbar or the navigation bar
 - **Escape overlays:** The Back button always closes the topmost modal or drawer
 - **Close player:** Press Back or the collapse button to close the player and stop playback
 - **Nav bar access:** Scroll to the top of any page, then press Up to reach the navigation bar
-- **App exit:** Press **Back twice** from the home screen to bring up the exit confirmation dialog. The app fully terminates on Android TV to prevent stale state on resume.
+- **App exit:** Press **Back twice** from the home screen to bring up the exit confirmation dialog. The app fully terminates on Android TV to prevent stale state on resume. If a download is running, the app stays open in the background, with audio paused, until the download finishes, and then closes.
 
 ---
 

@@ -13,6 +13,26 @@
 import { tvContext } from './context.js'
 import { isVisible, getAllFocusable } from './visibility.js'
 import { findPageScrollContainer, scrollParentToReveal } from './scrollHelpers.js'
+import { findTopModal } from './selectors.js'
+import { takeCheckpoint, hasNavigatedSince, hasUserMovedSince } from './userActivity.js'
+
+// The key a page's focus is saved under: the URL the browser shows, including
+// the query. LazyBookshelf puts the sort and filter in the URL with
+// history.replaceState, which vue-router does not see, so route.fullPath is the
+// URL the page was opened with, not the one Back returns to. fullPath is only
+// right when the browser is already showing another page (leaving with Back).
+export function getPageKey(route) {
+  const { pathname, search } = window.location
+  if (!route || route.path === pathname) return pathname + search
+  return route.fullPath
+}
+
+// Forget a page, whatever sort or filter it was showing.
+export function forgetPageFocus(route) {
+  Object.keys(tvContext.pageFocusMemory).forEach((key) => {
+    if (key.split('?')[0] === route.path) delete tvContext.pageFocusMemory[key]
+  })
+}
 
 export function getElementFingerprint(el) {
   if (!el || el === document.body) return null
@@ -47,11 +67,6 @@ export function getElementFingerprint(el) {
   // Build a structural path: find the element's index among same-tag siblings
   // within its parent, walking up to a parent with an ID or a known class
   fingerprint.structuralPath = buildStructuralPath(el)
-
-  // Save index among all focusable elements as last resort
-  const allFocusable = getAllFocusable()
-  fingerprint.focusableIndex = allFocusable.indexOf(el)
-  fingerprint.totalFocusable = allFocusable.length
 
   return fingerprint
 }
@@ -102,8 +117,13 @@ function findByStructuralPath(path) {
   return current
 }
 
+// Resolves true when focus was restored, false when nothing was found, and null
+// when the restore was called off because the user left the page or moved focus, or
+// because a modal has opened.
+// After null the caller must leave focus alone.
 export function restoreFromFingerprint(fingerprint) {
   if (!fingerprint) return false
+  const checkpoint = takeCheckpoint()
 
   // Ensure scroll position is restored before looking for the element.
   // Called synchronously at the start of each tryRestore attempt so the
@@ -127,6 +147,10 @@ export function restoreFromFingerprint(fingerprint) {
     // Fast-poll first, then slow down for patient retries
     const retryDelay = () => attempts < 5 ? 250 : 500
     const tryRestore = () => {
+      if (hasNavigatedSince(checkpoint) || hasUserMovedSince(checkpoint) || findTopModal()) {
+        resolve(null)
+        return
+      }
       attempts++
       // Apply scroll before element lookup so target is in viewport
       ensureScroll()

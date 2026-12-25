@@ -12,6 +12,10 @@ import { getScrollBehavior } from '../scrollHelpers.js'
 import { getAllFocusable } from '../visibility.js'
 import { findHorizontalTarget } from '../spatialNav.js'
 import { focusFirstContentElement } from '../focusEntry.js'
+import { isFocusLost } from '../userActivity.js'
+
+// One timer for all presses: the page moves on for the ones before the last
+let lookTimer = null
 
 export function handleStatsPage(event, key, activeEl, statsPage) {
   const focusInStats = activeEl && activeEl !== document.body && statsPage.contains(activeEl)
@@ -44,8 +48,13 @@ export function handleStatsPage(event, key, activeEl, statsPage) {
     focusFirstContentElement()
     return true
   }
+  // Up from appbar: nothing above it
+  if (focusInAppbar && key === 'ArrowUp') {
+    event.preventDefault()
+    return true
+  }
   // Up at top of stats: escape to nav bar
-  if (key === 'ArrowUp' && statsPage.scrollTop < 50 && !focusInAppbar) {
+  if (key === 'ArrowUp' && statsPage.scrollTop < 50) {
     event.preventDefault()
     const appbar = document.getElementById('appbar')
     if (appbar) {
@@ -63,7 +72,10 @@ export function handleStatsPage(event, key, activeEl, statsPage) {
     statsPage.scrollBy({ top: key === 'ArrowDown' ? 150 : -150, behavior: getScrollBehavior() })
 
     // After scroll, find focusable elements and pick the best one
-    setTimeout(() => {
+    clearTimeout(lookTimer)
+    lookTimer = setTimeout(() => {
+      // The user went somewhere else in the meantime (e.g. up to the appbar)
+      if (!isFocusLost()) return
       const cr = statsPage.getBoundingClientRect()
       const visible = getAllFocusable().filter((c) => {
         if (!statsPage.contains(c) || c.closest('#appbar')) return false

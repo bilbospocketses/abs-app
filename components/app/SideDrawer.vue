@@ -3,7 +3,7 @@
     <div class="absolute top-0 left-0 w-full h-full bg-black transition-opacity duration-200" :class="show ? 'bg-opacity-60 pointer-events-auto' : 'bg-opacity-0'" @click="clickBackground" />
     <div class="absolute top-0 right-0 w-64 h-full bg-bg transform transition-transform py-6 pointer-events-auto" :class="show ? '' : 'translate-x-64'" :data-tv-overlay="show ? 'side-drawer' : null" @click.stop>
       <div class="px-6 mb-4">
-        <p v-if="user" class="text-base" v-html="$getString('HeaderWelcome', [username])" />
+        <p v-if="user" class="text-base" v-html="welcomeHtml" />
       </div>
 
       <div class="w-full overflow-y-auto">
@@ -37,6 +37,7 @@
 
 <script>
 import TouchEvent from '@/objects/TouchEvent'
+import { escapeHtml } from '@/plugins/cleanHtml'
 
 export default {
   data() {
@@ -77,6 +78,9 @@ export default {
     },
     username() {
       return this.user?.username || ''
+    },
+    welcomeHtml() {
+      return this.$getString('HeaderWelcome', [escapeHtml(this.username)])
     },
     userIsAdminOrUp() {
       return this.$store.getters['user/getIsAdminOrUp']

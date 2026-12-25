@@ -1,6 +1,7 @@
 package com.audiobookshelf.app.player
 
 import android.util.Log
+import com.audiobookshelf.app.MainActivity
 import com.audiobookshelf.app.data.PlaybackSession
 import com.audiobookshelf.app.data.PlayerState
 import com.audiobookshelf.app.device.DeviceManager
@@ -15,6 +16,18 @@ class PlayerListener(var playerNotificationService:PlayerNotificationService) : 
   companion object {
     var lastPauseTime: Long = 0   //ms
     var lazyIsPlaying: Boolean = false
+
+    /**
+     * A pause while audio buffers sends no event that onIsPlayingChanged would not ignore. Does what
+     * it does for a pause, right at the pause or when it is noticed later. The syncer may be off.
+     */
+    fun onPausedWhileBuffering(playerNotificationService: PlayerNotificationService) {
+      lazyIsPlaying = false
+      lastPauseTime = System.currentTimeMillis()
+      DeviceManager.widgetUpdater?.onPlayerChanged(playerNotificationService)
+      playerNotificationService.mediaProgressSyncer.pause {}
+      playerNotificationService.clientEventEmitter?.onPlayingUpdate(false)
+    }
   }
 
   override fun onPlayerError(error: PlaybackException) {
@@ -42,6 +55,15 @@ class PlayerListener(var playerNotificationService:PlayerNotificationService) : 
     Log.d(tag, "onIsPlayingChanged to $isPlaying | ${playerNotificationService.getMediaPlayer()} | playbackState=${playerNotificationService.currentPlayer.playbackState}")
 
     val player = playerNotificationService.currentPlayer
+
+    // Whatever started it, for example the media notification
+    if (isPlaying && !MainActivity.mayPlay(playerNotificationService)) {
+      Log.i(tag, "onIsPlayingChanged: Pausing, the TV app is in the background")
+      player.pause()
+      return
+    }
+
+    playerNotificationService.mediaProgressSyncer.countListening(player.isPlaying)
 
     // Goal of these 2 if statements and the lazyIsPlaying is to ignore this event when it is triggered by a seek
     //  When a seek occurs the player is paused and buffering, then plays again right afterwards.

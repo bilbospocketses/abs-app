@@ -1,7 +1,7 @@
 <template>
-  <div class="mobi-ebook-viewer w-full relative">
+  <div class="mobi-ebook-viewer w-full relative" data-tv-target="reader-scroll">
     <div class="absolute overflow-hidden left-0 top-0 w-screen max-w-screen m-auto z-10 border border-black border-opacity-20 shadow-md bg-white">
-      <iframe title="html-viewer" class="w-full overflow-hidden"> Loading </iframe>
+      <iframe title="html-viewer" sandbox="allow-same-origin" class="w-full overflow-hidden"> Loading </iframe>
     </div>
   </div>
 </template>
@@ -10,6 +10,7 @@
 import MobiParser from '@/assets/ebooks/mobi.js'
 import HtmlParser from '@/assets/ebooks/htmlParser.js'
 import defaultCss from '@/assets/ebooks/basic.js'
+import { disableInsideLinks } from '@/plugins/cleanHtml'
 
 export default {
   props: {
@@ -96,6 +97,7 @@ export default {
 
         let iFrame = document.getElementsByTagName('iframe')[0]
         iFrame.contentDocument.body.innerHTML = anchoredDoc.documentElement.outerHTML
+        disableInsideLinks(iFrame.contentDocument)
 
         // Add css
         let style = iFrame.contentDocument.createElement('style')

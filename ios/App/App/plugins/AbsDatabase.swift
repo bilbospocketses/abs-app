@@ -32,6 +32,7 @@ public class AbsDatabase: CAPPlugin, CAPBridgedPlugin {
     public var jsName = "AbsDatabase"
     public let pluginMethods: [CAPPluginMethod] = [
         CAPPluginMethod(name: "setCurrentServerConnectionConfig", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "updateServerConnectionTokens", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "removeServerConnectionConfig", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "getRefreshToken", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "clearRefreshToken", returnType: CAPPluginReturnPromise),
@@ -97,6 +98,23 @@ public class AbsDatabase: CAPPlugin, CAPBridgedPlugin {
         call.resolve(convertServerConnectionConfigToJSON(config: savedConfig!))
     }
     
+    // Saves a renewed login for a saved server, without making that server the current one
+    @objc func updateServerConnectionTokens(_ call: CAPPluginCall) {
+        let id = call.getString("serverConnectionConfigId", "")
+        let accessToken = call.getString("accessToken", "")
+        let refreshToken = call.getString("refreshToken", "")
+
+        // The server may have been removed since the login was renewed
+        let isSaved = Database.shared.getServerConnectionConfigs().contains { config in config.id == id }
+        if (isSaved && accessToken != "") {
+            if (refreshToken != "") {
+                _ = secureStorage.storeRefreshToken(serverConnectionConfigId: id, refreshToken: refreshToken)
+            }
+            Database.shared.updateServerConnectionConfigToken(id: id, newToken: accessToken)
+        }
+        call.resolve()
+    }
+
     @objc func removeServerConnectionConfig(_ call: CAPPluginCall) {
         let id = call.getString("serverConnectionConfigId", "")
         

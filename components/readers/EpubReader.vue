@@ -12,6 +12,7 @@
 
 <script>
 import ePub from 'epubjs'
+import { disableInsideLinks, findBookLink, isOutsideLink } from '@/plugins/cleanHtml'
 
 export default {
   props: {
@@ -142,12 +143,14 @@ export default {
       return this.rendition?.display(href)
     },
     prev() {
-      if (this.rendition) {
+      // The rendition has no manager until the book file has been opened
+      if (this.rendition?.manager) {
         this.rendition.prev()
       }
     },
     next() {
-      if (this.rendition) {
+      // The rendition has no manager until the book file has been opened
+      if (this.rendition?.manager) {
         this.rendition.next()
       }
     },
@@ -292,6 +295,17 @@ export default {
         })
       }
     },
+    // Whether epubjs has taken the link over and finds a page of the book for it, looked up as it does itself
+    leadsToChapter(link) {
+      // An empty address is the page it stands on, not a chapter to go to
+      if (!link.onclick || !link.getAttribute('href')?.trim()) return false
+      try {
+        const { pathname, search } = new URL(link.getAttribute('href'), link.baseURI)
+        return !!this.book.spine.get(this.book.path.relative(pathname + search))
+      } catch (error) {
+        return false
+      }
+    },
     initEpub() {
       this.progress = Math.round((this.userItemProgress?.ebookProgress || 0) * 100)
 
@@ -330,11 +344,18 @@ export default {
 
       // The book's page is sandboxed and cannot open a web link itself, so the app opens it
       reader.rendition.hooks.content.register((contents) => {
+        disableInsideLinks(contents.document, this.leadsToChapter)
         contents.document.addEventListener('click', (event) => {
-          const href = event.target.closest?.('a[href]')?.getAttribute('href').trim() || ''
-          if (!/^https?:\/\//i.test(href)) return
+          const href = findBookLink(event.target)
+          if (!/^https?:/i.test(href)) return
           event.preventDefault()
-          window.open(href, '_blank')
+          try {
+            // The address as the book's page reads it, not as the app would. What is opened is what is checked
+            const address = new URL(href, event.target.baseURI).href
+            if (isOutsideLink(address)) window.open(address, '_blank')
+          } catch (error) {
+            console.log('[EpubReader] Not an address', href)
+          }
         })
       })
 

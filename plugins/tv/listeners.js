@@ -1,12 +1,14 @@
 /**
  * TV Navigation — listener + watcher registration.
  *
- * Orchestrates 5 categories of side-effect registration:
+ * Orchestrates 7 categories of side-effect registration:
  *   1. Router hooks (beforeEach / afterEach for focus memory)
  *   2. Player observer + watchers (auto-expand + close handling)
  *   3. Focus-out recovery handler (DOM removal recovery)
  *   4. Overlay watchers (side drawer + modal open/close)
- *   5. EventBus subscribers (library-changed, bookshelf-total-entities, user-settings)
+ *   5. View watcher (grid / list switch)
+ *   6. EventBus subscribers (library-changed, bookshelf-total-entities, user-settings)
+ *   7. Grid focus correction (native focus engine column hijacks)
  *
  * Extracted from plugins/tv-navigation.js's nested registerTvListeners
  * during v1.0.10 refactor. Two cross-function timers (focusLossTimer,
@@ -17,15 +19,19 @@
 import { tvContext } from './context.js'
 import { isVisible, getAllFocusable } from './visibility.js'
 import { scrollParentToReveal } from './scrollHelpers.js'
-import { getElementFingerprint, restoreFromFingerprint } from './focusMemory.js'
-import { saveFocusBeforeOverlay, restoreFocusAfterOverlay } from './overlayFocus.js'
-import { findPlayButton, findVisibleSideDrawer } from './selectors.js'
+import { getElementFingerprint, restoreFromFingerprint, getPageKey, forgetPageFocus } from './focusMemory.js'
+import { saveFocusBeforeOverlay, restoreFocusAfterOverlay, recoverFocusInOverlay, focusOpenModal, getActiveOverlay } from './overlayFocus.js'
+import { findFullscreenPlayer, findPlayButton, findVisibleSideDrawer } from './selectors.js'
+import { resetGridMemory } from './spatialNav.js'
+import { isFocusLost, takeCheckpoint, hasNavigatedSince, hasPressedKeySince, hasUserMovedSince, runUnlessUserMoves } from './userActivity.js'
 import {
   focusFirstContentElement,
   focusAfterPlayerClose,
+  focusFullscreenPlayer,
   refocusAfterContentChange
 } from './focusEntry.js'
 import { applyTvFocusColor } from './focusColor.js'
+import { isReading } from './pageHandlers/readerNav.js'
 
 // Module-scope state shared between router hooks + focus-out handler.
 // (Not on tvContext because these are listener-internal coordination.)
@@ -58,8 +64,14 @@ function registerRouterHooks(store) {
   if (!store?.app?.router) return
 
   store.app.router.beforeEach((to, from, next) => {
-    // Cancel any pending focusout recovery — we're navigating away
+    // Cancel everything still waiting to move focus on the page we're leaving
+    tvContext.navigationCount++
+    tvContext.arrowsSinceAction = 0
     clearTimeout(focusLossTimer)
+    clearTimeout(tvContext.verticalNavTimeoutId)
+    tvContext.verticalNavInProgress = false
+    clearTimeout(tvContext.restoreFlagTimeoutId)
+    tvContext.fingerprintRestoreActive = false
 
     // Determine the element to save — prefer focus history stack
     let elementToSave = null
@@ -90,7 +102,7 @@ function registerRouterHooks(store) {
       if (isContentElement) {
         const fingerprint = getElementFingerprint(elementToSave)
         if (fingerprint) {
-          tvContext.pageFocusMemory[from.fullPath] = fingerprint
+          tvContext.pageFocusMemory[getPageKey(from)] = fingerprint
         }
       }
     } else if (!leavingMainPage && !goingToMainPage) {
@@ -98,20 +110,20 @@ function registerRouterHooks(store) {
       if (isContentElement) {
         const fingerprint = getElementFingerprint(elementToSave)
         if (fingerprint) {
-          tvContext.pageFocusMemory[from.fullPath] = fingerprint
+          tvContext.pageFocusMemory[getPageKey(from)] = fingerprint
         }
       }
     } else if (leavingMainPage && goingToMainPage) {
       // Main → Main: clear both and scroll to top
-      delete tvContext.pageFocusMemory[from.fullPath]
-      delete tvContext.pageFocusMemory[to.fullPath]
+      forgetPageFocus(from)
+      forgetPageFocus(to)
       pendingScrollToTop = true
       // Clear LazyBookshelf's stored scroll position so it doesn't restore
       // the old position after our scroll-to-top fires.
       store.commit('resetLastBookshelfScrollData')
     } else if (!leavingMainPage && goingToMainPage) {
       // Detail → Main: clear the detail page fingerprint
-      delete tvContext.pageFocusMemory[from.fullPath]
+      forgetPageFocus(from)
       // Clear destination if navigating from an actual nav/toolbar element
       // (forward navigation like clicking a library tab), but NOT for the
       // back arrow — it's a back navigation and should preserve fingerprints.
@@ -121,27 +133,19 @@ function registerRouterHooks(store) {
         !isBackArrow &&
         (elementToSave.closest?.('#appbar') || elementToSave.closest?.('#bookshelf-navbar') || elementToSave.closest?.('#bookshelf-toolbar'))
       if (isExplicitNavElement) {
-        delete tvContext.pageFocusMemory[to.fullPath]
+        forgetPageFocus(to)
       }
     }
 
     // Author bio pages have no meaningful focus to restore — always clear
     // on leave so we get a fresh start on re-entry.
     if (from.path.startsWith('/author/')) {
-      delete tvContext.pageFocusMemory[from.fullPath]
+      forgetPageFocus(from)
     }
 
     tvContext.focusHistory.length = 0
-    tvContext.lastFocusRect = null
-    tvContext.lastGridIndex = null
-    tvContext.lastGridPrefix = null
-    tvContext.gridItemsPerRow = null
-    tvContext.gridIntendedCol = null
-    tvContext.lastVerticalNavAt = 0
-    if (tvContext.gridCorrectionInterval) {
-      clearInterval(tvContext.gridCorrectionInterval)
-      tvContext.gridCorrectionInterval = null
-    }
+    tvContext.lostFocusRect = null
+    resetGridMemory()
     next()
   })
 
@@ -156,23 +160,32 @@ function registerRouterHooks(store) {
     // maintainer's restore has likely completed, to ensure we win the race.
     if (pendingScrollToTop) {
       pendingScrollToTop = false
+      const checkpoint = takeCheckpoint()
       const scrollToTop = () => {
         const sc = document.getElementById('bookshelf-wrapper')
-        if (sc) sc.scrollTop = 0
+        if (!sc || hasNavigatedSince(checkpoint)) return
+        // The user is already going through the new page
+        if (hasPressedKeySince(checkpoint) && (sc.contains(document.activeElement) || tvContext.verticalNavInProgress)) return
+        sc.scrollTop = 0
       }
       setTimeout(scrollToTop, 200)
       setTimeout(scrollToTop, 800)
     }
 
-    const saved = tvContext.pageFocusMemory[to.fullPath]
+    const saved = tvContext.pageFocusMemory[getPageKey(to)]
     if (saved) {
+      const checkpoint = takeCheckpoint()
       tvContext.fingerprintRestoreActive = true
       const restored = await restoreFromFingerprint(saved)
-      setTimeout(() => { tvContext.fingerprintRestoreActive = false }, 6000)
-      if (!restored) {
-        tvContext.fingerprintRestoreActive = false
-        refocusAfterContentChange()
+      // The user has left already. The flag now belongs to the next page.
+      if (hasNavigatedSince(checkpoint)) return
+      if (restored) {
+        tvContext.restoreFlagTimeoutId = setTimeout(() => { tvContext.fingerprintRestoreActive = false }, 6000)
+        return
       }
+      tvContext.fingerprintRestoreActive = false
+      // null: the user moved focus while the page was loading, so leave it there
+      if (restored === false) refocusAfterContentChange()
     } else {
       refocusAfterContentChange()
     }
@@ -188,7 +201,7 @@ function registerPlayerWatchers(store) {
       if (mutation.attributeName === 'class') {
         const sc = mutation.target
         if (sc.id === 'streamContainer' && !sc.classList.contains('fullscreen')) {
-          setTimeout(() => focusAfterPlayerClose(), 400)
+          runUnlessUserMoves(focusAfterPlayerClose, 400)
         }
       }
     }
@@ -219,8 +232,7 @@ function registerPlayerWatchers(store) {
       if (!activeEl || activeEl === document.body) return
       const fp = getElementFingerprint(activeEl)
       if (fp) {
-        const currentPath = store.app?.router?.currentRoute?.fullPath || window.location.pathname
-        tvContext.pageFocusMemory[currentPath] = fp
+        tvContext.pageFocusMemory[getPageKey(store.app?.router?.currentRoute)] = fp
       }
     }
   )
@@ -238,15 +250,15 @@ function registerPlayerWatchers(store) {
             const playerContent = document.getElementById('playerContent')
             if (playerContent) playerContent.click()
             setTimeout(() => {
-              const playBtn = sc.querySelector('.play-btn')
-              if (playBtn) playBtn.focus({ preventScroll: true })
+              // Not if it was closed again or a window has opened over it
+              if (findFullscreenPlayer() === sc && !getActiveOverlay()) focusFullscreenPlayer(sc)
             }, 400)
           }
         }, 800)
       } else if (!newVal && oldVal) {
         // Player closed — unified restore via focusAfterPlayerClose (tries
         // the fingerprint saved above on playback-start, then falls back).
-        setTimeout(async () => {
+        runUnlessUserMoves(async () => {
           await focusAfterPlayerClose()
           // Scroll the focused element into view
           setTimeout(() => {
@@ -261,64 +273,107 @@ function registerPlayerWatchers(store) {
 }
 
 function registerFocusOutHandler(store) {
+  // Something else is in charge of focus right now, or it was never lost
+  const shouldLeaveFocusAlone = () => {
+    // Only act if focus truly fell to body (element was removed)
+    if (!isFocusLost()) return true
+    // Don't interfere during vertical navigation — the virtualizer may
+    // briefly detach a focused card via appendChild; the nav handler's
+    // own recovery timer will restore focus.
+    if (tvContext.verticalNavInProgress) return true
+    // Don't interfere during navigation or fingerprint restore
+    if (tvContext.fingerprintRestoreActive) return true
+    // Don't interfere when overlays are open
+    if (document.documentElement.classList.contains('modal-open')) return true
+    if (store?.state?.showSideDrawer) return true
+    // An overlay that just closed: its watcher puts focus back where it was
+    return tvContext.focusHistory.length > 0
+  }
+
+  // Stats page: when a button loses focus (e.g. Next gets disabled during
+  // processing), wait for processing to finish and re-focus the Next button.
+  // Don't settle for the See/Close YIR toggle — keep retrying until the
+  // real buttons are re-enabled, unless the user moves somewhere else first.
+  const recoverStatsFocus = (statsPage, retries) => {
+    if (shouldLeaveFocusAlone()) return
+    const cr = statsPage.getBoundingClientRect()
+    const btns = getAllFocusable().filter((c) => {
+      if (!statsPage.contains(c)) return false
+      const r = c.getBoundingClientRect()
+      return r.top >= cr.top && r.bottom <= cr.bottom
+    })
+    // Look for Next button specifically (year-in-review nav)
+    const nextBtn = btns.find((el) => {
+      const txt = el.textContent?.trim()
+      return txt?.includes('Next') || txt?.includes('chevron_right')
+    })
+    if (nextBtn) { nextBtn.focus({ preventScroll: true }); return }
+    // Look for Refresh or Previous (also year-in-review nav)
+    const yirBtn = btns.find((el) => {
+      const txt = el.textContent?.trim()
+      return txt?.includes('Refresh') || txt?.includes('refresh') ||
+             txt?.includes('Previous') || txt?.includes('chevron_left')
+    })
+    if (yirBtn) { yirBtn.focus({ preventScroll: true }); return }
+    // Buttons still disabled — keep waiting
+    if (retries > 0) focusLossTimer = setTimeout(() => recoverStatsFocus(statsPage, retries - 1), 500)
+  }
+
+  const recoverFocus = () => {
+    if (shouldLeaveFocusAlone()) return
+    const statsPage = document.getElementById('stats-page')
+    if (statsPage && !findFullscreenPlayer()) {
+      focusLossTimer = setTimeout(() => recoverStatsFocus(statsPage, 10), 300)
+      return
+    }
+    // Redirect to Play button on detail pages, or first content element
+    const playBtn = findPlayButton()
+    if (playBtn && isVisible(playBtn) && !findFullscreenPlayer()) {
+      if (playBtn.disabled) {
+        // Pressing Play disables it until playback starts or fails, and a
+        // disabled button can't take focus. Wait until it can.
+        focusLossTimer = setTimeout(recoverFocus, 500)
+        return
+      }
+      playBtn.focus({ preventScroll: true })
+    } else if (!focusFirstContentElement()) {
+      // Nothing there yet: the page is still loading (e.g. Home's local books)
+      refocusAfterContentChange()
+    }
+  }
+
   // Recover from focus loss when a focused element is removed from DOM
   // (e.g. download button disappears after download completes via v-if).
   // Redirect focus to the Play/Stream button or nearest content element.
-  document.addEventListener('focusout', () => {
+  document.addEventListener('focusout', (event) => {
+    // relatedTarget is the element focus is moving to; none means it is lost
+    if (!event.relatedTarget) {
+      const rect = event.target.getBoundingClientRect?.()
+      tvContext.lostFocusRect = rect?.width ? rect : null
+      // Inside an open overlay focus gets a new place at once
+      setTimeout(() => recoverFocusInOverlay(event.target), 0)
+    }
     clearTimeout(focusLossTimer)
-    focusLossTimer = setTimeout(() => {
-      // Only act if focus truly fell to body (element was removed)
-      if (document.activeElement && document.activeElement !== document.body) return
-      // Don't interfere during vertical navigation — the virtualizer may
-      // briefly detach a focused card via appendChild; the nav handler's
-      // own recovery timer will restore focus.
-      if (tvContext.verticalNavInProgress) return
-      // Don't interfere during navigation or fingerprint restore
-      if (tvContext.fingerprintRestoreActive) return
-      // Don't interfere when overlays are open
-      if (document.documentElement.classList.contains('modal-open')) return
-      if (store?.state?.showSideDrawer) return
-      // Stats page: when a button loses focus (e.g. Next gets disabled during
-      // processing), wait for processing to finish and re-focus the Next button.
-      // Don't settle for the See/Close YIR toggle — keep retrying until the
-      // real buttons are re-enabled.
-      const sp = document.getElementById('stats-page')
-      if (sp) {
-        const retryFocus = (retries) => {
-          const cr = sp.getBoundingClientRect()
-          const btns = getAllFocusable().filter((c) => {
-            if (!sp.contains(c)) return false
-            const r = c.getBoundingClientRect()
-            return r.top >= cr.top && r.bottom <= cr.bottom
-          })
-          // Look for Next button specifically (year-in-review nav)
-          const nextBtn = btns.find((el) => {
-            const txt = el.textContent?.trim()
-            return txt?.includes('Next') || txt?.includes('chevron_right')
-          })
-          if (nextBtn) { nextBtn.focus({ preventScroll: true }); return }
-          // Look for Refresh or Previous (also year-in-review nav)
-          const yirBtn = btns.find((el) => {
-            const txt = el.textContent?.trim()
-            return txt?.includes('Refresh') || txt?.includes('refresh') ||
-                   txt?.includes('Previous') || txt?.includes('chevron_left')
-          })
-          if (yirBtn) { yirBtn.focus({ preventScroll: true }); return }
-          // Buttons still disabled — keep waiting
-          if (retries > 0) setTimeout(() => retryFocus(retries - 1), 500)
-        }
-        setTimeout(() => retryFocus(10), 300)
-        return
-      }
-      // Redirect to Play button on detail pages, or first content element
-      const playBtn = findPlayButton()
-      if (playBtn && isVisible(playBtn)) {
-        playBtn.focus({ preventScroll: true })
-      } else {
-        focusFirstContentElement()
-      }
-    }, 200)
+    focusLossTimer = setTimeout(recoverFocus, 200)
   })
+}
+
+// Puts focus into an overlay that is opening, unless the user has moved it in there
+// already. A key press alone does not count: focus can still be behind the overlay.
+function enterOverlay(focusInside, delay) {
+  const checkpoint = takeCheckpoint()
+  setTimeout(() => {
+    if (hasPressedKeySince(checkpoint) && getActiveOverlay()?.contains(document.activeElement)) return
+    focusInside()
+  }, delay)
+}
+
+// Returns focus to where it was before the overlay, unless the user has moved on
+// since it began to close. On a new page the place remembered for it comes first.
+function leaveOverlay(checkpoint) {
+  const hasRememberedPlace = tvContext.fingerprintRestoreActive && (hasNavigatedSince(checkpoint) || !isFocusLost())
+  if (hasUserMovedSince(checkpoint)) tvContext.focusHistory.pop()
+  else if (!restoreFocusAfterOverlay() && !hasRememberedPlace) focusFirstContentElement()
 }
 
 function registerOverlayWatchers(store) {
@@ -328,7 +383,7 @@ function registerOverlayWatchers(store) {
     (newVal) => {
       if (newVal) {
         saveFocusBeforeOverlay()
-        setTimeout(() => {
+        enterOverlay(() => {
           const drawer = findVisibleSideDrawer()
           if (drawer) {
             const first = drawer.querySelector('button, a')
@@ -336,15 +391,19 @@ function registerOverlayWatchers(store) {
           }
         }, 300)
       } else {
-        setTimeout(() => {
-          if (!restoreFocusAfterOverlay()) focusFirstContentElement()
-        }, 300)
+        // The drawer only slides out of view, so focus would stay on a button in it
+        // that the user can no longer see
+        if (document.activeElement?.closest('[data-tv-overlay="side-drawer"]')) document.activeElement.blur()
+        const checkpoint = takeCheckpoint()
+        setTimeout(() => leaveOverlay(checkpoint), 300)
       }
-    }
+    },
+    { sync: true } // before the drawer is drawn again and loses its data-tv-overlay
   )
 
-  // Track modal state with debouncing to handle rapid open/close transitions
-  // (e.g. "More Info" closes one modal and opens another in quick succession)
+  // Remember what had focus before the first modal, and go back to it after the last
+  // one. Debounced to handle rapid open/close transitions (e.g. "More Info" closes
+  // one modal and opens another in quick succession).
   let modalDebounceTimer = null
   let modalWasOpen = false
   store.watch(
@@ -355,38 +414,32 @@ function registerOverlayWatchers(store) {
         // First modal opening — save focus immediately
         modalWasOpen = true
         saveFocusBeforeOverlay()
-        setTimeout(() => {
-          const modal = document.querySelector('body > .modal')
-          if (modal) {
-            modal.querySelectorAll('li[role="option"]:not([tabindex])').forEach((li) => {
-              li.setAttribute('tabindex', '0')
-            })
-            const first = modal.querySelector('li[tabindex="0"], li[role="option"], button, a, input')
-            if (first) first.focus()
-          }
-        }, 350)
-      } else if (newVal && modalWasOpen) {
-        // Modal transition (one closed, another opened) — focus the new modal's first item
-        setTimeout(() => {
-          const modal = document.querySelector('body > .modal')
-          if (modal) {
-            modal.querySelectorAll('li[role="option"]:not([tabindex])').forEach((li) => {
-              li.setAttribute('tabindex', '0')
-            })
-            const first = modal.querySelector('li[tabindex="0"], li[role="option"], button, a, input')
-            if (first) first.focus()
-          }
-        }, 350)
-      } else {
+      } else if (!newVal) {
         // Modal closed — wait a beat to see if another opens immediately
+        const checkpoint = takeCheckpoint()
         modalDebounceTimer = setTimeout(() => {
           if (!store.state.globals.isModalOpen) {
             modalWasOpen = false
-            if (!restoreFocusAfterOverlay()) focusFirstContentElement()
+            leaveOverlay(checkpoint)
           }
         }, 400)
       }
     }
+  )
+
+  // Whichever modal is on top now (mixins/modalState.js). While a book is open,
+  // readerNav.js alone places the focus in it.
+  const focusUnlessReading = () => {
+    if (!isReading()) focusOpenModal()
+  }
+  store.app?.$eventBus?.$on('top-modal-changed', () => enterOverlay(focusUnlessReading, 350))
+}
+
+// Switching between grid and list view changes how many books are in a row
+function registerViewWatcher(store) {
+  store.watch(
+    (state) => state.globals.bookshelfListView,
+    () => resetGridMemory()
   )
 }
 
@@ -396,9 +449,13 @@ function registerEventBusSubscribers(store) {
   store.app.$eventBus.$on('library-changed', () => {
     refocusAfterContentChange()
   })
-  // Fires when bookshelf content changes (after filter, sort, or data load)
+  // Fires when bookshelf content changes (after filter, sort, or data load, and
+  // when the server adds or removes an author)
   store.app.$eventBus.$on('bookshelf-total-entities', () => {
-    refocusAfterContentChange()
+    // The new content can have another number of books in a row, and the user's old
+    // column means nothing in it
+    resetGridMemory()
+    refocusAfterContentChange({ keepFocusedCard: true })
   })
   // TV focus ring color — apply current value, then react to user-settings broadcasts
   applyTvFocusColor(store.state.user?.settings?.tvFocusColor, store)
@@ -463,6 +520,7 @@ export function registerAllTvListeners(store) {
   registerPlayerWatchers(store)
   registerFocusOutHandler(store)
   registerOverlayWatchers(store)
+  registerViewWatcher(store)
   registerEventBusSubscribers(store)
   registerGridFocusCorrection()
 }

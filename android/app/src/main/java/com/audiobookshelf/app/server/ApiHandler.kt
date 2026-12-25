@@ -25,7 +25,6 @@ import okhttp3.*
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.internal.EMPTY_REQUEST
-import org.json.JSONArray
 import org.json.JSONException
 import org.json.JSONObject
 import java.io.IOException
@@ -54,60 +53,87 @@ class ApiHandler(var ctx:Context) {
   data class LocalSessionsSyncResponsePayload(val results:List<LocalSessionSyncResult>)
 
   private fun getRequest(endpoint:String, httpClient:OkHttpClient?, config:ServerConnectionConfig?, cb: (JSObject) -> Unit) {
-    val address = config?.address ?: DeviceManager.serverAddress
-    val token = config?.token ?: DeviceManager.token
+    val server = config ?: DeviceManager.serverConnectionConfig
+    val serverId = server?.id ?: ""
+    val address = server?.address ?: ""
+    val token = server?.token ?: ""
 
     try {
       val request = Request.Builder()
         .url("${address}$endpoint").addHeader("Authorization", "Bearer $token")
         .build()
-      makeRequest(request, httpClient, cb)
+      makeRequest(request, serverId, httpClient, cb)
     } catch(e: Exception) {
       e.printStackTrace()
       val jsobj = JSObject()
       jsobj.put("error", "Request failed: ${e.message}")
-      cb(jsobj)
+      answer(cb, jsobj)
     }
   }
 
-  private fun postRequest(endpoint:String, payload: JSObject?, config:ServerConnectionConfig?, cb: (JSObject) -> Unit) {
-    val address = config?.address ?: DeviceManager.serverAddress
-    val token = config?.token ?: DeviceManager.token
+  /** OkHttp repeats a request by itself if a connection breaks, also after the server has read it. Not with this body. */
+  private class SendOnce(private val body: RequestBody) : RequestBody() {
+    override fun contentType() = body.contentType()
+    override fun contentLength() = body.contentLength()
+    override fun writeTo(sink: okio.BufferedSink) = body.writeTo(sink)
+    override fun isOneShot() = true
+  }
+
+  // Keeps no connection, so such a request always gets a new one. The server closes an unused connection after
+  // 5 seconds, OkHttp only checks for that after 10, and what is lost in between may not be repeated.
+  // A client of its own, because emptying the shared pool closes connections on the calling thread. Over https that
+  // writes to the network, and Android ends an app that does so on the main thread, where the syncs start.
+  // The 0 closes each connection once it is unused. With a very short time instead, OkHttp would look for unused
+  // ones without a pause while a sync waits for its answer
+  private val sendOnceClient = defaultClient.newBuilder().connectionPool(ConnectionPool(0, 5, TimeUnit.MINUTES)).build()
+
+  private fun postRequest(endpoint:String, payload: JSObject?, config:ServerConnectionConfig?, once: Boolean = false, cb: (JSObject) -> Unit) {
+    val server = config ?: DeviceManager.serverConnectionConfig
+    val serverId = server?.id ?: ""
+    val address = server?.address ?: ""
+    val token = server?.token ?: ""
     val mediaType = "application/json; charset=utf-8".toMediaType()
     val requestBody = payload?.toString()?.toRequestBody(mediaType) ?: EMPTY_REQUEST
     val requestUrl = "${address}$endpoint"
     Log.d(tag, "postRequest to $requestUrl")
     try {
-      val request = Request.Builder().post(requestBody)
+      val request = Request.Builder().post(if (once) SendOnce(requestBody) else requestBody)
         .url(requestUrl).addHeader("Authorization", "Bearer ${token}")
         .build()
-      makeRequest(request, null, cb)
+      makeRequest(request, serverId, if (once) sendOnceClient else null, cb)
     } catch(e: Exception) {
       e.printStackTrace()
       val jsobj = JSObject()
       jsobj.put("error", "Request failed: ${e.message}")
-      cb(jsobj)
+      answer(cb, jsobj)
     }
   }
 
   private fun patchRequest(endpoint:String, payload: JSObject, cb: (JSObject) -> Unit) {
     val mediaType = "application/json; charset=utf-8".toMediaType()
     val requestBody = payload.toString().toRequestBody(mediaType)
+    val server = DeviceManager.serverConnectionConfig
+    val serverId = server?.id ?: ""
     try {
       val request = Request.Builder().patch(requestBody)
-        .url("${DeviceManager.serverAddress}$endpoint").addHeader("Authorization", "Bearer ${DeviceManager.token}")
+        .url("${server?.address ?: ""}$endpoint").addHeader("Authorization", "Bearer ${server?.token ?: ""}")
         .build()
-      makeRequest(request, null, cb)
+      makeRequest(request, serverId, null, cb)
     } catch(e: Exception) {
       e.printStackTrace()
       val jsobj = JSObject()
       jsobj.put("error", "Request failed: ${e.message}")
-      cb(jsobj)
+      answer(cb, jsobj)
     }
   }
 
-  private fun makeRequest(request:Request, httpClient:OkHttpClient?, cb: (JSObject) -> Unit) {
-    val client = httpClient ?: defaultClient
+  /**
+   * An error has "notReceived" only if the server surely did not act on the request
+   * @param serverId The server connection config the request was made for
+   */
+  private fun makeRequest(request:Request, serverId:String, httpClient:OkHttpClient?, cb: (JSObject) -> Unit) {
+    var wentOut = false // there was a connection, so the server may have the request, whatever comes next
+    val client = (httpClient ?: defaultClient).newBuilder().addNetworkInterceptor { wentOut = true; it.proceed(it.request()) }.build()
 
     client.newCall(request).enqueue(object : Callback {
       override fun onFailure(call: Call, e: IOException) {
@@ -115,8 +141,9 @@ class ApiHandler(var ctx:Context) {
         e.printStackTrace()
 
         val jsobj = JSObject()
+        if (!wentOut) jsobj.put("notReceived", true)
         jsobj.put("error", "Failed to connect")
-        cb(jsobj)
+        answer(cb, jsobj)
       }
 
       override fun onResponse(call: Call, response: Response) {
@@ -124,148 +151,226 @@ class ApiHandler(var ctx:Context) {
           if (it.code == 401) {
             // Handle 401 Unauthorized by attempting token refresh
             AbsLogger.info(tag, "makeRequest: 401 Unauthorized for request to \"${request.url}\" - attempt token refresh")
-            handleTokenRefresh(request, httpClient, cb)
+            handleTokenRefresh(request, serverId, httpClient, cb)
             return
           }
 
           if (!it.isSuccessful) {
             val jsobj = JSObject()
+            if (it.code < 500) jsobj.put("notReceived", true) // from 500 on it can come from a proxy, or after the server has counted it
             jsobj.put("error", "Unexpected code $response")
-            cb(jsobj)
+            answer(cb, jsobj)
             return
           }
 
-          val bodyString = it.body!!.string()
-          if (bodyString == "OK") {
-            cb(JSObject())
-          } else {
-            try {
-              var jsonObj = JSObject()
-              if (bodyString.startsWith("[")) {
-                val array = JSArray(bodyString)
-                jsonObj.put("value", array)
-              } else {
-                jsonObj = JSObject(bodyString)
-              }
-              cb(jsonObj)
-            } catch(je:JSONException) {
-              Log.e(tag, "Invalid JSON response ${je.localizedMessage} from body $bodyString")
-              val jsobj = JSObject()
-              jsobj.put("error", "Invalid response body")
-              cb(jsobj)
+          answer(cb, readAnswer(it))
+        }
+      }
+    })
+  }
+
+  /** Gives an answer, once. A receiver that fails is only logged: it must not get a second answer or end the app. */
+  private fun <T> answer(receiver: (T) -> Unit, value: T) {
+    try {
+      receiver(value)
+    } catch (e: Exception) {
+      Log.e(tag, "The receiver of an answer failed", e)
+      AbsLogger.error(tag, "The receiver of an answer failed (error: ${e.message})")
+    }
+  }
+
+  /** What a good answer holds, or an error if the connection broke off in it or it is no JSON. */
+  private fun readAnswer(response: Response): JSObject {
+    var bodyString = ""
+    return try {
+      bodyString = response.body!!.string()
+      if (bodyString == "OK") {
+        JSObject()
+      } else if (bodyString.startsWith("[")) {
+        val jsonObj = JSObject()
+        jsonObj.put("value", JSArray(bodyString))
+        jsonObj
+      } else {
+        JSObject(bodyString)
+      }
+    } catch (e: IOException) {
+      Log.e(tag, "Connection lost while reading the answer", e)
+      val jsobj = JSObject()
+      jsobj.put("error", "Connection lost")
+      jsobj
+    } catch (je: JSONException) {
+      Log.e(tag, "Invalid JSON response ${je.localizedMessage} from body $bodyString")
+      val jsobj = JSObject()
+      jsobj.put("error", "Invalid response body")
+      jsobj
+    }
+  }
+
+  // The functions below read an answer with these. If they threw, whoever waits would never hear of it
+
+  private inline fun <reified T> readOrNull(answer: JSObject): T? {
+    return try {
+      jacksonMapper.readValue<T>(answer.toString())
+    } catch (e: Exception) {
+      Log.e(tag, "Unexpected answer", e)
+      null
+    }
+  }
+
+  /** The list under the first of the keys that the answer has, null if there is none or it cannot be read. */
+  private inline fun <reified T> readItems(answer: JSObject, vararg keys: String): MutableList<T>? {
+    return readEach(answer, *keys) { jacksonMapper.readValue<T>(it.toString()) }
+  }
+
+  // Not a default value of readItems: the compiler does not put the real type for T there, and reading would fail
+  private inline fun <T> readEach(answer: JSObject, vararg keys: String, read: (Any) -> T): MutableList<T>? {
+    return try {
+      val array = answer.getJSONArray(keys.firstOrNull { answer.has(it) } ?: keys.last())
+      val items = mutableListOf<T>()
+      for (i in 0 until array.length()) items.add(read(array.get(i)))
+      items
+    } catch (e: Exception) {
+      Log.e(tag, "No ${keys.last()} in the answer", e)
+      null
+    }
+  }
+
+  /**
+   * Handles token refresh when a 401 Unauthorized response is received
+   * This function will:
+   * 1. Get the refresh token from secure storage for the server the request was made for
+   * 2. Make a request to /auth/refresh endpoint with the refresh token
+   * 3. Update the stored tokens with the new access token
+   * 4. Retry the original request with the new access token
+   * 5. If refresh fails, fail the request ([refreshAuthTokens] owns clearing the session)
+   *
+   * @param originalRequest The original request that failed with 401
+   * @param serverConnectionConfigId The server connection config the request was made for
+   * @param httpClient The HTTP client to use for the request
+   * @param callback The callback to return the response
+   */
+  private fun handleTokenRefresh(originalRequest: Request, serverConnectionConfigId: String, httpClient: OkHttpClient?, callback: (JSObject) -> Unit) {
+    if (serverConnectionConfigId.isEmpty()) {
+      answer(callback, JSObject().put("error", "No server connection available"))
+      return
+    }
+    refreshAuthTokens(serverConnectionConfigId, httpClient) { result ->
+      if (result is RefreshResult.Success) {
+        retryOriginalRequest(originalRequest, result.accessToken, httpClient, callback)
+      } else {
+        answer(callback, JSObject().put("error", "Authentication failed - login again"))
+      }
+    }
+  }
+
+  sealed interface RefreshResult {
+    data class Success(val accessToken: String) : RefreshResult
+
+    /** The server rejected the refresh token, so the session has already been cleared. */
+    data object Rejected : RefreshResult
+
+    /** The refresh could not be completed. Credentials are untouched and the caller may retry. */
+    data object Transient : RefreshResult
+  }
+
+  /** Refreshes tokens for a specific saved server, including downloads queued while another server is active. */
+  fun refreshAuthTokens(
+          serverConnectionConfigId: String,
+          httpClient: OkHttpClient? = null,
+          onResult: (RefreshResult) -> Unit
+  ) {
+    val config = DeviceManager.getServerConnectionConfig(serverConnectionConfigId)
+    val refreshToken = secureStorage.getRefreshToken(serverConnectionConfigId)
+    if (config == null || refreshToken.isNullOrEmpty()) {
+      AbsLogger.error(tag, "No refresh token or server configuration for $serverConnectionConfigId")
+      handleRefreshRejected(serverConnectionConfigId)
+      answer(onResult, RefreshResult.Rejected)
+      return
+    }
+    val request = try {
+      Request.Builder()
+              .url("${config.address}/auth/refresh")
+              .addHeader("x-refresh-token", refreshToken)
+              .addHeader("Content-Type", "application/json")
+              .post(EMPTY_REQUEST)
+              .build()
+    } catch (e: Exception) {
+      AbsLogger.error(tag, "Could not create refresh request for ${config.name}: ${e.message}")
+      answer(onResult, RefreshResult.Transient)
+      return
+    }
+    // The renewal stays on the saved host, and on https if the server is saved with https
+    val clientBuilder = (httpClient ?: defaultClient).newBuilder()
+    clientBuilder.addNetworkInterceptor { chain ->
+      if (chain.request().url.host != request.url.host) throw IOException("The server redirected to another host")
+      chain.proceed(chain.request())
+    }
+    if (request.isHttps) clientBuilder.followSslRedirects(false)
+    clientBuilder.build().newCall(request).enqueue(object : Callback {
+      override fun onFailure(call: Call, e: IOException) {
+        AbsLogger.error(tag, "Token refresh failed for ${config.name}: ${e.message}")
+        answer(onResult, RefreshResult.Transient)
+      }
+
+      override fun onResponse(call: Call, response: Response) {
+        response.use {
+          if (!it.isSuccessful) {
+            AbsLogger.error(tag, "Token refresh returned ${it.code} for ${config.name}")
+            if (it.code != 401 && it.code != 403) {
+              answer(onResult, RefreshResult.Transient)
+              return
             }
+            // Another renewal or a new sign-in may have replaced the refused refresh token in the meantime, then use that login
+            val savedRefreshToken = secureStorage.getRefreshToken(serverConnectionConfigId)
+            if (!savedRefreshToken.isNullOrEmpty() && savedRefreshToken != refreshToken) {
+              val savedToken = DeviceManager.getServerConnectionConfig(serverConnectionConfigId)?.token
+              answer(onResult, if (savedToken.isNullOrEmpty()) RefreshResult.Transient else RefreshResult.Success(savedToken))
+              return
+            }
+            handleRefreshRejected(serverConnectionConfigId)
+            answer(onResult, RefreshResult.Rejected)
+            return
           }
+          val result = try {
+            val user = JSONObject(it.body!!.string()).optJSONObject("user")
+            val accessToken = user?.optString("accessToken").orEmpty()
+            if (accessToken.isEmpty()) {
+              AbsLogger.error(tag, "Refresh response had no access token for ${config.name}")
+              RefreshResult.Transient
+            } else {
+              updateTokens(accessToken, user?.optString("refreshToken").orEmpty().ifEmpty { refreshToken }, serverConnectionConfigId)
+              RefreshResult.Success(accessToken)
+            }
+          } catch (e: Exception) {
+            AbsLogger.error(tag, "Could not parse refresh response for ${config.name}: ${e.message}")
+            RefreshResult.Transient
+          }
+          answer(onResult, result)
         }
       }
     })
   }
 
   /**
-   * Handles token refresh when a 401 Unauthorized response is received
-   * This function will:
-   * 1. Get the refresh token from secure storage for the current server connection
-   * 2. Make a request to /auth/refresh endpoint with the refresh token
-   * 3. Update the stored tokens with the new access token
-   * 4. Retry the original request with the new access token
-   * 5. If refresh fails, handle logout
+   * Clears only the server that rejected the refresh token; queued downloads can target a non-active server.
    *
-   * @param originalRequest The original request that failed with 401
-   * @param httpClient The HTTP client to use for the request
-   * @param callback The callback to return the response
+   * Only call this when the server explicitly rejected the refresh token. Transient failures should not log the user out
    */
-  private fun handleTokenRefresh(originalRequest: Request, httpClient: OkHttpClient?, callback: (JSObject) -> Unit) {
+  private fun handleRefreshRejected(serverConnectionConfigId: String) {
+    // Must not throw: callers still have to report the refresh result to an in-flight request or download.
     try {
-      AbsLogger.info(tag, "handleTokenRefresh: Attempting to refresh auth tokens for server ${DeviceManager.serverConnectionConfigString}")
-
-      // Get current server connection config ID
-      val serverConnectionConfigId = DeviceManager.serverConnectionConfigId
-      if (serverConnectionConfigId.isEmpty()) {
-        AbsLogger.error(tag, "handleTokenRefresh: Unable to refresh auth tokens. No server connection config ID")
-        val errorObj = JSObject()
-        errorObj.put("error", "No server connection available")
-        callback(errorObj)
-        return
+      secureStorage.removeRefreshToken(serverConnectionConfigId)
+      if (DeviceManager.serverConnectionConfigId != serverConnectionConfigId) return
+      DeviceManager.serverConnectionConfig = null
+      DeviceManager.deviceData.lastServerConnectionConfigId = null
+      DeviceManager.dbManager.saveDeviceData(DeviceManager.deviceData)
+      if (checkAbsDatabaseNotifyListenersInitted()) {
+        absDatabaseNotifyListeners(
+                "onTokenRefreshFailure",
+                JSObject().put("error", "Token refresh failed").put("serverConnectionConfigId", serverConnectionConfigId))
       }
-
-      // Get refresh token from secure storage
-      val refreshToken = secureStorage.getRefreshToken(serverConnectionConfigId)
-      if (refreshToken.isNullOrEmpty()) {
-        AbsLogger.error(tag, "handleTokenRefresh: Unable to refresh auth tokens. No refresh token available for server ${DeviceManager.serverConnectionConfigString}")
-        val errorObj = JSObject()
-        errorObj.put("error", "No refresh token available")
-        callback(errorObj)
-        return
-      }
-
-      Log.d(tag, "handleTokenRefresh: Retrieved refresh token, attempting to refresh access token")
-
-      // Create refresh token request
-      val refreshEndpoint = "${DeviceManager.serverAddress}/auth/refresh"
-      val refreshRequest = Request.Builder()
-        .url(refreshEndpoint)
-        .addHeader("x-refresh-token", refreshToken)
-        .addHeader("Content-Type", "application/json")
-        .post(EMPTY_REQUEST)
-        .build()
-
-      // Make the refresh request
-      val client = httpClient ?: defaultClient
-      client.newCall(refreshRequest).enqueue(object : Callback {
-        override fun onFailure(call: Call, e: IOException) {
-          Log.e(tag, "handleTokenRefresh: Failed to connect to refresh endpoint", e)
-          AbsLogger.error(tag, "handleTokenRefresh: Failed to connect to refresh endpoint for server ${DeviceManager.serverConnectionConfigString} (error: ${e.message})")
-          handleRefreshFailure(callback)
-        }
-
-        override fun onResponse(call: Call, response: Response) {
-          response.use {
-            if (!it.isSuccessful) {
-              AbsLogger.error(tag, "handleTokenRefresh: Refresh request failed with status ${it.code} for server ${DeviceManager.serverConnectionConfigString}")
-              handleRefreshFailure(callback)
-              return
-            }
-
-            val bodyString = it.body!!.string()
-            try {
-              val responseJson = JSONObject(bodyString)
-              val userObj = responseJson.optJSONObject("user")
-
-              if (userObj == null) {
-                AbsLogger.error(tag, "handleTokenRefresh: No user object in refresh response for server ${DeviceManager.serverConnectionConfigString}")
-                handleRefreshFailure(callback)
-                return
-              }
-
-              val newAccessToken = userObj.optString("accessToken")
-              val newRefreshToken = userObj.optString("refreshToken")
-
-              if (newAccessToken.isEmpty()) {
-                AbsLogger.error(tag, "handleTokenRefresh: No access token in refresh response for server ${DeviceManager.serverConnectionConfigString}")
-                handleRefreshFailure(callback)
-                return
-              }
-
-              Log.d(tag, "handleTokenRefresh: Successfully obtained new access token")
-
-              // Update tokens in secure storage and device manager
-              updateTokens(newAccessToken, newRefreshToken.ifEmpty { refreshToken }, serverConnectionConfigId)
-
-              // Retry the original request with the new access token
-              Log.d(tag, "handleTokenRefresh: Retrying original request with new token")
-              retryOriginalRequest(originalRequest, newAccessToken, httpClient, callback)
-
-            } catch (e: Exception) {
-              Log.e(tag, "handleTokenRefresh: Failed to parse refresh response", e)
-              AbsLogger.error(tag, "handleTokenRefresh: Failed to parse refresh response for server ${DeviceManager.serverConnectionConfigString} (error: ${e.message})")
-              handleRefreshFailure(callback)
-            }
-          }
-        }
-      })
-
     } catch (e: Exception) {
-      Log.e(tag, "handleTokenRefresh: Unexpected error during token refresh", e)
-      handleRefreshFailure(callback)
+      AbsLogger.error(tag, "Could not clear session for $serverConnectionConfigId: ${e.message}")
     }
   }
 
@@ -276,33 +381,45 @@ class ApiHandler(var ctx:Context) {
    * @param newRefreshToken The new refresh token (or existing one if not provided)
    */
   private fun updateTokens(newAccessToken: String, newRefreshToken: String, serverConnectionConfigId: String) {
+    val serverConnectionConfig = DeviceManager.getServerConnectionConfig(serverConnectionConfigId)
+    if (serverConnectionConfig == null) {
+      // The server may have been removed since the login was renewed
+      AbsLogger.info(tag, "updateTokens: Server $serverConnectionConfigId is no longer saved, so its login is not saved either")
+      return
+    }
+    val serverName = serverConnectionConfig.name
     try {
       // Update the refresh token in secure storage if it's new
       if (newRefreshToken != secureStorage.getRefreshToken(serverConnectionConfigId)) {
-        secureStorage.storeRefreshToken(serverConnectionConfigId, newRefreshToken)
-        Log.d(tag, "updateTokens: Updated refresh token in secure storage")
+        if (secureStorage.storeRefreshToken(serverConnectionConfigId, newRefreshToken)) {
+          Log.d(tag, "updateTokens: Updated refresh token in secure storage")
+        } else {
+          AbsLogger.error(tag, "updateTokens: Could not save the refresh token for server $serverName")
+        }
       }
 
-      // Update the access token in the current server connection config
-      DeviceManager.serverConnectionConfig?.let { config ->
-        config.token = newAccessToken
-        DeviceManager.dbManager.saveDeviceData(DeviceManager.deviceData)
-        Log.d(tag, "updateTokens: Updated access token in server connection config")
-      }
+      // The refreshed connection may be queued in the downloader rather than currently active.
+      serverConnectionConfig.token = newAccessToken
+      DeviceManager.serverConnectionConfig?.takeIf { it.id == serverConnectionConfigId }?.token = newAccessToken
+      DeviceManager.dbManager.saveDeviceData(DeviceManager.deviceData)
+      Log.d(tag, "updateTokens: Updated access token in server connection config")
 
       // Send access token to Webview frontend
-      if (checkAbsDatabaseNotifyListenersInitted()) {
+      if (DeviceManager.serverConnectionConfigId != serverConnectionConfigId) {
+        Log.d(tag, "updateTokens: $serverName is not the connected server so the Webview does not need its access token")
+      } else if (checkAbsDatabaseNotifyListenersInitted()) {
         val tokenJsObject = JSObject()
         tokenJsObject.put("accessToken", newAccessToken)
+        tokenJsObject.put("serverConnectionConfigId", serverConnectionConfigId)
         absDatabaseNotifyListeners("onTokenRefresh", tokenJsObject)
       } else {
         // Can happen if Webview is never run
         Log.i(tag, "AbsDatabaseNotifyListeners is not initialized so cannot send new access token")
       }
-      AbsLogger.info(tag, "updateTokens: Successfully refreshed auth tokens for server ${DeviceManager.serverConnectionConfigString}")
+      AbsLogger.info(tag, "updateTokens: Successfully refreshed auth tokens for server $serverName")
     } catch (e: Exception) {
       Log.e(tag, "updateTokens: Failed to update tokens", e)
-      AbsLogger.error(tag, "updateTokens: Failed to refresh auth tokens for server ${DeviceManager.serverConnectionConfigString} (error: ${e.message})")
+      AbsLogger.error(tag, "updateTokens: Failed to refresh auth tokens for server $serverName (error: ${e.message})")
     }
   }
 
@@ -332,7 +449,7 @@ class ApiHandler(var ctx:Context) {
           AbsLogger.error(tag, "retryOriginalRequest: Failed to retry request after token refresh for server ${DeviceManager.serverConnectionConfigString} (error: ${e.message})")
           val errorObj = JSObject()
           errorObj.put("error", "Failed to retry request after token refresh")
-          callback(errorObj)
+          answer(callback, errorObj)
         }
 
         override fun onResponse(call: Call, response: Response) {
@@ -341,31 +458,13 @@ class ApiHandler(var ctx:Context) {
               Log.e(tag, "retryOriginalRequest: Retry request failed with status ${it.code}")
               AbsLogger.error(tag, "retryOriginalRequest: Retry request failed with status ${it.code} for server ${DeviceManager.serverConnectionConfigString}")
               val errorObj = JSObject()
+              if (it.code < 500) errorObj.put("notReceived", true)
               errorObj.put("error", "Retry request failed with status ${it.code}")
-              callback(errorObj)
+              answer(callback, errorObj)
               return
             }
 
-            val bodyString = it.body!!.string()
-            if (bodyString == "OK") {
-              callback(JSObject())
-            } else {
-              try {
-                var jsonObj = JSObject()
-                if (bodyString.startsWith("[")) {
-                  val array = JSArray(bodyString)
-                  jsonObj.put("value", array)
-                } else {
-                  jsonObj = JSObject(bodyString)
-                }
-                callback(jsonObj)
-              } catch(je:JSONException) {
-                Log.e(tag, "retryOriginalRequest: Invalid JSON response ${je.localizedMessage} from body $bodyString")
-                val errorObj = JSObject()
-                errorObj.put("error", "Invalid response body")
-                callback(errorObj)
-              }
-            }
+            answer(callback, readAnswer(it))
           }
         }
       })
@@ -375,51 +474,7 @@ class ApiHandler(var ctx:Context) {
       AbsLogger.error(tag, "retryOriginalRequest: Unexpected error during retry for server ${DeviceManager.serverConnectionConfigString}")
       val errorObj = JSObject()
       errorObj.put("error", "Failed to retry request")
-      callback(errorObj)
-    }
-  }
-
-  /**
-   * Handles the case when token refresh fails
-   * This will clear the current session and notify the callback
-   *
-   * @param callback The callback to return the error
-   */
-  private fun handleRefreshFailure(callback: (JSObject) -> Unit) {
-    try {
-      Log.d(tag, "handleRefreshFailure: Token refresh failed, clearing session")
-
-      // Clear the current server connection
-      DeviceManager.serverConnectionConfig = null
-      DeviceManager.deviceData.lastServerConnectionConfigId = null
-      DeviceManager.dbManager.saveDeviceData(DeviceManager.deviceData)
-
-      // Remove refresh token from secure storage
-      val serverConnectionConfigId = DeviceManager.serverConnectionConfigId
-      if (serverConnectionConfigId.isNotEmpty()) {
-        secureStorage.removeRefreshToken(serverConnectionConfigId)
-      }
-
-      val errorObj = JSObject()
-      errorObj.put("error", "Authentication failed - please login again")
-      callback(errorObj)
-
-      if (checkAbsDatabaseNotifyListenersInitted()) {
-        val tokenJsObject = JSObject()
-        tokenJsObject.put("error", "Token refresh failed")
-        if (serverConnectionConfigId.isNotEmpty()) {
-          tokenJsObject.put("serverConnectionConfigId", serverConnectionConfigId)
-        }
-        absDatabaseNotifyListeners("onTokenRefreshFailure", tokenJsObject)
-      } else {
-        // Can happen if Webview is never run
-        Log.i(tag, "AbsDatabaseNotifyListeners is not initialized so cannot send token refresh failure notification")
-      }
-    } catch (e: Exception) {
-      Log.e(tag, "handleRefreshFailure: Error during failure handling", e)
-      val errorObj = JSObject()
-      errorObj.put("error", "Authentication failed")
-      callback(errorObj)
+      answer(callback, errorObj)
     }
   }
 
@@ -429,28 +484,14 @@ class ApiHandler(var ctx:Context) {
         Log.e(tag, it.getString("error") ?: "getCurrentUser Failed")
         cb(null)
       } else {
-        val user = jacksonMapper.readValue<User>(it.toString())
-        cb(user)
+        cb(readOrNull<User>(it))
       }
     }
   }
 
   fun getLibraries(cb: (List<Library>) -> Unit) {
-    val mapper = jacksonMapper
     getRequest("/api/libraries?include=stats", null,null) {
-      val libraries = mutableListOf<Library>()
-
-      var array = JSONArray()
-      if (it.has("libraries")) { // TODO: Server 2.2.9 changed to this
-        array = it.getJSONArray("libraries")
-      } else if (it.has("value")) {
-        array = it.getJSONArray("value")
-      }
-
-      for (i in 0 until array.length()) {
-        libraries.add(mapper.readValue(array.get(i).toString()))
-      }
-      cb(libraries)
+      cb(readItems<Library>(it, "libraries", "value") ?: mutableListOf()) // TODO: Server 2.2.9 changed to "libraries"
     }
   }
 
@@ -460,13 +501,7 @@ class ApiHandler(var ctx:Context) {
         Log.e(tag, it.getString("error") ?: "getLibraryStats Failed")
         cb(null)
       } else {
-        val items = mutableListOf<LibraryShelfType>()
-        val array = it.getJSONArray("value")
-        for (i in 0 until array.length()) {
-          val item = jacksonMapper.readValue<LibraryShelfType>(array.get(i).toString())
-          items.add(item)
-        }
-        cb(items)
+        cb(readItems<LibraryShelfType>(it, "value"))
       }
     }
   }
@@ -477,8 +512,7 @@ class ApiHandler(var ctx:Context) {
         Log.e(tag, it.getString("error") ?: "getLibraryItem Failed")
         cb(null)
       } else {
-        val libraryItem = jacksonMapper.readValue<LibraryItem>(it.toString())
-        cb(libraryItem)
+        cb(readOrNull<LibraryItem>(it))
       }
     }
   }
@@ -491,7 +525,12 @@ class ApiHandler(var ctx:Context) {
         Log.e(tag, it.getString("error") ?: "getLibraryItemWithProgress Failed")
         cb(null)
       } else {
-        val libraryItem = jacksonMapper.readValue<LibraryItem>(it.toString())
+        val libraryItem = try {
+          jacksonMapper.readValue<LibraryItem>(it.toString())
+        } catch (e: Exception) {
+          Log.e(tag, "getLibraryItemWithProgress: The answer is not a library item", e)
+          null
+        }
         cb(libraryItem)
       }
     }
@@ -499,30 +538,14 @@ class ApiHandler(var ctx:Context) {
 
   fun getLibraryItems(libraryId:String, cb: (List<LibraryItem>) -> Unit) {
     getRequest("/api/libraries/$libraryId/items?limit=100&minified=1", null, null) {
-      val items = mutableListOf<LibraryItem>()
-      if (it.has("results")) {
-        val array = it.getJSONArray("results")
-        for (i in 0 until array.length()) {
-          val item = jacksonMapper.readValue<LibraryItem>(array.get(i).toString())
-          items.add(item)
-        }
-      }
-      cb(items)
+      cb(readItems<LibraryItem>(it, "results") ?: mutableListOf())
     }
   }
 
   fun getLibrarySeries(libraryId:String, cb: (List<LibrarySeriesItem>) -> Unit) {
     Log.d(tag, "Getting series")
     getRequest("/api/libraries/$libraryId/series?minified=1&sort=name&limit=10000", null, null) {
-      val items = mutableListOf<LibrarySeriesItem>()
-      if (it.has("results")) {
-        val array = it.getJSONArray("results")
-        for (i in 0 until array.length()) {
-          val item = jacksonMapper.readValue<LibrarySeriesItem>(array.get(i).toString())
-          items.add(item)
-        }
-      }
-      cb(items)
+      cb(readItems<LibrarySeriesItem>(it, "results") ?: mutableListOf())
     }
   }
 
@@ -530,32 +553,14 @@ class ApiHandler(var ctx:Context) {
     Log.d(tag, "Getting items for series")
     val seriesIdBase64 = Base64.encodeToString(seriesId.toByteArray(), Base64.DEFAULT)
     getRequest("/api/libraries/$libraryId/items?minified=1&sort=media.metadata.title&filter=series.${seriesIdBase64}&limit=1000", null, null) {
-      val items = mutableListOf<LibraryItem>()
-      if (it.has("results")) {
-        val array = it.getJSONArray("results")
-        for (i in 0 until array.length()) {
-          val item = jacksonMapper.readValue<LibraryItem>(array.get(i).toString())
-          items.add(item)
-        }
-      }
-      cb(items)
+      cb(readItems<LibraryItem>(it, "results") ?: mutableListOf())
     }
   }
 
   fun getLibraryAuthors(libraryId:String, cb: (List<LibraryAuthorItem>) -> Unit) {
     Log.d(tag, "Getting series")
     getRequest("/api/libraries/$libraryId/authors", null, null) {
-      val items = mutableListOf<LibraryAuthorItem>()
-      if (it.has("authors")) {
-        val array = it.getJSONArray("authors")
-        for (i in 0 until array.length()) {
-          val item = jacksonMapper.readValue<LibraryAuthorItem>(array.get(i).toString())
-          items.add(item)
-        }
-      }else{
-        Log.e(tag, "No results")
-      }
-      cb(items)
+      cb(readItems<LibraryAuthorItem>(it, "authors") ?: mutableListOf())
     }
   }
 
@@ -563,19 +568,8 @@ class ApiHandler(var ctx:Context) {
     Log.d(tag, "Getting author items")
     val authorIdBase64 = Base64.encodeToString(authorId.toByteArray(), Base64.DEFAULT)
     getRequest("/api/libraries/$libraryId/items?limit=1000&minified=1&filter=authors.${authorIdBase64}&sort=media.metadata.title&collapseseries=1", null, null) {
-      val items = mutableListOf<LibraryItem>()
-      if (it.has("results")) {
-        val array = it.getJSONArray("results")
-        for (i in 0 until array.length()) {
-          val item = jacksonMapper.readValue<LibraryItem>(array.get(i).toString())
-          if (item.collapsedSeries != null) {
-            item.collapsedSeries?.libraryId = libraryId
-          }
-          items.add(item)
-        }
-      }else{
-        Log.e(tag, "No results")
-      }
+      val items = readItems<LibraryItem>(it, "results") ?: mutableListOf()
+      items.forEach { item -> item.collapsedSeries?.libraryId = libraryId }
       cb(items)
     }
   }
@@ -583,15 +577,7 @@ class ApiHandler(var ctx:Context) {
   fun getLibraryCollections(libraryId:String, cb: (List<LibraryCollection>) -> Unit) {
     Log.d(tag, "Getting collections")
     getRequest("/api/libraries/$libraryId/collections?minified=1&sort=name&limit=1000", null, null) {
-      val items = mutableListOf<LibraryCollection>()
-      if (it.has("results")) {
-        val array = it.getJSONArray("results")
-        for (i in 0 until array.length()) {
-          val item = jacksonMapper.readValue<LibraryCollection>(array.get(i).toString())
-          items.add(item)
-        }
-      }
-      cb(items)
+      cb(readItems<LibraryCollection>(it, "results") ?: mutableListOf())
     }
   }
 
@@ -602,24 +588,14 @@ class ApiHandler(var ctx:Context) {
         Log.e(tag, it.getString("error") ?: "getSearchResults Failed")
         cb(null)
       } else {
-        val librarySearchResults = jacksonMapper.readValue<LibraryItemSearchResultType>(it.toString())
-        cb(librarySearchResults)
+        cb(readOrNull<LibraryItemSearchResultType>(it))
       }
     }
   }
 
   fun getAllItemsInProgress(cb: (List<ItemInProgress>) -> Unit) {
     getRequest("/api/me/items-in-progress", null, null) {
-      val items = mutableListOf<ItemInProgress>()
-      if (it.has("libraryItems")) {
-        val array = it.getJSONArray("libraryItems")
-        for (i in 0 until array.length()) {
-          val jsobj = array.get(i) as JSONObject
-          val itemInProgress = ItemInProgress.makeFromServerObject(jsobj, jacksonMapper)
-          items.add(itemInProgress)
-        }
-      }
-      cb(items)
+      cb(readEach(it, "libraryItems") { item -> ItemInProgress.makeFromServerObject(item as JSONObject, jacksonMapper) } ?: mutableListOf())
     }
   }
 
@@ -634,20 +610,20 @@ class ApiHandler(var ctx:Context) {
       } else {
         it.put("serverConnectionConfigId", DeviceManager.serverConnectionConfig?.id)
         it.put("serverAddress", DeviceManager.serverAddress)
-        val playbackSession = jacksonMapper.readValue<PlaybackSession>(it.toString())
-        cb(playbackSession)
+        cb(readOrNull<PlaybackSession>(it))
       }
     }
   }
 
-  fun sendProgressSync(sessionId:String, syncData: MediaProgressSyncData, cb: (Boolean, String?) -> Unit) {
+  /** [cb] gets: success, the error, and whether the server surely did not count the seconds */
+  fun sendProgressSync(sessionId:String, syncData: MediaProgressSyncData, cb: (Boolean, String?, Boolean) -> Unit) {
     val payload = JSObject(jacksonMapper.writeValueAsString(syncData))
 
-    postRequest("/api/session/$sessionId/sync", payload, null) {
+    postRequest("/api/session/$sessionId/sync", payload, null, once = true) {
       if (!it.getString("error").isNullOrEmpty()) {
-        cb(false, it.getString("error"))
+        cb(false, it.getString("error"), it.has("notReceived"))
       } else {
-        cb(true, null)
+        cb(true, null, false)
       }
     }
   }
@@ -682,8 +658,7 @@ class ApiHandler(var ctx:Context) {
         Log.e(tag, "getMediaProgress: Failed to get progress")
         cb(null)
       } else {
-        val progress = jacksonMapper.readValue<MediaProgress>(it.toString())
-        cb(progress)
+        cb(readOrNull<MediaProgress>(it))
       }
     }
   }
@@ -696,7 +671,7 @@ class ApiHandler(var ctx:Context) {
       if (!err.isNullOrEmpty()) {
         cb(null)
       } else {
-        cb(jacksonMapper.readValue<PlaybackSession>(it.toString()))
+        cb(readOrNull<PlaybackSession>(it))
       }
     }
   }
@@ -730,15 +705,9 @@ class ApiHandler(var ctx:Context) {
         Log.d(tag, "authorize: Authorize ${config.address} Failed: $error")
         cb(null)
       } else {
-        val mediaProgressList:MutableList<MediaProgress> = mutableListOf()
-        val user = it.getJSObject("user")
-        val mediaProgress = user?.getJSONArray("mediaProgress") ?: JSONArray()
-        for (i in 0 until mediaProgress.length()) {
-          val mediaProg = jacksonMapper.readValue<MediaProgress>(mediaProgress.getJSONObject(i).toString())
-          mediaProgressList.add(mediaProg)
-        }
         Log.d(tag, "authorize: Authorize ${config.address} Successful")
-        cb(mediaProgressList)
+        val user = it.getJSObject("user")
+        cb(if (user == null) mutableListOf() else readItems<MediaProgress>(user, "mediaProgress"))
       }
     }
   }
@@ -756,7 +725,7 @@ class ApiHandler(var ctx:Context) {
         AbsLogger.error("ApiHandler", "sendSyncLocalSessions: Failed to sync local sessions. (${it.getString("error")})")
         cb(false, it.getString("error"))
       } else {
-        val response = jacksonMapper.readValue<LocalSessionsSyncResponsePayload>(it.toString())
+        val response = readOrNull<LocalSessionsSyncResponsePayload>(it) ?: return@postRequest cb(false, "Invalid response body")
         response.results.forEach { localSessionSyncResult ->
           Log.d(tag, "Synced session result ${localSessionSyncResult.id}|${localSessionSyncResult.progressSynced}|${localSessionSyncResult.success}")
 

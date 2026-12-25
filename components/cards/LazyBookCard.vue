@@ -479,6 +479,7 @@ export default {
       eventBus.$emit('play-item', { libraryItemId: this.libraryItemId, episodeId: this.recentEpisode.id })
     },
     async clickCard(e) {
+      if (!this.libraryItem) return // its data has not arrived yet
       if (this.isSelectionMode) {
         e.stopPropagation()
         e.preventDefault()
