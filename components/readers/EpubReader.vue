@@ -12,7 +12,7 @@
 
 <script>
 import ePub from 'epubjs'
-import { isOutsideLink } from '@/plugins/cleanHtml'
+import { disableInsideLinks, findBookLink } from '@/plugins/cleanHtml'
 
 export default {
   props: {
@@ -333,13 +333,12 @@ export default {
 
       // The book's page is sandboxed and cannot open a web link itself, so the app opens it
       reader.rendition.hooks.content.register((contents) => {
+        disableInsideLinks(contents.document)
         contents.document.addEventListener('click', (event) => {
-          const link = event.target.closest?.('a, area')
-          const href = (link?.getAttribute('href') || link?.getAttribute('xlink:href') || '').trim()
-          if (!/^https?:\/\//i.test(href)) return
+          const href = findBookLink(event.target)
+          if (!/^https?:/i.test(href)) return
           event.preventDefault()
-          // A link that leads into the app itself does nothing
-          if (isOutsideLink(href)) window.open(href, '_blank')
+          window.open(href, '_blank')
         })
       })
 

@@ -36,6 +36,49 @@ export function isOutsideLink(href, base = document.baseURI) {
   }
 }
 
+// The links in a book's page. In a drawing the address can be an xlink:href
+const BOOK_LINKS = 'a[*|href], area[href]'
+
+function getBookAddress(link) {
+  return link.getAttribute('href') ?? link.getAttributeNS('http://www.w3.org/1999/xlink', 'href') ?? ''
+}
+
+/**
+ * The address of the link around an element in a book's page. An `a` without an address is no link.
+ *
+ * @param {Element} element
+ * @returns {string} empty if there is none
+ */
+export function findBookLink(element) {
+  const link = element.closest?.(BOOK_LINKS)
+  return link ? getBookAddress(link).trim() : ''
+}
+
+/**
+ * Takes the address off each link in a book's page that does not lead out of the app, so that neither a tap nor
+ * a mouse button follows it. The link keeps its look. Chapter links in an EPUB go on working: epubjs has taken
+ * their address over when it calls this.
+ *
+ * @param {Document} doc
+ */
+export function disableInsideLinks(doc) {
+  // A drawing can give a link its address later on
+  doc.querySelectorAll('animate, set').forEach((element) => {
+    if (/href$/i.test(element.getAttribute('attributeName'))) element.remove()
+  })
+  doc.querySelectorAll(BOOK_LINKS).forEach((link) => {
+    if (isOutsideLink(getBookAddress(link), doc.baseURI)) return
+    link.removeAttribute('href')
+    link.removeAttributeNS('http://www.w3.org/1999/xlink', 'href')
+    if (!link.ownerSVGElement) link.setAttribute('data-inside-link', '')
+  })
+
+  // As the browser draws a link, and as weak: the book's own style and the theme go first
+  const style = doc.createElement('style')
+  style.textContent = ':where([data-inside-link]) { color: -webkit-link; text-decoration: underline; cursor: pointer }'
+  doc.head.prepend(style)
+}
+
 function toSeconds(time) {
   return time.split(':').reduce((seconds, part) => seconds * 60 + Number(part), 0)
 }
