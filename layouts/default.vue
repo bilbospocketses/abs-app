@@ -173,6 +173,7 @@ export default {
           Authorization: `Bearer ${serverConfig.token}`
         },
         connectTimeout: 6000,
+        readTimeout: 30000, // Android waits forever for an answer without it, iOS only uses connectTimeout
         serverConnectionConfig: serverConfig
       }
       const authRes = await this.$nativeHttp.post(`${serverConfig.address}/api/authorize`, null, nativeHttpOptions).catch((error) => {
