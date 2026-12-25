@@ -13,7 +13,7 @@
 
 import { tvContext } from './context.js'
 import { findPageScrollContainer } from './scrollHelpers.js'
-import { getActiveOverlay, handleOverlayNavigation } from './overlayFocus.js'
+import { getActiveOverlay, handleOverlayNavigation, isReaderOpen } from './overlayFocus.js'
 import { focusFirstContentElement, focusFirstContentOnLoad, focusFullscreenPlayer } from './focusEntry.js'
 import { findFullscreenPlayer, findOpenDropdown } from './selectors.js'
 import { runWithPageScan } from './spatialNav.js'
@@ -41,7 +41,7 @@ const navigationKeys = ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Ente
 // a held Enter never acts twice.
 function handleKeyDownCapture(event) {
   // Ebook reader open: the page behind it must not react. Back still closes it.
-  if (tvContext.store?.state?.showReader && navigationKeys.includes(event.key) && !findFullscreenPlayer() && !getActiveOverlay()) {
+  if (isReaderOpen() && navigationKeys.includes(event.key) && !findFullscreenPlayer() && !getActiveOverlay()) {
     event.preventDefault()
     event.stopPropagation()
     return

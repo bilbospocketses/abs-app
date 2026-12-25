@@ -78,6 +78,13 @@ export function getActiveOverlay() {
   return null
 }
 
+// Whether an ebook covers the page. The store flag alone is not enough: it can be
+// left on when the app leaves for the connect page, whose layout has no reader (and
+// no #content). The remote must keep working there.
+export function isReaderOpen() {
+  return !!tvContext.store?.state?.showReader && !!document.getElementById('content')
+}
+
 // Focus the first item of the modal on screen.
 export function focusOpenModal() {
   const modal = document.querySelector('body > .modal')

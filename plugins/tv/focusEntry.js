@@ -13,7 +13,7 @@
 import { tvContext } from './context.js'
 import { isGridPage, scrollParentToReveal, findPageScrollContainer } from './scrollHelpers.js'
 import { restoreFromFingerprint, getPageKey } from './focusMemory.js'
-import { getActiveOverlay } from './overlayFocus.js'
+import { getActiveOverlay, isReaderOpen } from './overlayFocus.js'
 import { CARD_SELECTOR, findFullscreenPlayer, findPlayButton } from './selectors.js'
 import { takeCheckpoint, hasNavigatedSince, hasPressedKeySince, hasUserMovedSince, hasUserMovedSinceAction, isFocusLost, isTextField } from './userActivity.js'
 
@@ -127,7 +127,7 @@ export async function focusAfterPlayerClose() {
 // Whether a poll that wants to place focus on the page has to give up, because
 // focus belongs to something on top of the page or the user has taken it.
 function isFocusTaken(checkpoint) {
-  if (getActiveOverlay() || findFullscreenPlayer() || tvContext.store?.state?.showReader) return true
+  if (getActiveOverlay() || findFullscreenPlayer() || isReaderOpen()) return true
   if (isTextField(document.activeElement)) return true
   if (hasUserMovedSince(checkpoint)) return true
   // Nothing has focus, but the user is scrolling through the page (logs, stats)
