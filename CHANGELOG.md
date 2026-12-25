@@ -12,13 +12,13 @@ Entries below are quoted from `docs/PR_DESCRIPTION.md` where that file has a per
 
 - **feat(tv): read ebooks with the remote** — on Android TV a book used to open, but the remote kept working on the hidden page behind it. Now Left and Right turn pages, Up or Enter opens the toolbar, and Back closes the innermost thing first: a menu, then the toolbar, then the book. The table of contents, the reader settings and the comic page and info menus can all be used with the remote. MOBI books have no pages, so Up and Down scroll them. Closing the book puts focus back on the Read button. EPUB, PDF, comic and MOBI; phones and tablets are unchanged. (`plugins/tv/pageHandlers/readerNav.js`, `components/readers/*`, `plugins/init.client.js`, `assets/css/tv-focus.css`)
 
-### Changed
-
-- **fix(tv): the volume buttons keep changing the volume while an EPUB is open** — turning pages with the volume buttons is on by default, so on Android TV an open EPUB could take over the remote's volume buttons. It is now always off on TV, and its two rows are gone from the reader settings there. Phones and tablets keep the setting, and saved values are not changed. (`components/readers/Reader.vue`)
-- **docs: open the whole upstream series instead of gating it in waves** — `docs/PR_DECOMPOSITION_PLAN.md` no longer describes the three sequential waves it was originally planned around. PRs 1-4 opened 2026-06-06 and sat 11 weeks with zero maintainer engagement, so the pacing bought nothing and kept the remaining six PRs invisible. The wave-structure section is replaced by a submission structure describing the series as fully open, with the 1/2/3 layering reframed as a merge-order dependency graph rather than a gate; the table's `Wave` column became `Layer`; the shared-file rebase pairs, the PR5/PR6 stack, and the two companion PRs are documented; the effort estimate became a status table; and a private local filesystem path was dropped from the reference list. (fork PR #66)
-- **docs: mark `docs/PR_DESCRIPTION.md` as a superseded historical draft** — it holds pre-submission draft copy under the retired 9-PR numbering and wave structure. All twelve PR descriptions are now live upstream, so the drafts are no longer the source of truth; a banner points at the live PRs rather than duplicating them into a second file that would drift again.
-
 ### Fixed
+
+- **fix: the PDF reader no longer turns data from a PDF into code** — an old option in the PDF library is now switched off. Pages look the same. (`components/readers/PdfReader.vue`)
+- **ci: Dependabot auto-merge runs again** — GitHub now blocks the `pull_request_target` trigger on public repositories by default, so every auto-merge run since 2026-12-11 failed at startup and green Dependabot PRs stayed open. The workflow now uses `pull_request` with the same explicit permissions. (`.github/workflows/dependabot-auto-merge.yml`)
+- **ci: auto-merge holds 0.x minor bumps for review** — `epubjs` 0.3 to 0.4 counted as a minor bump and merged on a green build although it broke the EPUB reader. A Dependabot PR now merges itself only when every package in it is a known patch bump, or a known minor bump of a 1.x or later version. Every new commit on a PR calls off an earlier decision to merge and is judged again; when a person pushes to the PR, reopens it or re-runs the check, merging that commit is left to a person. (`.github/workflows/dependabot-auto-merge.yml`)
+- **ci: every PR gets the required build check** — a PR that touched only `ios/` or `readme.md` skipped the build, so the required check never reported and the merge stayed blocked. (`.github/workflows/build-apk.yml`)
+- **ci: the release tag is no longer pasted into a shell script** — it now reaches the attestation workflow as an environment variable. (`.github/workflows/attest-release-apk.yml`)
 
 Found in a review of the TV navigation engine. The `fix(tv)` entries are TV-only.
 
@@ -49,10 +49,12 @@ Found in a review of the TV navigation engine. The `fix(tv)` entries are TV-only
 - **fix(tv): Up from a last row that is not full keeps the column** (`plugins/tv/spatialNav.js`)
 - **perf(tv): faster key response on long pages** — with 500 podcast episodes, one key press now checks about 35 elements in detail instead of about 2,500. (`plugins/tv/visibility.js`, `spatialNav.js`)
 - **chore(tv): removed code that never ran** — the author page handler (`pageHandlers/authorPage.js`), and two saved focus fields that nothing read.
-- **ci: Dependabot auto-merge runs again** — GitHub now blocks the `pull_request_target` trigger on public repositories by default, so every auto-merge run since 2026-12-11 failed at startup and green Dependabot PRs stayed open. The workflow now uses `pull_request` with the same explicit permissions. (`.github/workflows/dependabot-auto-merge.yml`)
-- **ci: auto-merge holds 0.x minor bumps for review** — `epubjs` 0.3 to 0.4 counted as a minor bump and merged on a green build although it broke the EPUB reader. A Dependabot PR now merges itself only when every package in it is a known patch bump, or a known minor bump of a 1.x or later version. Every new commit on a PR calls off an earlier decision to merge and is judged again; when a person pushes to the PR, reopens it or re-runs the check, merging that commit is left to a person. (`.github/workflows/dependabot-auto-merge.yml`)
-- **ci: every PR gets the required build check** — a PR that touched only `ios/` or `readme.md` skipped the build, so the required check never reported and the merge stayed blocked. (`.github/workflows/build-apk.yml`)
-- **ci: the release tag is no longer pasted into a shell script** — it now reaches the attestation workflow as an environment variable. (`.github/workflows/attest-release-apk.yml`)
+
+### Changed
+
+- **fix(tv): the volume buttons keep changing the volume while an EPUB is open** — turning pages with the volume buttons is on by default, so on Android TV an open EPUB could take over the remote's volume buttons. It is now always off on TV, and its two rows are gone from the reader settings there. Phones and tablets keep the setting, and saved values are not changed. (`components/readers/Reader.vue`)
+- **docs: open the whole upstream series instead of gating it in waves** — `docs/PR_DECOMPOSITION_PLAN.md` no longer describes the three sequential waves it was originally planned around. PRs 1-4 opened 2026-06-06 and sat 11 weeks with zero maintainer engagement, so the pacing bought nothing and kept the remaining six PRs invisible. The wave-structure section is replaced by a submission structure describing the series as fully open, with the 1/2/3 layering reframed as a merge-order dependency graph rather than a gate; the table's `Wave` column became `Layer`; the shared-file rebase pairs, the PR5/PR6 stack, and the two companion PRs are documented; the effort estimate became a status table; and a private local filesystem path was dropped from the reference list. (fork PR #66)
+- **docs: mark `docs/PR_DESCRIPTION.md` as a superseded historical draft** — it holds pre-submission draft copy under the retired 9-PR numbering and wave structure. All twelve PR descriptions are now live upstream, so the drafts are no longer the source of truth; a banner points at the live PRs rather than duplicating them into a second file that would drift again.
 
 ## [1.0.11] — 2026-06-06
 
