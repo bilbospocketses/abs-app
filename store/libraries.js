@@ -41,7 +41,7 @@ export const actions = {
     }
 
     return this.$nativeHttp
-      .get(`/api/libraries/${libraryId}?include=filterdata`)
+      .get(`/api/libraries/${libraryId}?include=filterdata`, { readTimeout: 30000 })
       .then((data) => {
         const library = data.library
         const filterData = data.filterdata
@@ -77,7 +77,7 @@ export const actions = {
     }
 
     return this.$nativeHttp
-      .get(`/api/libraries`)
+      .get(`/api/libraries`, { readTimeout: 30000 })
       .then((data) => {
         // TODO: Server release 2.2.9 changed response to an object. Remove after a few releases
         const libraries = data.libraries || data

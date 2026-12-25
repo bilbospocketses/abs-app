@@ -30,6 +30,10 @@ export default {
     }
   },
   watch: {
+    user(newVal, oldVal) {
+      // A sign-in from the connect page can finish after the user came back here, then nothing else loads the libraries
+      if (this.hasMounted && newVal && !oldVal) this.initLibraries()
+    },
     networkConnected: {
       handler(newVal, oldVal) {
         if (!this.hasMounted) {
@@ -43,6 +47,9 @@ export default {
           } else if (!this.currentLibraryId) {
             this.initLibraries()
           } else {
+            // The list may not have arrived at the start
+            if (!this.$store.state.libraries.libraries.length) this.initLibraries()
+
             var timeSinceDisconnect = Date.now() - this.disconnectTime
             if (timeSinceDisconnect > 5000) {
               console.log('[default] Time since disconnect was', timeSinceDisconnect, 'sync with server')

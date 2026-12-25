@@ -106,6 +106,7 @@ export default {
       loggedIn: false,
       showAuth: false,
       processing: false,
+      // A new object for each try. A request writes to the form only while this is still the object it was started with
       serverConfig: {
         address: null,
         version: null,
@@ -471,9 +472,14 @@ export default {
      */
     async oauthExchangeCodeForToken(code, state) {
       // We need to read the url directly from this.serverConfig.address as the callback which is called via the external browser does not pass us that info
+      // Each exchange has its own config object and verifier, the user can start another one while this one still waits
+      this.serverConfig = { ...this.serverConfig }
       const serverConfig = this.serverConfig
+      const verifier = this.oauth.verifier
+      this.oauth.verifier = null
+      this.oauth.challenge = null
       this.$nativeHttp.signingInTo = serverConfig
-      const backendEndpoint = `${serverConfig.address}/auth/openid/callback?state=${encodeURIComponent(state)}&code=${encodeURIComponent(code)}&code_verifier=${encodeURIComponent(this.oauth.verifier)}`
+      const backendEndpoint = `${serverConfig.address}/auth/openid/callback?state=${encodeURIComponent(state)}&code=${encodeURIComponent(code)}&code_verifier=${encodeURIComponent(verifier)}`
 
       try {
         // We can close the browser at this point (does not work on Android)
@@ -492,6 +498,11 @@ export default {
         // v2.26.0+ returns accessToken and refreshToken on user object
         if (!response.data?.user?.token && !response.data?.user?.accessToken) {
           throw new Error('Token is missing in response.')
+        }
+
+        if (this.serverConfig !== serverConfig) {
+          this.$nativeHttp.endSignIn(serverConfig)
+          return
         }
 
         const user = response.data.user
@@ -519,11 +530,7 @@ export default {
       } catch (error) {
         this.$nativeHttp.endSignIn(serverConfig)
         console.error('[SSO] Error in exchangeCodeForToken: ', error)
-        this.$toast.error(`SSO error: ${error.message || error}`)
-      } finally {
-        // We don't need the oauth verifier any more
-        this.oauth.verifier = null
-        this.oauth.challenge = null
+        if (this.serverConfig === serverConfig) this.$toast.error(`SSO error: ${error.message || error}`)
       }
     },
     addCustomHeaders() {
@@ -531,6 +538,7 @@ export default {
     },
     showServerList() {
       this.$nativeHttp.signingInTo = null
+      this.processing = false
       this.showForm = false
       this.showAuth = false
       this.error = null
@@ -557,6 +565,10 @@ export default {
       this.$nativeHttp.signingInTo = serverConfig
       this.showForm = true
       var success = await this.pingServerAddress(config.address)
+      if (this.serverConfig !== serverConfig) {
+        this.$nativeHttp.endSignIn(serverConfig)
+        return
+      }
       this.processing = false
       console.log(`[ServerConnectForm] pingServer result ${success}`)
       if (!success) {
@@ -569,6 +581,10 @@ export default {
 
       this.error = null
       const payload = await this.authenticateToken(serverConfig)
+      if (this.serverConfig !== serverConfig) {
+        this.$nativeHttp.endSignIn(serverConfig)
+        return
+      }
 
       if (payload) {
         // Will NOT include access token and refresh token
@@ -659,6 +675,10 @@ export default {
       }, 50)
     },
     editServerAddress() {
+      // A running login keeps its own object, so it cannot follow the address to another server
+      this.$nativeHttp.signingInTo = null
+      this.serverConfig = { ...this.serverConfig }
+      this.processing = false
       this.error = null
       this.showAuth = false
     },
@@ -754,12 +774,14 @@ export default {
       return this.getRequest(`${address}/status`)
     },
     pingServerAddress(address, customHeaders) {
+      const serverConfig = this.serverConfig
       return this.getRequest(`${address}/ping`, customHeaders)
         .then((response) => {
           return response.data.success
         })
         .catch((error) => {
           console.error('Server ping failed', error)
+          if (this.serverConfig !== serverConfig) return false
           const errorMsg = error.message || error
           this.error = 'Failed to ping server'
           if (typeof errorMsg === 'string') {
@@ -770,6 +792,7 @@ export default {
         })
     },
     requestServerLogin() {
+      const serverConfig = this.serverConfig
       const headers = {
         // Tells the Abs server to return the refresh token
         'x-return-tokens': 'true',
@@ -779,13 +802,14 @@ export default {
         .then((data) => {
           if (!data.user) {
             console.error(data.error)
-            this.error = data.error || 'Unknown Error'
+            if (this.serverConfig === serverConfig) this.error = data.error || 'Unknown Error'
             return false
           }
           return data
         })
         .catch((error) => {
           console.error('Server auth failed', error)
+          if (this.serverConfig !== serverConfig) return false
           const errorMsg = error.message || error
           this.error = 'Failed to login'
           if (typeof errorMsg === 'string') {
@@ -797,7 +821,8 @@ export default {
     async submit(preventAutoLogin = false) {
       if (!this.networkConnected || !this.serverConfig.address) return false
 
-      const initialAddress = this.serverConfig.address
+      const serverConfig = this.serverConfig
+      const initialAddress = serverConfig.address
       // Did the user specify a protocol?
       const protocolProvided = initialAddress.startsWith('http://') || initialAddress.startsWith('https://')
       // Add https:// if not provided
@@ -811,6 +836,7 @@ export default {
         console.log('[ServerConnectForm] submit tryServerUrl: ' + this.serverConfig.address)
         // Try the server URL. If it fails and the protocol was not provided, try with http instead of https
         const statusData = await this.tryServerUrl(this.serverConfig.address, !protocolProvided)
+        if (this.serverConfig !== serverConfig) return false
         if (this.validateLoginFormResponse(statusData, this.serverConfig.address, protocolProvided)) {
           this.showAuth = true
           this.authMethods = statusData.data.authMethods || []
@@ -826,12 +852,14 @@ export default {
           return false
         }
       } catch (error) {
-        this.handleLoginFormError(error)
+        if (this.serverConfig === serverConfig) this.handleLoginFormError(error)
         return false
       } finally {
-        this.processing = false
-        if (this.error && this.$store.state.isAndroidTv && !this.showAuth && this.showForm) {
-          this.ensureFocus('serverAddressInput')
+        if (this.serverConfig === serverConfig) {
+          this.processing = false
+          if (this.error && this.$store.state.isAndroidTv && !this.showAuth && this.showForm) {
+            this.ensureFocus('serverAddressInput')
+          }
         }
       }
     },
@@ -933,8 +961,8 @@ export default {
         return await this.getServerAddressStatus(validatedUrl)
       } catch (error) {
         // We only retry when the user did not specify a protocol
-        // Also for security reasons, we only retry when the https request did not
-        //      return a http status code (so only retry when the TCP connection could not be established)
+        // Also for security reasons, we only retry when the https request did not return a http status code.
+        //      That is when the connection failed, and also when the server stayed silent until the time limit
         if (shouldRetryWithHttp && typeof error.code !== 'number') {
           console.log('[ServerConnectForm] https failed, trying to connect with http...')
           const validatedHttpUrl = this.validateServerUrl(address, 'http:')
@@ -977,6 +1005,10 @@ export default {
       const serverConfig = this.serverConfig
       this.$nativeHttp.signingInTo = serverConfig
       const payload = await this.requestServerLogin()
+      if (this.serverConfig !== serverConfig) {
+        this.$nativeHttp.endSignIn(serverConfig)
+        return
+      }
       this.processing = false
       if (payload) {
         // Will include access token and refresh token
@@ -1090,6 +1122,7 @@ export default {
       }
       const authRes = await this.$nativeHttp.post(`${serverConfig.address}/api/authorize`, null, nativeHttpOptions).catch((error) => {
         console.error('[ServerConnectForm] Server auth failed', error)
+        if (this.serverConfig !== serverConfig) return false
         const errorMsg = error.message || error
         this.error = 'Failed to authorize'
         if (typeof errorMsg === 'string') {
@@ -1099,7 +1132,7 @@ export default {
       })
       console.log('[ServerConnectForm] authRes=', authRes)
 
-      this.processing = false
+      if (this.serverConfig === serverConfig) this.processing = false
       return authRes
     },
     async setForceRelogin(error) {
