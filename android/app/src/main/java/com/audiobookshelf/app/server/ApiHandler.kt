@@ -231,7 +231,10 @@ class ApiHandler(var ctx:Context) {
       onResult(RefreshResult.Transient)
       return
     }
-    (httpClient ?: defaultClient).newCall(request).enqueue(object : Callback {
+    // A server saved with https is only asked over https
+    var client = httpClient ?: defaultClient
+    if (config.address.startsWith("https:", ignoreCase = true)) client = client.newBuilder().followSslRedirects(false).build()
+    client.newCall(request).enqueue(object : Callback {
       override fun onFailure(call: Call, e: IOException) {
         AbsLogger.error(tag, "Token refresh failed for ${config.name}: ${e.message}")
         onResult(RefreshResult.Transient)
