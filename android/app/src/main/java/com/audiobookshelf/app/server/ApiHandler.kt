@@ -72,7 +72,7 @@ class ApiHandler(var ctx:Context) {
     }
   }
 
-  /** OkHttp repeats a request by itself if a kept connection breaks, also after the server has read it. Not with this body. */
+  /** OkHttp repeats a request by itself if a connection breaks, also after the server has read it. Not with this body. */
   private class SendOnce(private val body: RequestBody) : RequestBody() {
     override fun contentType() = body.contentType()
     override fun contentLength() = body.contentLength()
@@ -89,6 +89,9 @@ class ApiHandler(var ctx:Context) {
     val requestBody = payload?.toString()?.toRequestBody(mediaType) ?: EMPTY_REQUEST
     val requestUrl = "${address}$endpoint"
     Log.d(tag, "postRequest to $requestUrl")
+    // The server closes a kept connection after 5 seconds, OkHttp only checks for that after 10. In
+    // between a request would be lost that may not be repeated, so this one gets a new connection
+    if (once) defaultClient.connectionPool.evictAll()
     try {
       val request = Request.Builder().post(if (once) SendOnce(requestBody) else requestBody)
         .url(requestUrl).addHeader("Authorization", "Bearer ${token}")
