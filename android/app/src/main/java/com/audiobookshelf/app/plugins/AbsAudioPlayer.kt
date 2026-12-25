@@ -15,6 +15,7 @@ import com.fasterxml.jackson.core.json.JsonReadFeature
 import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
 import com.getcapacitor.*
 import com.getcapacitor.annotation.CapacitorPlugin
+import com.google.android.exoplayer2.Player
 import com.google.android.gms.cast.CastDevice
 import com.google.android.gms.common.ConnectionResult
 import com.google.android.gms.common.GoogleApiAvailability
@@ -269,12 +270,16 @@ class AbsAudioPlayer : Plugin() {
         syncer.stop {
           apiHandler.playLibraryItem(libraryItemId, episodeId, playItemRequestPayload) {
             if (it == null) {
-              // The book before plays on, so its progress must be saved again
+              // The book before plays on, so its progress must be saved again. Also while it buffers:
+              // PlayerListener ignores the start that follows.
               Handler(Looper.getMainLooper()).post {
+                val player = playerNotificationService.currentPlayer
+                val stillPlaying = player.isPlaying ||
+                        (player.playWhenReady && player.playbackState == Player.STATE_BUFFERING)
                 if (sessionBefore != null &&
                         syncer.currentPlaybackSession == null &&
                         playerNotificationService.currentPlaybackSession?.id == sessionBefore.id &&
-                        playerNotificationService.currentPlayer.isPlaying
+                        stillPlaying
                 ) {
                   syncer.start(sessionBefore)
                 }
