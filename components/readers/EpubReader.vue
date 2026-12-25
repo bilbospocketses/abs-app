@@ -12,7 +12,7 @@
 
 <script>
 import ePub from 'epubjs'
-import { disableInsideLinks, findBookLink } from '@/plugins/cleanHtml'
+import { disableInsideLinks, findBookLink, isOutsideLink } from '@/plugins/cleanHtml'
 
 export default {
   props: {
@@ -349,8 +349,13 @@ export default {
           const href = findBookLink(event.target)
           if (!/^https?:/i.test(href)) return
           event.preventDefault()
-          // The address as the book's page reads it, not as the app would
-          window.open(new URL(href, event.target.baseURI).href, '_blank')
+          try {
+            // The address as the book's page reads it, not as the app would. What is opened is what is checked
+            const address = new URL(href, event.target.baseURI).href
+            if (isOutsideLink(address)) window.open(address, '_blank')
+          } catch (error) {
+            console.log('[EpubReader] Not an address', href)
+          }
         })
       })
 
