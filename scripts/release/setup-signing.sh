@@ -22,7 +22,8 @@ while [ $# -gt 0 ]; do
 done
 [ -n "$backup" ] && [ -n "$slug" ] || die '--backup and --slug are required'
 [ ! -e "$backup" ] || die "$backup already exists; a backup is never overwritten. If a setup stopped after writing it,
-finish that one instead (docs/RELEASING.md)"
+finish that one instead (docs/RELEASING.md).
+If it said the backup is not proven, delete that file and its .certificates.env and run the setup again."
 gh api "repos/$slug" >/dev/null || die "GitHub does not let you read $slug; check: gh auth status"
 stored="$(stored_key "$slug")" || exit 1
 [ "$stored" = none ] || die 'GitHub already has a signing key, perhaps its last copy, and a new setup would replace it.

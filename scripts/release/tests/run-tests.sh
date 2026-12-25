@@ -11,7 +11,7 @@ set -uo pipefail
 scripts="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 . "$scripts/lib.sh"
 . "$scripts/tests/common.sh"
-EXPECTED_CASES=304
+EXPECTED_CASES=306
 
 work="$1"
 [ -n "$work" ] || die 'usage: run-tests.sh NEW_WORK_DIR'
@@ -773,7 +773,12 @@ no_claim() { ! command grep -F -e 'The keys are in the backup' -e 'with-signing-
 accepts 'it does not call the keys backed up, nor say how to finish' no_claim
 accepts 'and leaves no key and no private folder' nothing_left
 accepts 'nor anything on GitHub' test -z "$(find "$FAKE_GH" -name 'secret-*' -o -name variable)"
+refuses 'a second setup then says to delete that backup first' \
+  'If it said the backup is not proven, delete that file and its .certificates.env and run the setup again.' setup "$stuck"
 chmod u+w "$disk/local/stuck"
+rm "$stuck" "$stuck.certificates.env"
+accepts 'and once both are deleted, the setup works' setup "$stuck"
+empty_github
 find "$disk/local/stuck" "$XDG_RUNTIME_DIR" -mindepth 1 -delete
 
 whole="$disk/local/whole/release-keys.tar.gpg"
