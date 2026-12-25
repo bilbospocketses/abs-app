@@ -114,6 +114,10 @@ class DownloadItemManager(
                     .also { requests[downloadItemId] = it }
           }
 
+  /** False once the request has ended, also when a later one for the same item runs. */
+  fun isRequested(downloadItemId: String, request: Job): Boolean =
+          synchronized(lock) { requests[downloadItemId] === request }
+
   /**
    * The request was answered or has failed. From here on only an item in the queue counts. A request
    * that has already ended does not end a later one for the same item.

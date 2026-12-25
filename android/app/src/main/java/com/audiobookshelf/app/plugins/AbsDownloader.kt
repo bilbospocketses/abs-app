@@ -114,7 +114,8 @@ class AbsDownloader : Plugin() {
   /** Handles the answer to a request, and ends the request however that goes. */
   private fun endingRequest(downloadId: String, request: Job, call: PluginCall, handleAnswer: (LibraryItem?) -> Unit): (LibraryItem?) -> Unit = { libraryItem ->
     try {
-      handleAnswer(libraryItem)
+      // After the limit the user may have asked again. An answer that late would download it twice.
+      handleAnswer(libraryItem.takeIf { downloadItemManager.isRequested(downloadId, request) })
     } catch (e: Exception) {
       Log.e(tag, "Download of $downloadId could not be started", e)
       call.resolve(JSObject("{\"error\":\"Download could not be started\"}"))
