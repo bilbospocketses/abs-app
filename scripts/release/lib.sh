@@ -13,6 +13,9 @@ BUILD_TOOLS_VERSION='36.0.0'
 # run a copy of these scripts in which this one line is different.
 KERNEL_ROOT=''
 
+# gh sends requests, and the signing keys with them, to whatever GH_HOST names. A left-over value must not count.
+export GH_HOST=github.com
+
 # A crash must not write a program's memory, and the keys in it, to a disk.
 ulimit -c 0
 

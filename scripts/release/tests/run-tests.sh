@@ -9,7 +9,7 @@ set -uo pipefail
 scripts="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 . "$scripts/lib.sh"
 . "$scripts/tests/common.sh"
-EXPECTED_CASES=224
+EXPECTED_CASES=230
 
 work="$1"
 [ -n "$work" ] || die 'usage: run-tests.sh NEW_WORK_DIR'
@@ -48,6 +48,7 @@ cat >"$work/bin/gh" <<'STUB'
 #!/usr/bin/env bash
 set -euo pipefail
 echo "gh $*" >>"$FAKE_GH/../argv.log"
+echo "${GH_HOST:-the default host} $*" >>"$FAKE_GH/hosts"
 [ ! -e "$FAKE_GH/fail" ] || exit 1
 case "$1 $2" in
   'api --paginate') cat "$FAKE_GH/tags" ;;
@@ -71,6 +72,16 @@ esac
 STUB
 chmod +x "$work/bin/gh"
 export FAKE_GH="$work/gh"
+# with_other_host COMMAND...: with a GH_HOST left over from somewhere else.
+with_other_host() {
+  : >"$FAKE_GH/hosts"
+  GH_HOST=elsewhere.example "$@"
+}
+# only_github COUNT PATTERN: that many of the calls since then match PATTERN, and every call went to github.com.
+only_github() {
+  cat "$FAKE_GH/hosts"
+  [ "$(command grep -c -- "$2" "$FAKE_GH/hosts")" -eq "$1" ] && ! command grep -qv '^github\.com ' "$FAKE_GH/hosts"
+}
 
 # Stand-ins for the KDE wallet, with the real tools' habits: kwallet-query prints errors on stdout, cannot create an
 # entry, and opens a window when the wallet is locked (recorded here as "prompted"). The wallet is a folder.
@@ -356,6 +367,8 @@ publish() {
 previous() { "$here/check-previous-release.sh" --slug o/r --work "$work/dl" --version "$1" --certificates "$certs"; }
 publish 1.0.11 117 "$work/keys"
 accepts 'accepts a higher version' previous 1.0.12
+accepts 'also with another GH_HOST left over' with_other_host previous 1.0.12
+accepts 'but it asks github.com for the list and the APK' only_github 2 ' \(api --paginate\|release download\) '
 refuses 'refuses a published version' 'already published' previous 1.0.11
 refuses 'refuses a lower version, though its versionCode is higher' 'lower than the last release' previous 1.0.10
 publish 1.0.11 1000012 "$work/keys"
@@ -557,6 +570,8 @@ github_has_new_key() {
   [ "$(keystore_cert "$work/github.p12" "$work/github.password" release)" = "$(sed -n 's/^NEW_CERT_SHA256=//p' "$work/setup.env")" ]
 }
 accepts 'GitHub has that key too' github_has_new_key
+accepts 'the setup works with another GH_HOST left over' with_other_host can_swap setup "$disk/local/host.tar.gpg"
+accepts 'but sends the keys, and everything else, to github.com' only_github 5 ' secret set RELEASE_'
 rm "$FAKE_GH"/secret-* "$FAKE_GH/rules"
 echo 'branch *' >"$FAKE_GH/rules"
 refuses 'a setup that fails at GitHub says how to finish' 'with-signing-keys.sh --file' setup "$disk/local/late.tar.gpg"
@@ -621,6 +636,8 @@ stored() {
     [ "$(cat "$FAKE_GH/secret-RELEASE_OLD_KEYSTORE_PASSWORD")" = "$(cat "$work/keys/old.password")" ]
 }
 accepts 'all five arrive intact' stored
+accepts 'sets them with another GH_HOST left over' with_other_host secrets
+accepts 'but all five go to github.com, like every other call' only_github 5 ' secret set RELEASE_'
 echo x >>"$work/keys/certificates.env"
 refuses 'refuses keys changed after the backup' 'changed after the backup' secrets
 
