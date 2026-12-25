@@ -608,8 +608,11 @@ export default {
       })
       if (value) {
         const deletedIndex = this.serverConnectionConfigs.findIndex((scc) => scc.id === serverConfig.id)
+        const isCurrentServer = this.$store.getters['user/getServerConnectionConfigId'] === serverConfig.id
         this.processing = true
         await this.$db.removeServerConnectionConfig(serverConfig.id)
+        // The page can still be signed in to the removed server
+        if (isCurrentServer) await this.$store.dispatch('user/logout')
         const updatedDeviceData = { ...this.deviceData }
         updatedDeviceData.serverConnectionConfigs = this.deviceData.serverConnectionConfigs.filter((scc) => scc.id != serverConfig.id)
         this.$store.commit('setDeviceData', updatedDeviceData)

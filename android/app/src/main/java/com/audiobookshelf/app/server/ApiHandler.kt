@@ -312,16 +312,25 @@ class ApiHandler(var ctx:Context) {
    * @param newRefreshToken The new refresh token (or existing one if not provided)
    */
   private fun updateTokens(newAccessToken: String, newRefreshToken: String, serverConnectionConfigId: String) {
-    val serverName = DeviceManager.getServerConnectionConfig(serverConnectionConfigId)?.name ?: serverConnectionConfigId
+    val serverConnectionConfig = DeviceManager.getServerConnectionConfig(serverConnectionConfigId)
+    if (serverConnectionConfig == null) {
+      // The server may have been removed since the login was renewed
+      AbsLogger.info(tag, "updateTokens: Server $serverConnectionConfigId is no longer saved, so its login is not saved either")
+      return
+    }
+    val serverName = serverConnectionConfig.name
     try {
       // Update the refresh token in secure storage if it's new
       if (newRefreshToken != secureStorage.getRefreshToken(serverConnectionConfigId)) {
-        secureStorage.storeRefreshToken(serverConnectionConfigId, newRefreshToken)
-        Log.d(tag, "updateTokens: Updated refresh token in secure storage")
+        if (secureStorage.storeRefreshToken(serverConnectionConfigId, newRefreshToken)) {
+          Log.d(tag, "updateTokens: Updated refresh token in secure storage")
+        } else {
+          AbsLogger.error(tag, "updateTokens: Could not save the refresh token for server $serverName")
+        }
       }
 
       // The refreshed connection may be queued in the downloader rather than currently active.
-      DeviceManager.getServerConnectionConfig(serverConnectionConfigId)?.token = newAccessToken
+      serverConnectionConfig.token = newAccessToken
       DeviceManager.serverConnectionConfig?.takeIf { it.id == serverConnectionConfigId }?.token = newAccessToken
       DeviceManager.dbManager.saveDeviceData(DeviceManager.deviceData)
       Log.d(tag, "updateTokens: Updated access token in server connection config")

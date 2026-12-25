@@ -165,6 +165,13 @@ class PlaybackSession(
     return "?token=${DeviceManager.token}"
   }
 
+  /** The same for the header of a transcoded stream */
+  @JsonIgnore
+  fun loginHeaders(): Map<String, String> {
+    if (DeviceManager.serverConnectionConfigId != serverConnectionConfigId) return mapOf()
+    return mapOf("Authorization" to "Bearer ${DeviceManager.token}")
+  }
+
   @JsonIgnore
   fun getCoverUri(ctx: Context): Uri {
     if (localLibraryItem?.coverContentUrl != null) {
