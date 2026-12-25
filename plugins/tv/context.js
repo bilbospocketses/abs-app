@@ -32,11 +32,19 @@ export const tvContext = {
   // and snaps focus to the first card.
   verticalNavInProgress: false,
 
+  // The one timer that ends the guard above. Every Up/Down restarts it, so a
+  // timer from an earlier press can never clear the guard of a later one.
+  verticalNavTimeoutId: null,
+
   // Last known focus position. Tracks the bounding rect center of the last
   // focused card so that when the virtualizer detaches a card during rapid
   // scrolling (focus falls to body), findVerticalTarget can still pick the
   // correct column.
   lastFocusRect: null,
+
+  // Where the element was that last lost focus to nothing (removed or disabled
+  // while focused). findNearestControl starts looking from here.
+  lostFocusRect: null,
 
   // Grid vertical-nav state for the column-stable D-pad fix. `gridIntendedCol`
   // is the user's chosen column (set only on Left/Right + first focus), kept
@@ -70,6 +78,24 @@ export const tvContext = {
   // in flight. Causes refocusAfterContentChange to no-op so polling doesn't
   // fight the restore. Promoted from closure inside registerTvListeners.
   fingerprintRestoreActive: false,
+
+  // Timer that clears fingerprintRestoreActive a few seconds after a restore.
+  // Canceled on navigation so an older restore can't clear a newer one's flag.
+  restoreFlagTimeoutId: null,
+
+  // Counters behind the checkpoints in userActivity.js. keyPressCount goes up on
+  // every key press, navigationCount on every route change. Timer-driven focus
+  // moves compare them to find out that the user or the page has moved on.
+  keyPressCount: 0,
+  navigationCount: 0,
+
+  // Arrow presses since the user last did something: pressed Enter or opened a
+  // page. Content that arrives late only takes focus while this is 0.
+  arrowsSinceAction: 0,
+
+  // The element that had focus when Enter went down. The repeats of a held Enter
+  // only count while focus is still there (repeatsWhileHeld in userActivity.js).
+  enterTarget: null,
 
   // Timer + interval handles for refocusAfterContentChange's poll loop.
   // Tracked so reentrant calls can cancel a stale loop before starting a new one.

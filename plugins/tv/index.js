@@ -14,7 +14,10 @@
 import { tvContext } from './context.js'
 import { findPageScrollContainer } from './scrollHelpers.js'
 import { getActiveOverlay, handleOverlayNavigation } from './overlayFocus.js'
-import { focusFirstContentElement } from './focusEntry.js'
+import { focusFirstContentElement, focusFirstContentOnLoad, focusFullscreenPlayer } from './focusEntry.js'
+import { findFullscreenPlayer, findOpenDropdown } from './selectors.js'
+import { runWithPageScan } from './spatialNav.js'
+import { isCheckbox, noteKeyPress, repeatsWhileHeld, usesHorizontalKeys } from './userActivity.js'
 
 import { handlePlayerNav } from './pageHandlers/playerNav.js'
 import { handleEpisodeRow } from './pageHandlers/episodeRow.js'
@@ -22,7 +25,6 @@ import { handleLogsContainer } from './pageHandlers/logsContainer.js'
 import { handleNavBarEscape } from './pageHandlers/navBarEscape.js'
 import { handleStatsPage } from './pageHandlers/statsPage.js'
 import { handleItemPage } from './pageHandlers/itemPage.js'
-import { handleAuthorPage } from './pageHandlers/authorPage.js'
 import { handleGridNav } from './pageHandlers/gridNav.js'
 import { registerReaderNav } from './pageHandlers/readerNav.js'
 
@@ -31,23 +33,68 @@ import { registerAllTvListeners } from './listeners.js'
 // All shared mutable state lives on tvContext.
 // See plugins/tv/context.js for the full schema.
 
-// ── Event handler ──
+// ── Event handlers ──
+
+const navigationKeys = ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Enter']
+
+// Runs in the capture phase, before any element's own key handler, so that a
+// page hidden behind the fullscreen player never reacts, and a held Enter never
+// acts twice. While an ebook is open, readerNav.js takes the keys before this.
+function handleKeyDownCapture(event) {
+  // One press of Enter is one action, however long it is held
+  if (event.key === 'Enter' && event.repeat && !repeatsWhileHeld(document.activeElement)) {
+    event.preventDefault()
+    event.stopPropagation()
+    return
+  }
+
+  noteKeyPress(event)
+
+  // Focus was left behind the fullscreen player: bring it back instead of moving it
+  const player = findFullscreenPlayer()
+  if (player && navigationKeys.includes(event.key) && !player.contains(document.activeElement) && !getActiveOverlay()) {
+    event.preventDefault()
+    event.stopPropagation()
+    focusFullscreenPlayer(player)
+  }
+}
 
 function handleKeyDown(event) {
+  runWithPageScan(() => dispatchKey(event))
+}
+
+function dispatchKey(event) {
   const key = event.key
   const activeEl = document.activeElement
 
   // Modal/drawer is open — trap focus within it + handle Escape/back close
   const overlay = getActiveOverlay()
+
+  // The browser does nothing on Enter in a checkbox
+  if (key === 'Enter' && isCheckbox(activeEl) && (!overlay || overlay.contains(activeEl))) {
+    event.preventDefault()
+    activeEl.click()
+    return
+  }
+
   if (overlay) {
-    if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Enter'].includes(key)) {
+    if (navigationKeys.includes(key)) {
       handleOverlayNavigation(event, overlay)
     }
     // Close the overlay on Escape/GoBack/Back, then refocus first card
     if (key === 'Escape' || key === 'GoBack' || event.keyCode === 4) {
       event.preventDefault()
       event.stopImmediatePropagation()
-      const refocusAfterClose = () => setTimeout(() => focusFirstContentElement(), 300)
+      if (overlay === findOpenDropdown()) {
+        tvContext.store?.app?.$eventBus?.$emit('close-dropdown')
+        return
+      }
+      // With a saved element, the overlay watcher (listeners.js) goes back to it
+      const refocusAfterClose = () => {
+        setTimeout(() => {
+          if (tvContext.focusHistory.length === 0) focusFirstContentElement()
+        }, 300)
+      }
       // Close side drawer
       if (tvContext.store?.state?.showSideDrawer) {
         tvContext.store.commit('setShowSideDrawer', false)
@@ -74,6 +121,9 @@ function handleKeyDown(event) {
   const streamContainer = document.getElementById('streamContainer')
   if (streamContainer && handlePlayerNav(event, key, activeEl, streamContainer)) return
 
+  // The text caret or the slider moves, not the focus. Up/Down leave the field.
+  if ((key === 'ArrowLeft' || key === 'ArrowRight') && usesHorizontalKeys(activeEl)) return
+
   // Episode row (podcast)
   const episodeRow = activeEl?.closest?.('.border-b')
   if (episodeRow && (key === 'ArrowDown' || key === 'ArrowUp')) {
@@ -97,12 +147,6 @@ function handleKeyDown(event) {
   const itemPage = findPageScrollContainer()
   if (itemPage && handleItemPage(event, key, activeEl, itemPage)) return
 
-  // Author bio page
-  const authorWrapper = document.getElementById('author-page-wrapper')
-  if (authorWrapper && (key === 'ArrowDown' || key === 'ArrowUp')) {
-    if (handleAuthorPage(event, key, activeEl, authorWrapper)) return
-  }
-
   // Generic grid navigation (terminal handler)
   handleGridNav(event, key)
 }
@@ -122,16 +166,11 @@ export default function ({ store }) {
     initialized = true
     // Before every other key listener: an open ebook takes all keys
     registerReaderNav(store)
+    document.addEventListener('keydown', handleKeyDownCapture, true)
     document.addEventListener('keydown', handleKeyDown)
 
     // Poll for the first book card
-    let attempts = 0
-    const pollForCards = setInterval(() => {
-      attempts++
-      if (focusFirstContentElement() || attempts > 30) {
-        clearInterval(pollForCards)
-      }
-    }, 500)
+    focusFirstContentOnLoad()
 
     registerAllTvListeners(store)
   }

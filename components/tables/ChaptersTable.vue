@@ -21,8 +21,8 @@
           <td>
             {{ chapter.title }}
           </td>
-          <td class="font-mono text-center w-16">
-            <span tabindex="0" class="underline cursor-pointer" @click.stop="goToTimestamp(chapter.start)" @keydown.enter.prevent.stop="goToTimestamp(chapter.start)">{{ $secondsToTimestamp(chapter.start) }}</span>
+          <td class="font-mono text-center w-16 cursor-pointer" @click.stop="goToTimestamp(chapter.start)">
+            <span tabindex="0" class="underline" @keydown.enter.prevent.stop="goToTimestamp(chapter.start)">{{ $secondsToTimestamp(chapter.start) }}</span>
           </td>
           <td class="font-mono text-center">
             {{ $secondsToTimestamp(Math.max(0, chapter.end - chapter.start)) }}

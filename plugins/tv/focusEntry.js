@@ -10,21 +10,37 @@
  * Extracted from plugins/tv-navigation.js during v1.0.10 refactor.
  */
 
+import { isReaderOpen } from '@/utils/openReader'
 import { tvContext } from './context.js'
-import { isGridPage, scrollParentToReveal } from './scrollHelpers.js'
-import { restoreFromFingerprint } from './focusMemory.js'
-import { findPlayButton } from './selectors.js'
+import { isGridPage, scrollParentToReveal, findPageScrollContainer } from './scrollHelpers.js'
+import { restoreFromFingerprint, getPageKey } from './focusMemory.js'
+import { getActiveOverlay } from './overlayFocus.js'
+import { CARD_SELECTOR, findFullscreenPlayer, findPlayButton } from './selectors.js'
+import { takeCheckpoint, hasNavigatedSince, hasPressedKeySince, hasUserMovedSince, hasUserMovedSinceAction, isFocusLost, isTextField } from './userActivity.js'
 
+// Focus the player's play/pause button, unless focus is in the player already.
+export function focusFullscreenPlayer(player) {
+  if (player.contains(document.activeElement)) return
+  player.querySelector('.play-btn')?.focus({ preventScroll: true })
+}
+
+// Returns true once focus is settled, false when there is nothing to focus yet.
 export function focusFirstContentElement() {
+  // The fullscreen player covers the page, so the page must not get focus
+  const player = findFullscreenPlayer()
+  if (player) {
+    focusFullscreenPlayer(player)
+    return true
+  }
   // Try cards first (bookshelf pages)
-  const card = document.querySelector('[id^="book-card-"], [id^="series-card-"], [id^="collection-card-"], [id^="playlist-card-"], [id^="author-book-"], .author-card-wrapper')
+  const card = document.querySelector(CARD_SELECTOR)
   if (card) {
     card.focus({ preventScroll: true })
     // On grid pages, snap the first card to 10px from top immediately
     if (isGridPage()) {
       scrollParentToReveal(card)
     }
-    return true
+    return document.activeElement === card
   }
   // On author detail page or stats page, don't focus anything — let content
   // show at top. D-pad scrolling is handled in handleKeyDown.
@@ -88,8 +104,7 @@ export function focusFirstContentElement() {
 // which path wins the race.
 // Tracked in project_tv_playlist_play_button_regression.md
 export async function focusAfterPlayerClose() {
-  const currentPath = tvContext.store?.app?.router?.currentRoute?.fullPath || window.location.pathname
-  const saved = tvContext.pageFocusMemory[currentPath]
+  const saved = tvContext.pageFocusMemory[getPageKey(tvContext.store?.app?.router?.currentRoute)]
 
   // If we have a saved fingerprint for the current page, ALWAYS restore it.
   // Android TV's native focus engine aggressively re-focuses a "nearby" element
@@ -99,7 +114,8 @@ export async function focusAfterPlayerClose() {
   // certainly the native engine's recovery guess, not user intent.
   if (saved) {
     const restored = await restoreFromFingerprint(saved)
-    if (restored) return
+    // null: the user has already moved on, so leave focus where it is
+    if (restored !== false) return
   }
 
   // No saved fingerprint OR restore failed — only set focus if we genuinely
@@ -109,20 +125,56 @@ export async function focusAfterPlayerClose() {
   }
 }
 
+// Whether a poll that wants to place focus on the page has to give up, because
+// focus belongs to something on top of the page or the user has taken it.
+function isFocusTaken(checkpoint) {
+  if (getActiveOverlay() || findFullscreenPlayer() || isReaderOpen(tvContext.store)) return true
+  if (isTextField(document.activeElement)) return true
+  if (hasUserMovedSince(checkpoint)) return true
+  // Nothing has focus, but the user is scrolling through the page (logs, stats)
+  return hasPressedKeySince(checkpoint) && isFocusLost() && !isGridPage() && findPageScrollContainer()?.scrollTop > 0
+}
+
+// First-load poll. Keeps going across route changes: the app redirects while it
+// connects to the server, and the first page can take a while to fill.
+export function focusFirstContentOnLoad() {
+  const checkpoint = takeCheckpoint()
+  let attempts = 0
+  const pollForContent = setInterval(() => {
+    attempts++
+    if (isFocusTaken(checkpoint) || focusFirstContentElement() || attempts > 30) {
+      clearInterval(pollForContent)
+    }
+  }, 500)
+}
+
 // Re-focus helper — polls for first book card after content changes.
 // Was closure-scoped inside registerTvListeners; promoted to module scope
 // with state migrated to tvContext during v1.0.10 refactor.
-export function refocusAfterContentChange() {
+//
+// The content can arrive long after the key press that asked for it. If the user
+// has walked on in the meantime (along the tab bar, say) they stay where they are.
+//
+// keepFocusedCard: a server event can report new content while the user is
+// browsing. If they are on a card and it survives the change, they stay on it.
+export function refocusAfterContentChange({ keepFocusedCard = false } = {}) {
   if (tvContext.fingerprintRestoreActive) return
   // Clear any existing poll to prevent stacking
   clearTimeout(tvContext.refocusTimeoutId)
   clearInterval(tvContext.refocusIntervalId)
+  const checkpoint = takeCheckpoint()
+  const focusedCard = keepFocusedCard ? document.activeElement?.closest?.(CARD_SELECTOR) : null
+  const isDone = () => {
+    if (tvContext.fingerprintRestoreActive || hasNavigatedSince(checkpoint)) return true
+    if (isFocusTaken(checkpoint) || hasUserMovedSinceAction()) return true
+    return !!focusedCard && focusedCard.contains(document.activeElement)
+  }
   tvContext.refocusTimeoutId = setTimeout(() => {
-    if (tvContext.fingerprintRestoreActive) return
+    if (isDone()) return
     let attempts = 0
     tvContext.refocusIntervalId = setInterval(() => {
       attempts++
-      if (tvContext.fingerprintRestoreActive || focusFirstContentElement() || attempts > 10) {
+      if (isDone() || focusFirstContentElement() || attempts > 10) {
         clearInterval(tvContext.refocusIntervalId)
         tvContext.refocusIntervalId = null
       }

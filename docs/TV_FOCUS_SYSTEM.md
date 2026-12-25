@@ -14,13 +14,45 @@ The focus system has three core layers, plus a slim dispatcher and a listener/wa
 2. **Fingerprint Restore** (`plugins/tv/focusMemory.js`) — `getElementFingerprint()` / `restoreFromFingerprint()` save and restore focus position across router navigations (Back button).
 3. **Overlay Focus Trapping** (`plugins/tv/overlayFocus.js`) — `handleOverlayNavigation()` / `getActiveOverlay()` trap D-pad navigation inside modals and drawers, with a focus-history stack (`tvContext.focusHistory`) for open/close restore.
 
-The Nuxt plugin entry + the slim `handleKeyDown` dispatcher live in `plugins/tv/index.js`; router hooks, player/overlay watchers, the focus-out recovery handler, and the eventBus subscribers are all registered by `registerAllTvListeners()` in `plugins/tv/listeners.js`. Shared singleton state lives in `plugins/tv/context.js` (the `tvContext` object).
+The Nuxt plugin entry + the slim key dispatcher live in `plugins/tv/index.js`; router hooks, player/overlay watchers, the focus-out recovery handler, and the eventBus subscribers are all registered by `registerAllTvListeners()` in `plugins/tv/listeners.js`. Shared singleton state lives in `plugins/tv/context.js` (the `tvContext` object).
 
 All TV behavior is gated behind the `android-tv` CSS class on `<html>` (injected by `MainActivity.kt` at `WebViewClient.onPageStarted` via a Capacitor `WebViewListener`, with a `webView.post` backup and a ~5s JS-side poll in `plugins/tv/index.js` — the I2 race fix) or the `isAndroidTv` Vuex state.
 
 ### Spatial nav rect caching (I4, v1.0.11)
 
 `getBoundingClientRect()` forces a synchronous layout. The two finders in `spatialNav.js` previously called it once per candidate *inside* their `filter` and `sort` comparators — O(n log n) forced reflows on every D-pad press, measurable input lag on low-power TV hardware (Chromecast with Google TV, Fire TV Stick). As of the v1.0.11 bundle, each finder snapshots every candidate's rect once into an ephemeral per-call `Map` and reads from the Map thereafter (one reflow per focusable; the Map is per-keypress, so no invalidation is needed). `restoreFromFingerprint()` in `focusMemory.js` applies the same idea — it hoists the invariant scroll-container rect out of its non-unique-ID position-match loop.
+
+The rects are read before any computed style (`getFocusableRects()` in `visibility.js`): on a long page nearly everything is off screen, and the rect rules those elements out without a style read. All lookups made during one key press share one scan (`runWithPageScan()` in `spatialNav.js`). Lookups made from timers scan afresh.
+
+### Two key listeners
+
+An open ebook comes before both: `readerNav.js` takes every key while it is open (see *Ebook Reader* below).
+
+- `handleKeyDownCapture` runs in the capture phase, before any element's own key handler. With the fullscreen player open and focus outside it, it swallows arrows and Enter and puts focus on the player's `.play-btn`, so the covered page never reacts. It ignores the repeats of a held Enter (see *A held Enter* below). It also counts key presses (see *Who has the focus* below). Back is not touched, so it still closes the player.
+- `handleKeyDown` runs in the bubble phase and does the navigation. In a text field Left/Right (the caret) and Enter (submit, keyboard) are left to the browser, and so are Left/Right on a slider. Up/Down leave the field.
+
+### A held Enter
+
+A held button on a remote sends the key again and again. One press is one action: `handleKeyDownCapture` drops every repeated Enter (`event.repeat`), whether the control has its own Enter handler, is a plain button or sits in a modal. No component needs its own check for this on TV.
+
+- A control that should go on while Enter is held gets `data-tv-repeat`: plus and minus of the playback speed and the sleep timers, and the jump and chapter buttons of the player.
+- Text fields keep the browser's behavior.
+- Repeats count only while focus is still where Enter went down (`tvContext.enterTarget`, `repeatsWhileHeld()` in `userActivity.js`), so a held OK never presses a control that the ring has just moved to.
+
+Two components have a check of their own, because it also helps a hardware keyboard without the `android-tv` class: play/pause (`AudioPlayer.vue`) and the button of `ui/Dropdown.vue`.
+
+### Who has the focus: checkpoints
+
+Many focus moves happen on a timer: the refocus poll, the fingerprint restore, scroll-and-retry. Each takes a checkpoint when it starts (`takeCheckpoint()` in `userActivity.js`) and checks it before it acts. Any new timer that moves focus should do the same.
+
+| What happened since | Effect |
+|---|---|
+| The route changed | Every pending focus move of the old page stops |
+| The user pressed a key and is on a real element | The poll and the restore stop, focus stays where the user put it |
+| The user pressed a key but focus is on `<body>` | The poll and the restore go on: there is nothing to take away |
+| A modal, the drawer, the fullscreen player or the reader is open, or a text field has focus | The poll stops |
+| Content arrived late, but the user has pressed arrows since the Enter that asked for it | The poll does not start moving focus |
+| A server event reports new content while the user is on a card that is still there | The user stays on the card |
 
 ---
 
@@ -31,6 +63,8 @@ TV overlay/target detection uses dedicated `data-*` attributes rather than Tailw
 | Hook | Set on | Read by |
 |---|---|---|
 | `data-tv-overlay="side-drawer"` | side-drawer panel in `components/app/SideDrawer.vue` (bound to `show` — present only while open) | `findVisibleSideDrawer()` → `getActiveOverlay()` (`overlayFocus.js`) + drawer-open watcher (`listeners.js`) |
+| `data-tv-overlay="dropdown"` | the option list in `components/ui/Dropdown.vue` and `MultiSelect.vue` (present only while an option can have the focus) | `findOpenDropdown()` → `getActiveOverlay()` (`overlayFocus.js`) + the Back handler in `plugins/init.client.js` |
+| `data-tv-repeat` | controls that act repeatedly while Enter is held (plus/minus, player jumps) | `repeatsWhileHeld()` (`userActivity.js`) |
 | `data-tv-target="play-button"` | primary Play `<ui-btn>` on item / episode / playlist / collection detail pages | `findPlayButton()` → `focusFirstContentElement()` (`focusEntry.js`) + redirect handler (`listeners.js`) |
 | `data-tv-overlay="reader"` | root of `components/readers/Reader.vue` (rendered only while a book is open) | `readerNav.js` |
 | `data-tv-overlay="reader-toolbar"` | the reader's toolbar (bound to `showingToolbar` — present only while shown) | `readerNav.js`, `tv-focus.css` |
@@ -40,6 +74,18 @@ TV overlay/target detection uses dedicated `data-*` attributes rather than Tailw
 | `data-tv-selected` | the chosen option in `ToggleBtns.vue` and `components/modals/Dialog.vue` | `readerNav.js` |
 
 When adding a new overlay or primary action that TV nav must find, add the documented `data-*` attribute rather than relying on a styling class.
+
+### Page scroll containers
+
+A page can only be scrolled with the D-pad if its scroll container has an id listed in `pageScrollContainerIds` (`plugins/tv/scrollHelpers.js`). A new page whose content can be taller than the screen needs an id there.
+
+### Clickable elements
+
+Anything with `@click` that is not a button or a link needs `tabindex="0"` to work with a remote. Outside modals it also needs `@keydown.enter.prevent`. Inside modals the engine turns Enter into a click, unless the element's own Enter handler has already handled the event (`event.defaultPrevented`).
+
+A back arrow inside a modal also gets `data-tv-target="modal-back"`, so that it can be reached but is never the first control to get focus.
+
+`ui/Checkbox.vue` is an invisible `<input type="checkbox">` inside a drawn box. The engine lets it take focus although its opacity is 0, switches it on Enter, and `tv-focus.css` puts the ring on the box. A checkbox inside a row with `tabindex="0"` is not a stop of its own.
 
 ---
 
@@ -52,13 +98,15 @@ The runtime override pipeline:
 - `pages/settings.vue` renders a TV-only "TV Settings" section hosting `components/ui/TvFocusColorPicker.vue` (7 curated presets, default `#1ad691`).
 - Selection dispatches `user/updateUserSettings` with `{ tvFocusColor }`, which persists via `$localStore.setUserSettings` and emits `user-settings` on `$eventBus`.
 - The preset allowlist (`VALID_TV_FOCUS_HEXES`) and the `applyTvFocusColor(value, store)` helper live in `plugins/tv/focusColor.js`. The helper writes the chosen hex into `--tv-focus-color` on `<html>`; a stored value not in the allowlist self-heals back to the `#1ad691` default (it dispatches a corrective `user/updateUserSettings`).
-- `registerEventBusSubscribers()` — one of the five registrations orchestrated by `registerAllTvListeners()` in `plugins/tv/listeners.js` — does an initial `applyTvFocusColor(store.state.user?.settings?.tvFocusColor, store)` (covering the case where `loadUserSettings` finishes before TV-nav init runs), then subscribes to the `user-settings` event and re-applies on every later change.
+- `registerEventBusSubscribers()` — one of the registrations orchestrated by `registerAllTvListeners()` in `plugins/tv/listeners.js` — does an initial `applyTvFocusColor(store.state.user?.settings?.tvFocusColor, store)` (covering the case where `loadUserSettings` finishes before TV-nav init runs), then subscribes to the `user-settings` event and re-applies on every later change.
 
 ---
 
 ## Fingerprint Restore — Navigation Matrix
 
 When the user navigates between pages, the system saves a "fingerprint" of the focused element (ID, structural path, scroll position, bounding rect) and restores it on Back navigation.
+
+A page is remembered under the URL the browser shows, query included (`getPageKey()`). `LazyBookshelf` writes the sort and filter into the URL with `history.replaceState`, which vue-router does not see, so `route.fullPath` would not match on Back.
 
 ### Lookup Methods
 
@@ -104,7 +152,7 @@ Scroll position is restored **synchronously before each element lookup attempt**
 ensureScroll() → element lookup → isVisible() check → focus or retry
 ```
 
-The function retries up to 12 times (250ms fast-poll, then 500ms slow-poll) to handle slow-loading content and virtualizer re-renders.
+The function retries up to 12 times (250ms fast-poll, then 500ms slow-poll) to handle slow-loading content and virtualizer re-renders. It stops as soon as the user leaves the page or moves focus, and then resolves to `null` so that the caller leaves focus alone.
 
 ### Virtualizer Considerations
 
@@ -115,18 +163,25 @@ Grid pages (Library, Series, Collections, Playlists) use a virtualizer that only
 3. First lookup attempt may fail (card not rendered yet)
 4. Retry at 250ms succeeds after virtualizer renders
 
-During rapid vertical scrolling, the virtualizer `el.remove()`s the currently focused card, which drops focus to `<body>` — and the **native Android-TV focus engine then re-homes focus to an edge column** (deterministically the last). This slips past the JS recovery: the focus-out handler only acts when focus falls to `<body>`, but the engine parks focus on a real, wrong-column card. Reading the column from live `activeElement` therefore drifts to that edge column. Column stability is maintained structurally instead (next section); `lastFocusRect` now only feeds the legacy geometric `findVerticalTarget` fallback.
+During rapid vertical scrolling, the virtualizer could `el.remove()` the currently focused card, which drops focus to `<body>` — and the **native Android-TV focus engine then re-homes focus to an edge column** (deterministically the last). This slips past the JS recovery: the focus-out handler only acts when focus falls to `<body>`, but the engine parks focus on a real, wrong-column card. Reading the column from live `activeElement` therefore drifts to that edge column. Column stability is maintained structurally instead (next section); `lastFocusRect` now only feeds the legacy geometric `findVerticalTarget` fallback.
 
 ### Column stability during fast scroll (native focus engine)
 
 Shelf-grid cards encode their position in their id (`book-card-42` → absolute index 42; column = `index % itemsPerRow`), so vertical nav does not trust live geometry:
 
-- **Intended column** (`tvContext.gridIntendedCol`) — the user's chosen column, set **only** on Left/Right + first focus, never from live focus, so a native hijack can't corrupt it. `gridItemsPerRow` is read off the in-view shelf's card count (monotonic max).
-- **Vertical nav** (`findShelfVerticalTarget` in `spatialNav.js`, tried before the geometric finder in `gridNav.js`) takes the **row** from where focus actually is but re-asserts the **intended column**: target = `(row ± 1) × itemsPerRow + intendedCol`, focused by id — so a hijack to the last column is undone on the next keypress.
+- **Intended column** (`tvContext.gridIntendedCol`) — the user's chosen column, set **only** on Left/Right and on entering the grid from the toolbar or tab bar, never from live focus, so a native hijack can't corrupt it. `gridItemsPerRow` is the card count of the fullest mounted shelf (monotonic max), because the row in focus can be a short last row.
+- **Vertical nav** (`findShelfVerticalTarget` in `spatialNav.js`, tried before the geometric finder in `gridNav.js`) takes the **row** from where focus actually is but re-asserts the **intended column**: target = `(row ± 1) × itemsPerRow + intendedCol`, focused by id — so a hijack to the last column is undone on the next keypress. When focus fell to `<body>` the last remembered card stands in. When focus is on the toolbar or tab bar the move starts there, by geometry.
+- **List view** is a grid with one card per row. Up/Down always land on the card, never on the play button inside it; Right goes to the play button and Left back to the card.
+- **One guard timer** — `verticalNavInProgress` keeps the focus-out recovery quiet while the virtualizer re-attaches cards. Every Up/Down restarts the same timer (`verticalNavTimeoutId`), so an earlier press can't end the guard of a later one.
+- **No card is taken off the page while it has focus.** `mountEntityCard()` (`mixins/bookshelfCardsHelpers.js`) leaves a card alone that is on its shelf already. It used to append it again, which removes and re-inserts the element and drops the focus. Only series, collection and playlist cards were affected, because the virtualizer removes book cards when they scroll out of view.
+- **Focus never runs out of rows.** `LazyBookshelf` mounts only the rows on screen, and it hears about a scroll at most once per drawn frame. The row above the focused one is never mounted, because a focused card sits at the top of the container, just past the edge of the row above. The row below can be missing when a held key on a slow TV sends several presses per frame. `mountShelfCard()` (`spatialNav.js`) brings the edge of the target row into view and dispatches the scroll event itself, so the card exists before focus moves. One key event is one row, in both directions, and nothing is left to run after the key is released.
+- **A held Up stops at the first row.** Repeats (`event.repeat`) do not leave the grid. Going on to the toolbar or tab bar takes a fresh press.
+- **Last resort** — if the focused card is gone for good, the visible card nearest to where it was takes the focus (`focusNearestCard()` in `gridNav.js`).
+- **Opening a book card whose data has not arrived yet does nothing**, by tap or with Enter (`clickCard()` in the card). It used to open `/item/undefined`, which ends on Home.
 - **Resting correction** — a `focusin` watcher in `listeners.js` re-asserts the intended column every 100 ms for ~2 s after a hijack, out-persisting the engine. Each tick no-ops once focus is already correct, only runs at rest (the keydown re-assert owns the column mid-scroll), and is time-boxed by `tvContext.lastVerticalNavAt` so it never overrides a deliberate first-card reset.
 - The geometric `findVerticalTarget` fallback (grid-exit ArrowUp → toolbar, non-shelf Authors flex-grid) **must not write `gridIntendedCol`** — doing so poisoned the intended column with the engine's hijacked column, which was the original bug.
 
-All grid state (`gridIntendedCol`, `lastGridIndex`, `lastGridPrefix`, `gridItemsPerRow`, `lastVerticalNavAt`, `gridCorrectionInterval`/`Until`) lives on `tvContext` and resets on route change.
+All grid state (`gridIntendedCol`, `lastGridIndex`, `lastGridPrefix`, `gridItemsPerRow`, `lastVerticalNavAt`, `gridCorrectionInterval`/`Until`) lives on `tvContext` and resets on route change and when the user switches between grid and list view (`resetGridMemory()`).
 
 ---
 
@@ -141,12 +196,31 @@ When a modal or drawer opens, the currently focused element is pushed to `focusH
 | Book/episode ellipsis (⋮) | More menu modal | Save focus, focus first modal option | Pop focus history, restore to ellipsis |
 | Library selector | Library list modal | Save focus, focus first library item | Pop focus history, restore to selector |
 | Hamburger menu (☰) | Side drawer (Vuex) | Save focus, focus first drawer item | Pop focus history, restore to hamburger |
-| Sleep timer / Chapters | Modal | Save focus, focus first option | Pop focus history, restore to player button |
+| Sleep timer / Chapters | Modal | Save focus, focus first option | Pop focus history, restore to player button. If that button is gone (the moon icon turns into the timer), focus the player's play button |
 | More Info (from ellipsis) | Modal → Modal transition | Debounced — keeps original focus saved | Pop returns to original ellipsis, not intermediate modal |
 
 ### Modal Transitions
 
 When one modal closes and another opens in quick succession (e.g., ellipsis → More Info), a debounce timer prevents the focus history from being corrupted. The original pre-modal element is preserved.
+
+When both happen in the same tick (More menu → Add to Playlist), the second modal can open before the first one closes. `mixins/modalState.js` therefore keeps track of every open modal: `isModalOpen` and the `modal-open` class are cleared only when the last one closes. If another modal is still open, it emits `modal-swapped` on the event bus, and the engine focuses the first item of that modal.
+
+### Inside an Open Overlay
+
+- When the focused control goes away (a list is replaced by a form) or is disabled, `recoverFocusInOverlay()` finds a new place at once: the neighbor of a disabled control, otherwise the first text field, otherwise the first control that is not a back arrow.
+- An overlay without any control in it (More Info) scrolls with Up/Down.
+
+### Dropdown Lists
+
+An open dropdown is an overlay: the engine keeps Up/Down inside the list and turns Enter into a click. The component moves the focus itself, only when `isAndroidTv` is set: into the list when it opens, back to the button when it closes. Back emits `close-dropdown` before anything else is closed.
+
+`MultiSelect` opens its list when its text field gets focus, so there OK stays with the field (typing, keyboard). Down goes into the list, Enter switches an option on or off, Back returns to the field with the list closed.
+
+### Focus-out Recovery
+
+When the focused element disappears or is disabled, `registerFocusOutHandler()` finds it a new place after 200 ms: the player if it is fullscreen, else the page's Play button, else the first content element. A Play button that is disabled because playback is starting is waited for. The recovery stays out of the way while an overlay is open or has just closed, because the overlay watchers restore focus themselves.
+
+If focus is on `<body>` anyway, Up/Down on Home and on detail pages focus the visible control closest to where focus was lost (`findNearestControl()`).
 
 ---
 
@@ -169,7 +243,7 @@ The innermost open layer gets the key. `currentLayer()` works it out from the st
 
 Page and toolbar actions are sent to `Reader.vue` as `ebook-remote` events on `$eventBus` (`next`, `prev`, `show-toolbar`, `hide-toolbar`). Back arrives through Capacitor's `backButton` in `init.client.js`, which emits `close-modal` or `close-ebook`; on TV, `Reader.vue` answers `close-ebook` by closing the toolbar first if it is open.
 
-Held keys: a held Enter acts once, so opening the toolbar does not go on to press its close button, and closing the book does not press Read again. A held Left/Right turns one page per 300 ms.
+Held keys: the general rule in `index.js` never sees a key while a book is open, so the reader has its own, with the same result: a held Enter acts once. Opening the toolbar does not go on to press its close button. The reader also drops the repeats of whichever key was held as the book closed, arrows included, so closing does not press Read again or move focus on the page. A held Left/Right turns one page per 300 ms.
 
 ### Focus
 
@@ -279,11 +353,11 @@ backButton handler:
 
 `isVisible(el)` is used throughout the focus system to filter focusable elements. It checks:
 
-1. `display !== 'none'`, `visibility !== 'hidden'`, `opacity !== '0'`
-2. Bounding rect width and height > 0
-3. Element is within the viewport bounds (not off-screen)
+1. Bounding rect width and height > 0
+2. Element is within the viewport bounds (not off-screen)
+3. `display !== 'none'`, `visibility !== 'hidden'`, `opacity !== '0'`
 
-The viewport check (step 3) is critical for preventing the side drawer's Disconnect button (translated off-screen via CSS transform) from being included in D-pad navigation targets. This check must NOT be weakened — instead, fix timing issues that cause legitimate elements to be temporarily off-screen (see Scroll Restore Timing above).
+The viewport check (step 2) is critical for preventing the side drawer's Disconnect button (translated off-screen via CSS transform) from being included in D-pad navigation targets. This check must NOT be weakened — instead, fix timing issues that cause legitimate elements to be temporarily off-screen (see Scroll Restore Timing above).
 
 ---
 

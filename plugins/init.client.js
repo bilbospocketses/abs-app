@@ -301,6 +301,11 @@ export default ({ store, app }, inject) => {
 
   // Android only
   App.addListener('backButton', async ({ canGoBack }) => {
+    // On Android TV an open dropdown list has the focus, so Back closes it first
+    if (document.querySelector('.android-tv [data-tv-overlay="dropdown"]')) {
+      eventBus.$emit('close-dropdown')
+      return
+    }
     if (store.state.showSideDrawer) {
       store.commit('setShowSideDrawer', false)
       return
