@@ -19,7 +19,7 @@
     <div class="flex items-center py-4 px-2">
       <ui-checkbox v-model="podcast.autoDownloadEpisodes" :label="$strings.LabelAutoDownloadEpisodes" checkbox-bg="primary" border-color="gray-600" label-class="pl-2 text-sm font-semibold" />
       <div class="flex-grow" />
-      <ui-btn color="success" @click="submit" @keydown.native.enter="$event.repeat && $event.preventDefault()">{{ $strings.ButtonSubmit }}</ui-btn>
+      <ui-btn color="success" @click="submit">{{ $strings.ButtonSubmit }}</ui-btn>
     </div>
   </div>
 </template>
@@ -116,6 +116,8 @@ export default {
       this.fullPath = Path.join(this.selectedFolderPath, this.$sanitizeFilename(this.podcast.title))
     },
     submit() {
+      if (this._processing) return
+
       const podcastPayload = {
         path: this.fullPath,
         folderId: this.selectedFolderId,
