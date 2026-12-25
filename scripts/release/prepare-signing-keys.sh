@@ -35,7 +35,7 @@ apksigner="$(build_tool apksigner)" || exit 1
 actual="$(keystore_cert "$old_keystore" "$old_password" "$old_alias")" || exit 1
 [ "$actual" = "$old_cert" ] ||
   die "the old keystore's certificate is $actual, not $old_cert, so it did not sign today's releases"
-refuse_second_key "$(dirname "${BASH_SOURCE[0]}")/certificates.env" "$old_cert"
+refuse_second_key "$(dirname "${BASH_SOURCE[0]}")/certificates.env" "$old_cert" 'Keep its backup (docs/RELEASING.md)'
 
 umask 077
 mkdir "$out"

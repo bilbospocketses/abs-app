@@ -2,7 +2,7 @@
 # Tests for the release scripts, with throwaway keys and stand-ins for gh, the KDE wallet and the backup disk.
 # No network, no secrets.
 #   ANDROID_HOME=... [JAVA_HOME=...] run-tests.sh NEW_WORK_DIR
-# The work directory is left behind, to look into a failure.
+# The work directory is left behind, to look into a failure. A second run on the same computer waits for the first.
 # shellcheck disable=SC2016 # stand-ins and test children expand these, not this script
 # shellcheck disable=SC2015 # "A && B || C" is meant: C reports when either A or B fails
 # shellcheck disable=SC2329 # some functions are there for the scripts under test to find, or to ignore
@@ -11,10 +11,11 @@ set -uo pipefail
 scripts="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 . "$scripts/lib.sh"
 . "$scripts/tests/common.sh"
-EXPECTED_CASES=319
+EXPECTED_CASES=325
 
 work="$1"
 [ -n "$work" ] || die 'usage: run-tests.sh NEW_WORK_DIR'
+take_turn "$TURN_FILE"
 mkdir "$work" || exit 1
 trap 'gpgconf --homedir "$work" --kill all >/dev/null 2>&1' EXIT
 export TMPDIR="$work/tmp"
@@ -870,7 +871,8 @@ pinned_setup() {
   "$work/pinned/setup-signing.sh" --old-keystore "$work/old/debug.keystore" --old-password-file "$work/old/password" \
     --backup "${1:-$disk/local/pinned.tar.gpg}" --slug o/r
 }
-refuses 'a setup is refused once a release key is pinned' 'a release key already exists' without_memory pinned_setup
+refuses 'a setup is refused once a release key is pinned, and names the only copy of that key' \
+  'so the backup is the only copy of that key: keep it. GitHub gets the key again from it' without_memory pinned_setup
 no_second_key() {
   ! command grep -qE '(-genkeypair|gh secret set|gh api -X|gh variable set)' "$work/argv.log" && nothing_left && [ ! -e "$disk/local/pinned.tar.gpg" ]
 }
@@ -881,6 +883,29 @@ accepts 'the pinned key itself can be stored' pinned_secrets "$work/keys"
 (cd "$work/other-keys" && sha256sum "${KEY_FILES[@]}" >backup-verified)
 refuses 'another key is not' 'certificates.env names' without_memory pinned_secrets "$work/other-keys"
 accepts 'and nothing on GitHub changes' no_second_key
+empty_github
+pinned_prepare() {
+  "$work/pinned/prepare-signing-keys.sh" --old-keystore "$work/old/debug.keystore" --old-password-file "$work/old/password" \
+    --out "$XDG_RUNTIME_DIR/pinned-keys"
+}
+refuses 'no key is made without the setup either' 'a release key already exists' pinned_prepare
+cp "$work/output" "$work/refused.output"
+says_nothing_of_github() { [ -s "$work/refused.output" ] && ! command grep -i -e github -e 'only copy' "$work/refused.output"; }
+accepts 'and as that did not ask GitHub, it does not say who has the key' says_nothing_of_github
+
+# These tests must go on working once the repo names the real release key, or no release tag would get past them.
+pinned_repo="$work/pinned-repo" made_up="$(printf 'f%.0s' {1..64})"
+copy_of_pinned_repo() {
+  (
+    cp -r "$scripts" "$pinned_repo"
+    sed -i "s/^NEW_CERT_SHA256=.*/NEW_CERT_SHA256=$made_up/" "$pinned_repo/certificates.env"
+    command grep -qx "NEW_CERT_SHA256=$made_up" "$pinned_repo/certificates.env" || die 'the made-up certificate is not there'
+    copy_scripts "$pinned_repo" "$work/pinned-copy" "$kernel"
+    [ "$(command grep '_CERT_SHA256=' "$work/pinned-copy/certificates.env")" = "OLD_CERT_SHA256=$real_cert"$'\n''NEW_CERT_SHA256=' ]
+  )
+}
+accepts 'when the repo names a release key, the copy these tests run does not' copy_of_pinned_repo
+accepts 'and takes the throwaway keys' "$work/pinned-copy/set-github-secrets.sh" --dir "$work/keys" --slug o/r
 empty_github
 
 # Without a session that really cannot swap, the setup stops before it makes any key.
@@ -1020,6 +1045,52 @@ stops_on_request() {
 }
 accepts 'a service ends on request' stops_on_request
 accepts 'and is gone' gone 98766
+
+echo '== one run at a time'
+# This run has the turn, so another one says that it waits, and starts nothing.
+second_run_waits() {
+  local pid status=0
+  "$scripts/tests/run-tests.sh" "$work/second-run" >"$work/second-run.log" 2>&1 &
+  pid=$!
+  until command grep -q 'This one waits' "$work/second-run.log"; do
+    if ! kill -0 "$pid" 2>/dev/null || [ -e "$work/second-run" ]; then
+      echo 'it did not wait'
+      status=1
+      break
+    fi
+    sleep 0.1
+  done
+  kill "$pid"
+  wait "$pid"
+  cat "$work/second-run.log"
+  [ "$status" -eq 0 ] && [ ! -e "$work/second-run" ]
+}
+accepts 'a second run waits for this one, says so and starts nothing' second_run_waits
+turn_passes_on() {
+  local first second turns="$work/turns"
+  mkdir "$turns" || return 1
+  # timing: allow -- the program that is left running never ends by itself; the test ends it, nothing waits for its time
+  bash -c '. "$0/lib.sh"; . "$0/tests/common.sh"; take_turn "$1"; sleep "98769.$2" & echo up; wait "$!"' \
+    "$here" "$turns/lock" "$run_id" >"$turns/first" 2>&1 &
+  first=$!
+  until command grep -q up "$turns/first"; do
+    kill -0 "$first" 2>/dev/null || { cat "$turns/first"; return 1; }
+    sleep 0.1
+  done
+  supervise -- bash -c '. "$0/lib.sh"; . "$0/tests/common.sh"; take_turn "$1"; echo "my turn"' "$here" "$turns/lock" >"$turns/second" 2>&1 &
+  second=$!
+  until command grep -q 'This one waits' "$turns/second"; do
+    kill -0 "$second" 2>/dev/null || { cat "$turns/second"; return 1; }
+    sleep 0.1
+  done
+  ! command grep 'my turn' "$turns/second" || return 1
+  kill -KILL "$first"
+  wait "$first"
+  wait "$second" || { cat "$turns/second"; return 1; }
+  command grep 'my turn' "$turns/second" && ! gone 98769
+}
+accepts 'a run that is killed lets the next one go, whatever it left running' turn_passes_on
+pkill -KILL -f -- "sleep 98769\.$run_id\$"
 
 echo '== emulator test script, with a stand-in SDK'
 sdk="$work/sdk-$run_id"

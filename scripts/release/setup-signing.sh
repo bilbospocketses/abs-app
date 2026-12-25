@@ -26,10 +26,11 @@ gh api "repos/$slug" >/dev/null || die "GitHub does not let you read $slug; chec
 stored="$(stored_key "$slug")" || exit 1
 [ "$stored" = none ] || die 'GitHub already has a signing key, perhaps its last copy, and a new setup would replace it.
 If a setup stopped before its end, finish that one from its backup (docs/RELEASING.md)'
-refuse_second_key "$here/certificates.env" "$old_cert"
+refuse_second_key "$here/certificates.env" "$old_cert" "GitHub has no signing key for $slug,
+so the backup is the only copy of that key: keep it. GitHub gets the key again from it (docs/RELEASING.md)"
 # Last, because while a key is in use, its backup may be the only copy that can be read: then only the reasons above count.
 [ ! -e "$backup" ] || die "$backup already exists; a backup is never overwritten.
-If a setup stopped after writing it, finish that one from this backup (docs/RELEASING.md).
+If a setup stopped later, at GitHub, finish that one from this backup (docs/RELEASING.md).
 If it said the backup is not proven, run the setup again with another name for --backup, and leave this file and its
 .certificates.env where they are until the new setup has said it is done."
 
