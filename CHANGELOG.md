@@ -10,7 +10,7 @@ Entries below are quoted from `docs/PR_DESCRIPTION.md` where that file has a per
 
 ### Fixed
 
-- **fix: each saved server keeps its own login** — with more than one server saved, renewing an expired login could mix up two servers, for example when you resumed a downloaded book from a server you were not connected to, or switched servers at that moment. Logins are now renewed for the server that asked, and a brief network problem no longer signs you out: that happens only when the server refuses the login. Uses upstream's newer renewal code. (`ApiHandler.kt`, `plugins/db.js`)
+- **fix: each saved server keeps its own login** — on TVs, phones and tablets. With more than one server saved, renewing an expired login could mix up two servers: the app could jump back to the server you had just left, sign you out of the one you had just picked, or use one server's login for the other. This happened when you switched servers, signed out or picked another server in the list at that moment, or resumed a downloaded book from a server you were not connected to. A login is now renewed and saved only for the server it belongs to. A dropped connection, a server error or a single failed request no longer signs you out: that happens only when the server refuses the login. Uses upstream's newer renewal code. (`ApiHandler.kt`, `AbsDatabase.kt`, `AbsDatabase.swift`, `Database.swift`, `plugins/nativeHttp.js`, `plugins/axios.js`, `plugins/db.js`, `store/user.js`, `ServerConnectForm.vue`, `layouts/default.vue`, `PdfReader.vue`)
 
 ### Changed
 

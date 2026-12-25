@@ -155,6 +155,7 @@ export default {
       }
 
       AbsLogger.info({ tag: 'default', message: `attemptConnection: Got server config, attempt authorize (${serverConfig.name})` })
+      this.$nativeHttp.signingInTo = serverConfig
 
       const nativeHttpOptions = {
         headers: {
@@ -168,7 +169,8 @@ export default {
         return false
       })
 
-      if (!authRes) {
+      // The user may have signed in to another server or signed out in the meantime
+      if (!authRes || this.$nativeHttp.signingInTo !== serverConfig) {
         this.attemptingConnection = false
         return
       }
@@ -188,9 +190,7 @@ export default {
           this.$router.push(`/connect?error=oldAuthToken&serverConnectionConfigId=${serverConfig.id}`)
           return
         }
-
-        // Token may have been refreshed during the authorize call so refetch from store
-        serverConfig.token = this.$store.getters['user/getToken'] || serverConfig.token
+        // If the token was refreshed during the authorize call then nativeHttp.js updated it in serverConfig
       }
 
       // Set library - Use last library if set and available fallback to default user library
@@ -202,6 +202,10 @@ export default {
       }
       serverConfig.version = serverSettings.version
       const serverConnectionConfig = await this.$db.setServerConnectionConfig(serverConfig)
+      if (this.$nativeHttp.signingInTo !== serverConfig) {
+        this.attemptingConnection = false
+        return
+      }
 
       this.$store.commit('user/setUser', user)
       this.$store.commit('user/setAccessToken', serverConnectionConfig.token)

@@ -169,40 +169,18 @@ export default {
       this.page++
       this.updateProgress()
     },
-    async handleRefreshFailure() {
-      try {
-        console.log('[PdfReader] Handling refresh failure - logging out user')
-
-        const serverConnectionConfigId = this.$store.getters['user/getServerConnectionConfigId']
-
-        // Clear store
-        await this.$store.dispatch('user/logout')
-
-        if (serverConnectionConfigId) {
-          // Clear refresh token for server connection config
-          await this.$db.clearRefreshToken(serverConnectionConfigId)
-        }
-
-        if (window.location.pathname !== '/connect') {
-          window.location.href = '/connect?error=refreshTokenFailed&serverConnectionConfigId=' + serverConnectionConfigId
-        }
-      } catch (error) {
-        console.error('[PdfReader] Failed to handle refresh failure:', error)
-      }
-    },
     async refreshToken() {
       if (this.isRefreshing) return
       this.isRefreshing = true
       // Cannot use axios with this pdf reader so we need to handle the refresh separately
       // Should work on migrating to a different pdf reader in the future
-      const newAccessToken = await this.$store.dispatch('user/refreshToken').catch((error) => {
-        console.error('Failed to refresh token', error)
-        return null
-      })
-      if (!newAccessToken) {
-        this.handleRefreshFailure()
-        return
-      }
+      const serverConnectionConfigId = this.$store.getters['user/getServerConnectionConfigId']
+      const newAccessToken = await this.$store.dispatch('user/refreshToken')
+      this.isRefreshing = false
+      if (!newAccessToken) return
+
+      // The user may have switched servers in the meantime
+      if (this.$store.getters['user/getServerConnectionConfigId'] !== serverConnectionConfigId) return
 
       // Force Vue to re-render the PDF component by creating a new object
       this.pdfDocInitParams = {
@@ -211,7 +189,6 @@ export default {
           Authorization: `Bearer ${newAccessToken}`
         }
       }
-      this.isRefreshing = false
     },
     async error(err) {
       if (err && err.status === 401) {
