@@ -26,6 +26,7 @@ import java.io.IOException
 import java.util.*
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.GlobalScope
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -55,6 +56,11 @@ class DownloadItemManager(
   private val currentDownloadItemParts: MutableList<DownloadItemPart> =
           mutableListOf() // Item parts currently being downloaded
   private var isDownloading: Boolean = false // True while the watcher runs
+  // Downloads the user asked for, until the server has sent the item. Each with the job that ends it
+  // if no answer comes at all.
+  private val requests = mutableMapOf<String, Job>()
+  private val isIdle
+    get() = downloadItemQueue.isEmpty() && requests.isEmpty()
 
   /** Set by the activity in use, null while there is none. */
   @Volatile var clientEventEmitter: DownloadEventEmitter? = null
@@ -71,6 +77,8 @@ class DownloadItemManager(
   }
 
   companion object {
+    private const val REQUEST_LIMIT_MS = 120_000L
+
     // One for the whole process, because a download can outlive the activity that started it. It
     // holds the application context only, never an activity.
     private var instance: DownloadItemManager? = null
@@ -83,13 +91,38 @@ class DownloadItemManager(
       return DownloadItemManager(downloadManager, FolderScanner(appContext), appContext).also { instance = it }
     }
 
-    /** True while any item is queued, downloading, moving or being scanned. */
+    /** True while any item is requested, queued, downloading, moving or being scanned. */
     val hasPendingDownloads
-      get() = instance?.let { synchronized(it.lock) { it.downloadItemQueue.isNotEmpty() } } ?: false
+      get() = instance?.let { synchronized(it.lock) { !it.isIdle } } ?: false
   }
 
-  fun isQueued(downloadItemId: String): Boolean =
-          synchronized(lock) { downloadItemQueue.any { it.id == downloadItemId } }
+  /**
+   * Counts a download from the moment the user asks for it, so that the app does not close before
+   * the server has sent the item. [endRequest] must follow. False if it is already requested or queued.
+   */
+  fun startRequest(downloadItemId: String): Boolean =
+          synchronized(lock) {
+            if (downloadItemId in requests || downloadItemQueue.any { it.id == downloadItemId }) {
+              return false
+            }
+            requests[downloadItemId] =
+                    GlobalScope.launch(Dispatchers.IO) {
+                      delay(REQUEST_LIMIT_MS)
+                      endRequest(downloadItemId)
+                    }
+            true
+          }
+
+  /** The request was answered or has failed. From here on only an item in the queue counts. */
+  fun endRequest(downloadItemId: String) {
+    val wasLast =
+            synchronized(lock) {
+              val limit = requests.remove(downloadItemId) ?: return // Already ended
+              limit.cancel()
+              isIdle
+            }
+    if (wasLast) GlobalScope.launch(Dispatchers.Main) { MainActivity.onDownloadsFinished(context) }
+  }
 
   /** Runs a step that may fail without ending the download. */
   private inline fun attempt(step: String, action: () -> Unit) {
@@ -222,7 +255,9 @@ class DownloadItemManager(
 
   /** Starts an external download. */
   private fun startExternalDownload(downloadItemPart: DownloadItemPart) {
-    File(downloadItemPart.destinationUri.path!!).delete() // Left over from an earlier download
+    val file = File(downloadItemPart.destinationUri.path!!)
+    file.parentFile?.mkdirs()
+    file.delete() // Left over from an earlier download
     val dlRequest = downloadItemPart.getDownloadRequest(getServerUrl(downloadItemPart))
     val downloadId = downloadManager.enqueue(dlRequest)
     downloadItemPart.downloadId = downloadId
@@ -361,7 +396,6 @@ class DownloadItemManager(
 
               override fun onCompleted(result: Any) {
                 Log.d(tag, "DOWNLOAD: FILE MOVE COMPLETED")
-                var hasItsName = false // The scan finds the file by its name
                 attempt("Renaming the moved file") {
                   val resultDocFile = result as DocumentFile
                   Log.d(
@@ -371,19 +405,14 @@ class DownloadItemManager(
 
                   // Rename to fix appended .mp3 on m4b/m4a files
                   //  REF: https://github.com/anggrayudi/SimpleStorage/issues/94
-                  val docNameLowerCase = resultDocFile.name?.lowercase(Locale.getDefault()) ?: ""
-                  hasItsName =
-                          if (docNameLowerCase.endsWith(".m4b.mp3") ||
-                                          docNameLowerCase.endsWith(".m4a.mp3")
-                          ) {
-                            resultDocFile.renameTo(downloadItemPart.filename)
-                          } else {
-                            true
-                          }
+                  // The scan finds a file by its name. One that still has another name is missing.
+                  if (resultDocFile.name != downloadItemPart.filename) {
+                    resultDocFile.renameTo(downloadItemPart.filename)
+                  }
                 }
 
                 downloadItemPart.moved = true
-                finishPart(downloadItemPart, !hasItsName)
+                finishPart(downloadItemPart)
               }
             }
 
@@ -466,6 +495,13 @@ class DownloadItemManager(
         }
       }
 
+      attempt("Removing the temp folder") {
+        // What is still there belongs to a part that failed. Only an empty folder can be deleted.
+        val tempFiles = downloadItem.downloadItemParts.map { File(it.destinationUri.path!!) }
+        tempFiles.forEach { it.delete() }
+        tempFiles.map { it.parentFile }.distinct().forEach { it?.delete() }
+      }
+
       launch(Dispatchers.Main) {
         attempt("Sending the event") { clientEventEmitter?.onDownloadItemComplete(jsobj) }
         attempt("Removing the download item") {
@@ -473,7 +509,7 @@ class DownloadItemManager(
         }
         val wasLast =
                 synchronized(lock) {
-                  downloadItemQueue.remove(downloadItem) && downloadItemQueue.isEmpty()
+                  downloadItemQueue.remove(downloadItem) && isIdle
                 }
         if (wasLast) MainActivity.onDownloadsFinished(context)
       }

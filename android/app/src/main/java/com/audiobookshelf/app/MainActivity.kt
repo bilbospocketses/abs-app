@@ -45,6 +45,7 @@ class MainActivity : BridgeActivity() {
     /** Closes the app on Android TV if it only stayed open to finish its downloads. */
     fun onDownloadsFinished(context: Context) {
       if (!DeviceManager.isAndroidTV(context) || startedActivities > 0 || isWaitingOnOpenedActivity) return
+      if (DownloadItemManager.hasPendingDownloads) return // One was added just now
       val activity = current
       if (activity != null) {
         activity.closeApp()

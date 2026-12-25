@@ -7,6 +7,7 @@ import androidx.documentfile.provider.DocumentFile
 import com.anggrayudi.storage.file.*
 import com.audiobookshelf.app.data.*
 import com.audiobookshelf.app.models.DownloadItem
+import com.audiobookshelf.app.models.DownloadItemPart
 import com.fasterxml.jackson.core.json.JsonReadFeature
 import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
 import java.io.File
@@ -26,10 +27,29 @@ class FolderScanner(var ctx: Context) {
     return "local_" + DeviceManager.getBase64Id(mediaItemId)
   }
 
+  /**
+   * Without all of its audio and ebook files the download has failed: nothing is added, and what an
+   * earlier download saved stays as it is. Only the cover may be missing.
+   */
+  private fun hasAllFiles(
+          downloadItem: DownloadItem,
+          isThere: (DownloadItemPart) -> Boolean
+  ): Boolean {
+    val lostPart =
+            downloadItem.downloadItemParts.find {
+              (it.audioTrack != null || it.ebookFile != null) && (it.failed || !isThere(it))
+            }
+                    ?: return true
+    Log.e(tag, "Not adding ${downloadItem.itemTitle}, ${lostPart.filename} failed or is missing")
+    return false
+  }
+
   private fun scanInternalDownloadItem(
           downloadItem: DownloadItem,
           cb: (DownloadItemScanResult?) -> Unit
   ) {
+    if (!hasAllFiles(downloadItem) { File(it.finalDestinationPath).exists() }) return cb(null)
+
     val localLibraryItemId = "local_${downloadItem.libraryItemId}"
 
     var localEpisodeId: String? = null
@@ -281,17 +301,6 @@ class FolderScanner(var ctx: Context) {
 
   // Scan item after download and create local library item
   fun scanDownloadItem(downloadItem: DownloadItem, cb: (DownloadItemScanResult?) -> Unit) {
-    // Without all of its audio and ebook files the download has failed: nothing is added, and what
-    // an earlier download saved stays as it is. Only the cover may be missing.
-    val failedPart =
-            downloadItem.downloadItemParts.find {
-              it.failed && (it.audioTrack != null || it.ebookFile != null)
-            }
-    if (failedPart != null) {
-      Log.e(tag, "scanDownloadItem: Not adding ${downloadItem.itemTitle}, ${failedPart.filename} failed")
-      return cb(null)
-    }
-
     // If downloading to internal storage handle separately
     if (downloadItem.isInternalStorage) {
       scanInternalDownloadItem(downloadItem, cb)
@@ -342,6 +351,8 @@ class FolderScanner(var ctx: Context) {
                     arrayOf("audio/*", "image/*", "video/mp4", "application/*")
             )
     Log.d(tag, "scanDownloadItem ${filesFound.size} files found in ${downloadItem.itemFolderPath}")
+    // A file that was moved but has another name is missing too
+    if (!hasAllFiles(downloadItem) { part -> filesFound.any { it.name == part.filename } }) return cb(null)
 
     var localEpisodeId: String? = null
     var localLibraryItem: LocalLibraryItem?

@@ -61,12 +61,12 @@ class AbsDownloader : Plugin() {
     Log.d(tag, "Download library item $libraryItemId to folder $localFolderId / episode: $episodeId")
 
     val downloadId = if (episodeId.isEmpty()) libraryItemId else "$libraryItemId-$episodeId"
-    if (downloadItemManager.isQueued(downloadId)) {
+    if (!downloadItemManager.startRequest(downloadId)) {
       Log.d(tag, "Download already started for this media entity $downloadId")
       return call.resolve(JSObject("{\"error\":\"Download already started for this media entity\"}"))
     }
 
-    apiHandler.getLibraryItemWithProgress(libraryItemId, episodeId) { libraryItem ->
+    apiHandler.getLibraryItemWithProgress(libraryItemId, episodeId, endingRequest(downloadId, call) { libraryItem ->
       if (libraryItem == null) {
         call.resolve(JSObject("{\"error\":\"Server request failed\"}"))
       } else {
@@ -106,6 +106,18 @@ class AbsDownloader : Plugin() {
           call.resolve(JSObject("{\"error\":\"Local Folder Not Found\"}"))
         }
       }
+    })
+  }
+
+  /** Handles the answer to a request, and ends the request however that goes. */
+  private fun endingRequest(downloadId: String, call: PluginCall, handleAnswer: (LibraryItem?) -> Unit): (LibraryItem?) -> Unit = { libraryItem ->
+    try {
+      handleAnswer(libraryItem)
+    } catch (e: Exception) {
+      Log.e(tag, "Download of $downloadId could not be started", e)
+      call.resolve(JSObject("{\"error\":\"Download could not be started\"}"))
+    } finally {
+      downloadItemManager.endRequest(downloadId)
     }
   }
 
@@ -132,10 +144,13 @@ class AbsDownloader : Plugin() {
   private fun startLibraryItemDownload(libraryItem: LibraryItem, localFolder: LocalFolder, episode:PodcastEpisode?) {
     val isInternal = localFolder.id.startsWith("internal-")
 
-    // Files are downloaded to the temp folder first. An earlier copy at the final destination is
-    // replaced only once its new file is complete.
+    // Files are downloaded to a temp folder first. An earlier copy at the final destination is
+    // replaced only once its new file is complete. Each download has its own temp folder, because
+    // files of two downloads can have the same name. The id is encoded, it could hold a slash.
+    val downloadItemId = if (episode == null) libraryItem.id else "${libraryItem.id}-${episode.id}"
+    val tempFolderName = DeviceManager.getBase64Id(downloadItemId)
     val internalFolderPath = "${mainActivity.filesDir}/downloads/${libraryItem.id}"
-    val tempFolderPath = if (isInternal) "${mainActivity.filesDir}/download-staging/${libraryItem.id}" else mainActivity.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS)
+    val tempFolderPath = if (isInternal) "${mainActivity.filesDir}/download-staging/$tempFolderName" else "${mainActivity.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS)}/$tempFolderName"
 
     Log.d(tag, "downloadCacheDirectory=$tempFolderPath")
 
@@ -147,7 +162,7 @@ class AbsDownloader : Plugin() {
       Log.d(tag, "Starting library item download with ${tracks.size} tracks")
       val itemSubfolder = "$bookAuthor/$bookTitle"
       val itemFolderPath = if (isInternal) internalFolderPath else "${localFolder.absolutePath}/$itemSubfolder"
-      val downloadItem = DownloadItem(libraryItem.id, libraryItem.id, null, libraryItem.userMediaProgress,DeviceManager.serverConnectionConfig?.id ?: "", DeviceManager.serverAddress, DeviceManager.serverUserId, libraryItem.mediaType, itemFolderPath, localFolder, bookTitle, itemSubfolder, libraryItem.media, mutableListOf())
+      val downloadItem = DownloadItem(downloadItemId, libraryItem.id, null, libraryItem.userMediaProgress,DeviceManager.serverConnectionConfig?.id ?: "", DeviceManager.serverAddress, DeviceManager.serverUserId, libraryItem.mediaType, itemFolderPath, localFolder, bookTitle, itemSubfolder, libraryItem.media, mutableListOf())
 
       val book = libraryItem.media as Book
       book.ebookFile?.let { ebookFile ->
@@ -207,7 +222,6 @@ class AbsDownloader : Plugin() {
 
       Log.d(tag, "Starting podcast episode download")
       val itemFolderPath = if (isInternal) internalFolderPath else "${localFolder.absolutePath}/$podcastTitle"
-      val downloadItemId = "${libraryItem.id}-${episode?.id}"
       val downloadItem = DownloadItem(downloadItemId, libraryItem.id, episode?.id, libraryItem.userMediaProgress, DeviceManager.serverConnectionConfig?.id ?: "", DeviceManager.serverAddress, DeviceManager.serverUserId, libraryItem.mediaType, itemFolderPath, localFolder, podcastTitle, podcastTitle, libraryItem.media, mutableListOf())
 
       var serverPath = "/api/items/${libraryItem.id}/file/${audioFileIno}/download"
