@@ -152,6 +152,8 @@ export default ({ app, store }, inject) => {
   AbsDatabase.addListener('onTokenRefreshFailure', async (data) => {
     console.log('[db] onTokenRefreshFailure')
     if (!isForCurrentServer(data)) return
+    // Signing out now would also end the sign-in to the other server
+    if (store.$nativeHttp.isSigningInToOther(store.state.user.serverConnectionConfig.id)) return
     // Clear store and redirect to login page
     await store.dispatch('user/logout')
     if (window.location.pathname !== '/connect') {

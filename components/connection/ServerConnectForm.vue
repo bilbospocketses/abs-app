@@ -502,6 +502,7 @@ export default {
 
         this.setUserAndConnection(payload, serverConfig)
       } catch (error) {
+        this.$nativeHttp.endSignIn(serverConfig)
         console.error('[SSO] Error in exchangeCodeForToken: ', error)
         this.$toast.error(`SSO error: ${error.message || error}`)
       } finally {
@@ -544,6 +545,7 @@ export default {
       this.processing = false
       console.log(`[ServerConnectForm] pingServer result ${success}`)
       if (!success) {
+        this.$nativeHttp.endSignIn(serverConfig)
         this.showForm = false
         this.showAuth = false
         console.log(`[ServerConnectForm] showForm ${this.showForm}`)
@@ -557,6 +559,7 @@ export default {
         // Will NOT include access token and refresh token
         this.setUserAndConnection(payload, serverConfig)
       } else {
+        this.$nativeHttp.endSignIn(serverConfig)
         let error = this.error
         if (await this.submit(true)) {
           this.showForm = true
@@ -960,8 +963,9 @@ export default {
       if (payload) {
         // Will include access token and refresh token
         this.setUserAndConnection(payload, serverConfig)
-      } else if (this.$store.state.isAndroidTv) {
-        this.ensureFocus('passwordInput')
+      } else {
+        this.$nativeHttp.endSignIn(serverConfig)
+        if (this.$store.state.isAndroidTv) this.ensureFocus('passwordInput')
       }
     },
     /**
@@ -990,6 +994,7 @@ export default {
         } else {
           // Detect if the connection config is using the old token. If so, force re-login
           if (serverConfig.token === user.token || user.isOldToken) {
+            this.$nativeHttp.endSignIn(serverConfig)
             this.setForceRelogin('oldAuthToken')
             return
           }
@@ -1030,6 +1035,7 @@ export default {
       this.$store.commit('user/setUser', user)
       this.$store.commit('user/setAccessToken', serverConnectionConfig.token)
       this.$store.commit('user/setServerConnectionConfig', serverConnectionConfig)
+      this.$nativeHttp.endSignIn(serverConfig)
 
       this.$socket.connect(serverConfig.address, serverConfig.token)
       this.$router.replace('/bookshelf')

@@ -171,6 +171,7 @@ export default {
 
       // The user may have signed in to another server or signed out in the meantime
       if (!authRes || this.$nativeHttp.signingInTo !== serverConfig) {
+        this.$nativeHttp.endSignIn(serverConfig)
         this.attemptingConnection = false
         return
       }
@@ -210,6 +211,7 @@ export default {
       this.$store.commit('user/setUser', user)
       this.$store.commit('user/setAccessToken', serverConnectionConfig.token)
       this.$store.commit('user/setServerConnectionConfig', serverConnectionConfig)
+      this.$nativeHttp.endSignIn(serverConfig)
 
       this.$socket.connect(serverConnectionConfig.address, serverConnectionConfig.token)
 

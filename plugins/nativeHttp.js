@@ -8,9 +8,20 @@ export default function ({ store, $db, $socket }, inject) {
      */
     signingInTo: null,
 
+    /** Ends a sign-in that has finished or failed, unless a newer one has replaced it */
+    endSignIn(serverConnectionConfig) {
+      if (this.signingInTo === serverConnectionConfig) this.signingInTo = null
+    },
+
+    /** The connect page can open without a sign-out, then the old server stays current until the new one is signed in to */
+    isSigningInToOther(serverConnectionConfigId) {
+      return !!this.signingInTo && this.signingInTo.id !== serverConnectionConfigId
+    },
+
     async request(method, _url, data, options = {}) {
       // When authorizing before a config is set, server config gets passed in as an option
-      let serverConnectionConfig = options.serverConnectionConfig || store.state.user.serverConnectionConfig
+      const passedInConfig = options.serverConnectionConfig
+      let serverConnectionConfig = passedInConfig || store.state.user.serverConnectionConfig
       delete options.serverConnectionConfig
 
       let url = _url
@@ -45,7 +56,7 @@ export default function ({ store, $db, $socket }, inject) {
         if (res.status === 401) {
           console.error(`[nativeHttp] 401 status for url "${url}"`)
           // Handle refresh token automatically
-          return this.handleTokenRefresh(method, url, data, headers, options, serverConnectionConfig)
+          return this.handleTokenRefresh(method, url, data, headers, options, serverConnectionConfig, passedInConfig)
         }
         if (res.status >= 400) {
           console.error(`[nativeHttp] ${res.status} status for url "${url}"`)
@@ -64,13 +75,14 @@ export default function ({ store, $db, $socket }, inject) {
      * @param {Object} headers - Request headers
      * @param {Object} options - Additional options
      * @param {{ id: string, address: string, version: string }} serverConnectionConfig
+     * @param {Object} [passedInConfig] - Set if the config was passed in as an option, gets the new token
      * @returns {Promise} - Promise that resolves with the response data
      */
-    async handleTokenRefresh(method, url, data, headers, options, serverConnectionConfig) {
+    async handleTokenRefresh(method, url, data, headers, options, serverConnectionConfig, passedInConfig) {
       const accessToken = await this.renewLogin(serverConnectionConfig)
 
-      // A sign-in saves this config later, so it needs the new token
-      serverConnectionConfig.token = accessToken
+      // A sign-in saves the config it passed in, so that one needs the new token. The store's own config is never changed here
+      if (passedInConfig) passedInConfig.token = accessToken
 
       // Retry the original request with the new token
       console.log('[nativeHttp] Retrying original request with new token...')
@@ -224,7 +236,7 @@ export default function ({ store, $db, $socket }, inject) {
         // The user may have switched servers or signed out since the request was made
         const currentId = store.getters['user/getServerConnectionConfigId']
         const isActive = currentId ? currentId === serverConnectionConfigId : this.signingInTo === serverConnectionConfig
-        if (!isActive) return
+        if (!isActive || this.isSigningInToOther(serverConnectionConfigId)) return
 
         console.log('[nativeHttp] Handling refresh failure - logging out user')
         await store.dispatch('user/logout')

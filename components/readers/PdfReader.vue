@@ -176,11 +176,11 @@ export default {
       // Should work on migrating to a different pdf reader in the future
       const serverConnectionConfigId = this.$store.getters['user/getServerConnectionConfigId']
       const newAccessToken = await this.$store.dispatch('user/refreshToken')
-      this.isRefreshing = false
-      if (!newAccessToken) return
-
       // The user may have switched servers in the meantime
-      if (this.$store.getters['user/getServerConnectionConfigId'] !== serverConnectionConfigId) return
+      if (!newAccessToken || this.$store.getters['user/getServerConnectionConfigId'] !== serverConnectionConfigId) {
+        this.isRefreshing = false
+        return
+      }
 
       // Force Vue to re-render the PDF component by creating a new object
       this.pdfDocInitParams = {
@@ -189,6 +189,7 @@ export default {
           Authorization: `Bearer ${newAccessToken}`
         }
       }
+      this.isRefreshing = false
     },
     async error(err) {
       if (err && err.status === 401) {
