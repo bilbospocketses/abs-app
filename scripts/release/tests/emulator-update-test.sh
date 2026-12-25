@@ -33,7 +33,9 @@ adb="$sdk/platform-tools/adb"
 emulator="$sdk/emulator/emulator"
 avdmanager="$(find "$sdk/cmdline-tools" -name avdmanager | sort | tail -n 1)"
 for tool in "$adb" "$emulator" "$avdmanager"; do [ -x "$tool" ] || die "not found: ${tool:-avdmanager}"; done
-port=5580
+# Every adb server on this machine takes over emulators it finds on ports 5554 to 5585. The emulator accepts up to 5682,
+# and above 5585 only the server that ANDROID_ADB_SERVER_PORT names finds it, because the emulator reports to that one.
+port=5640
 serial="emulator-$port"
 
 # Every image must be there before anything starts: a level that cannot run is a failure, not a skip.

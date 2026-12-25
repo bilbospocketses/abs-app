@@ -11,7 +11,7 @@ set -uo pipefail
 scripts="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 . "$scripts/lib.sh"
 . "$scripts/tests/common.sh"
-EXPECTED_CASES=303
+EXPECTED_CASES=304
 
 work="$1"
 [ -n "$work" ] || die 'usage: run-tests.sh NEW_WORK_DIR'
@@ -1014,6 +1014,15 @@ update_test() {
 no_leftovers() { gone 98760 && gone 98761 && gone 98762 && none_running "/sdk-$run_id/"; }
 accepts 'updates on the stand-in emulator' update_test
 accepts 'and leaves no process' no_leftovers
+# Every adb server looks for emulators on ports 5554 to 5585, and the emulator accepts even ports up to 5682. Above 5585
+# only the server it is told about finds it, and that must be the test's own, not the usual one on 5037.
+own_ports() {
+  local option port server
+  read -r option port server <"$sdk/state/ports"
+  echo "$option $port, adb server $server"
+  [ "$option" = -port ] && [ "$port" -gt 5585 ] && [ "$port" -le 5682 ] && [ $((port % 2)) -eq 0 ] && [ "$server" -ne 5037 ]
+}
+accepts 'where no other adb server looks for emulators' own_ports
 touch "$sdk/state/stall-boot"
 # Only the program that must be found stuck gets a short window; every healthy one keeps the usual window.
 stuck_update_test() {

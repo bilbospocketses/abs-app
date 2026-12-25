@@ -3,7 +3,7 @@
 # RUN_ID is a number that ends up in the command line of every stand-in that hangs, to tell this run's from others.
 # Its adb follows Android's signature rules, using what apksigner says each API level sees.
 # Files in NEW_DIR/state make it misbehave: stall-boot, hang-server, ignore-stop, and hang-adb, which holds the adb
-# command that never returns. state/calls lists the adb commands so far.
+# command that never returns. state/calls lists the adb commands so far, and state/ports has the ports the emulator got.
 set -euo pipefail
 sdk="$1" scripts="$2" run_id="$3"
 shift 3
@@ -20,7 +20,7 @@ case "$*" in
     exec python3 -m http.server "$ANDROID_ADB_SERVER_PORT" --bind 127.0.0.1 --directory "$st" ;;
   devices) echo 'List of devices attached'; exit ;;
 esac
-[ "$1 $2" = '-s emulator-5580' ] || { echo "wrong device: $*" >&2; exit 9; }
+[ "$1 $2" = '-s emulator-5640' ] || { echo "wrong device: $*" >&2; exit 9; }
 shift 2
 echo "$*" >>"$st/calls"
 # timing: allow -- stands in for a call that never returns; the supervisor ends it, nothing waits for its time
@@ -57,6 +57,7 @@ STUB
   cat <<'STUB'
 rm -f "$st/apk"
 echo "${2#abs-}" >"$st/api"
+echo "$3 $4 $ANDROID_ADB_SERVER_PORT" >"$st/ports"
 echo booting
 [ ! -e "$st/ignore-stop" ] || trap '' TERM
 # timing: allow -- stands in for an emulator that never boots; the supervisor ends it, nothing waits for its time
