@@ -85,8 +85,12 @@ export function recoverFocusInOverlay(lostElement) {
   const overlay = getActiveOverlay()
   if (!overlay || !isFocusLost()) return
   if (overlay.contains(lostElement) && tvContext.lostFocusRect) {
-    findNearestControl(overlay)?.focus()
-    return
+    const nearest = findNearestControl(overlay)
+    if (nearest) {
+      nearest.focus()
+      return
+    }
+    // Every other control is scrolled out of view: take one from there
   }
   const focusables = getAllFocusable(overlay, { ignoreViewport: true })
   const target = focusables.find(isTextField) || focusables.find((el) => !el.matches('[data-tv-target="modal-back"]'))
@@ -114,8 +118,9 @@ export function handleOverlayNavigation(event, overlay) {
     active?.click()
     return
   }
-  // The text caret or the slider moves, not the focus. Up/Down leave the field.
-  if ((key === 'ArrowLeft' || key === 'ArrowRight') && usesHorizontalKeys(active)) return
+  // The text caret or the slider moves, not the focus. Up/Down leave the field. Not when
+  // it is behind an overlay that is just opening: then the key goes into the overlay.
+  if ((key === 'ArrowLeft' || key === 'ArrowRight') && usesHorizontalKeys(active) && overlay.contains(active)) return
 
   // Inside overlays, include scrolled-off items in the focusable set so long
   // lists (e.g. OrderModal's 13 sort options in a 70vh scroll container) wrap
