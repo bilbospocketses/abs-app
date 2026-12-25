@@ -89,12 +89,15 @@ swapping_is_off() {
 
 # no_swap_session SCRIPT ARGUMENTS...: starts SCRIPT again where nothing can be swapped, unless that is already so.
 # The keys must be gone before the session ends, because their memory can be swapped again after it.
+# Without such a session SCRIPT does not go on: exec never returns, and the new start checks that the limit holds.
 no_swap_session() {
   if swapping_is_off; then
     unset RELEASE_NO_SWAP_SESSION
     return
   fi
   [ -z "${RELEASE_NO_SWAP_SESSION:-}" ] || die 'systemd did not turn swapping off, so the keys could reach a disk'
+  command -v systemd-run >/dev/null ||
+    die 'systemd-run is not installed, so nothing can keep the keys out of the swap file'
   export RELEASE_NO_SWAP_SESSION=1
   exec systemd-run --user --scope --quiet --expand-environment=no -p MemorySwapMax=0 -- "$(realpath "$1")" "${@:2}"
 }

@@ -9,7 +9,7 @@ set -uo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 . "$here/lib.sh"
 . "$here/tests/common.sh"
-EXPECTED_CASES=193
+EXPECTED_CASES=199
 
 work="$1"
 [ -n "$work" ] || die 'usage: run-tests.sh NEW_WORK_DIR'
@@ -124,6 +124,7 @@ cat >"$work/bin/systemd-run" <<'STUB'
 #!/usr/bin/env bash
 echo "systemd-run $*" >>"$FAKE_WALLET/../argv.log"
 [ "$1 $2" = '--user --scope' ] && [[ " $* " == *' -p MemorySwapMax=0 -- '* ]] || exit 1
+[ ! -e "$FAKE_WALLET/../scope-fails" ] || { echo 'Failed to start transient scope unit' >&2; exit 1; }
 [ -e "$FAKE_WALLET/../no-scope" ] || echo 0 >"$SIGNING_TEST_ROOT/sys/fs/cgroup/user.slice/session.scope/memory.swap.max"
 while [ "$1" != -- ]; do shift; done
 shift
@@ -527,6 +528,33 @@ echo 'branch *' >"$FAKE_GH/rules"
 refuses 'a setup that fails at GitHub says how to finish' 'with-signing-keys.sh --file' setup "$disk/local/late.tar.gpg"
 accepts 'and leaves its keys only in the backup' nothing_left
 accepts 'which is there' test -s "$disk/local/late.tar.gpg"
+
+# Without a session that really cannot swap, the setup stops before it makes any key.
+no_key_made() {
+  ! command grep -qE '^(keytool|apksigner|gpg|kwallet-query|busctl) ' "$work/argv.log" && nothing_left && [ ! -e "$disk/local/none.tar.gpg" ]
+}
+mkdir "$work/bare" "$work/bare-usr"
+cp "$work/bin"/* "$work/bare/"
+ln -s /usr/bin/* "$work/bare-usr/"
+rm -f "$work/bare/systemd-run" "$work/bare-usr/systemd-run"
+without_systemd_run() {
+  (
+    PATH="$work/tools:$work/bare:$work/bare-usr"
+    if command -v systemd-run; then exit 0; fi # the test itself would be wrong
+    can_swap setup "$disk/local/none.tar.gpg"
+  )
+}
+refuses 'the setup stops when systemd-run is missing' 'systemd-run is not installed' without_systemd_run
+accepts 'before it makes any key' no_key_made
+touch "$work/scope-fails"
+refuses 'and when systemd cannot start the session' 'Failed to start transient scope unit' can_swap setup "$disk/local/none.tar.gpg"
+accepts 'before it makes any key then' no_key_made
+rm "$work/scope-fails"
+touch "$work/no-scope"
+refuses 'and when the limit does not take hold' 'did not turn swapping off' can_swap setup "$disk/local/none.tar.gpg"
+accepts 'before it makes any key then too' no_key_made
+rm "$work/no-scope"
+swap_is on max 0
 rm "$FAKE_GH/rules"
 accepts 'no window was opened' test ! -e "$FAKE_WALLET/prompted"
 accepts 'no decrypted key is left behind' test -z "$(find "$XDG_RUNTIME_DIR" "$disk" "$work/plain" -name 'abs-app-backup.*' -o -name '*.partial')"
