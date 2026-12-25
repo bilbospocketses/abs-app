@@ -39,11 +39,17 @@ class MediaProgressSyncer(
   // Both on SystemClock.elapsedRealtime(). The system may set the wall clock while playing.
   private var lastSyncTime: Long = 0
   private var failedSyncs: Int = 0
-  private var lastCountedTime: Long = 0 // listening up to here is in currentPlaybackSession
-  private var unsentSeconds: Long = 0 // listened to in the session unsentSessionId, not sent to the server yet
-  private var unsentSessionId: String = "" // also after reset(), the session may be played on
+  private var lastCountedTime: Long = 0 // listening up to here is in uncountedTime, 0 while nothing plays
+  private var uncountedTime: Long = 0 // listening that is not in currentPlaybackSession yet, in ms
   private var unsavedSeekTime: Long = 0 // when the user seeked while paused, 0 once saved
   private var playbackRun: Int = 0 // counts the starts, see ifStillRun
+
+  /** Listening time of a streamed session that the server has not confirmed, in seconds. */
+  private class Unconfirmed {
+    var seconds: Long = 0
+    var onTheWay: Long = 0 // the part that was sent and has no answer yet
+  }
+  private val unconfirmed = mutableMapOf<String, Unconfirmed>() // by session id, a late answer may be for an older one
 
   var currentPlaybackSession: PlaybackSession? = null // copy of pb session currently syncing
   var currentLocalMediaProgress: LocalMediaProgress? = null
@@ -88,11 +94,8 @@ class MediaProgressSyncer(
       playbackRun++
       lastSyncTime = SystemClock.elapsedRealtime()
       lastCountedTime = lastSyncTime
+      uncountedTime = 0L
       currentPlaybackSession = playbackSession.clone()
-      if (playbackSession.id != unsentSessionId) {
-        unsentSessionId = playbackSession.id
-        unsentSeconds = 0L
-      }
     }
     Log.d(
             tag,
@@ -245,12 +248,42 @@ class MediaProgressSyncer(
     MediaEventManager.seekEvent(currentPlaybackSession!!, null)
   }
 
+  /**
+   * Only a player that plays counts as listening. Called whenever that changes, also where
+   * PlayerListener ignores it: the timer goes on while a book loads, and the user may pause then.
+   */
+  fun countListening(isPlaying: Boolean) {
+    val now = SystemClock.elapsedRealtime()
+    if (lastCountedTime > 0) uncountedTime += (now - lastCountedTime).coerceAtLeast(0L)
+    lastCountedTime = if (isPlaying) now else 0L
+  }
+
   /** Whole seconds listened since the last call; the remainder counts next time. */
   private fun takeUncountedSeconds(): Long {
-    val seconds = (SystemClock.elapsedRealtime() - lastCountedTime).coerceAtLeast(0L) / 1000L
-    lastCountedTime += seconds * 1000L
-    synchronized(this) { unsentSeconds += seconds }
+    countListening(lastCountedTime > 0)
+    val seconds = uncountedTime / 1000L
+    uncountedTime -= seconds * 1000L
+    synchronized(unconfirmed) {
+      if (!currentIsLocal) unconfirmed.getOrPut(currentSessionId) { Unconfirmed() }.seconds += seconds
+    }
     return seconds
+  }
+
+  /** The seconds to send: what the server does not have, except what is on its way already. */
+  private fun takeUnsentSeconds(sessionId: String): Long = synchronized(unconfirmed) {
+    val session = unconfirmed.getOrPut(sessionId) { Unconfirmed() }
+    val seconds = session.seconds - session.onTheWay
+    session.onTheWay += seconds
+    seconds
+  }
+
+  /** The answer to a sync, however late. After an error the next sync of that session sends the seconds again. */
+  private fun confirmSeconds(sessionId: String, seconds: Long, success: Boolean): Boolean = synchronized(unconfirmed) {
+    val session = unconfirmed[sessionId] ?: return true
+    session.onTheWay -= seconds
+    if (success) session.seconds -= seconds
+    if (session.seconds == 0L) unconfirmed.remove(sessionId)
+    session.seconds == 0L
   }
 
   /**
@@ -367,10 +400,10 @@ class MediaProgressSyncer(
 
       val run = playbackRun
       val sessionId = currentSessionId
-      // The server adds up what it gets. So it gets all it does not have, also from before a pause,
-      // and no second is sent again unless the sync fails.
-      val sentSeconds = synchronized(this) { unsentSeconds.also { unsentSeconds = 0L } }
+      // The server adds up what it gets
+      val sentSeconds = takeUnsentSeconds(sessionId)
       apiHandler.sendProgressSync(sessionId, syncData.copy(timeListened = sentSeconds)) { syncSuccess, errorMsg ->
+        val serverHasAll = confirmSeconds(sessionId, sentSeconds, syncSuccess)
         if (syncSuccess) {
           AbsLogger.info("MediaProgressSyncer", "sync: Successfully synced progress (title: \"$currentDisplayTitle\") (currentTime: $currentTime) (session id: $sessionId) (${DeviceManager.serverConnectionConfigName})")
 
@@ -379,9 +412,9 @@ class MediaProgressSyncer(
             failedSyncs = 0
             lastSyncTime = SystemClock.elapsedRealtime()
           }
-          DeviceManager.dbManager.removePlaybackSession(sessionId, savedAs) // Remove session from db
+          // Remove session from db, unless an earlier sync failed or has no answer yet
+          if (serverHasAll) DeviceManager.dbManager.removePlaybackSession(sessionId, savedAs)
         } else {
-          ifStillRun(run) { unsentSeconds += sentSeconds }
           failedSyncs++
           if (failedSyncs == 2) {
             playerNotificationService.alertSyncFailing() // Show alert in client
@@ -440,11 +473,6 @@ class MediaProgressSyncer(
   }
 
   fun reset() {
-    // The service's session is from before the book played. If this book is played on, for example
-    // after the server refused another one, start() gets that one.
-    currentPlaybackSession?.let { session ->
-      playerNotificationService.currentPlaybackSession?.takeIf { it.id == session.id }?.timeListening = session.timeListening
-    }
     unsavedSeekTime = 0L
     currentPlaybackSession = null
     currentLocalMediaProgress = null

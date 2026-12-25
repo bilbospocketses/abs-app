@@ -718,6 +718,10 @@ class PlayerNotificationService : MediaBrowserServiceCompat() {
       }
     }
 
+    // A cast player that is stopped tells nobody. No pause here: that would save its position, which
+    // is 0 after a disconnect.
+    mediaProgressSyncer.countListening(false)
+
     if (currentPlaybackSession == null) {
       Log.e(tag, "switchToPlayer: No Current playback session")
     } else {
