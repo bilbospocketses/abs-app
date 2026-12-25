@@ -159,9 +159,13 @@ function registerRouterHooks(store) {
     // maintainer's restore has likely completed, to ensure we win the race.
     if (pendingScrollToTop) {
       pendingScrollToTop = false
+      const checkpoint = takeCheckpoint()
       const scrollToTop = () => {
         const sc = document.getElementById('bookshelf-wrapper')
-        if (sc) sc.scrollTop = 0
+        if (!sc || hasNavigatedSince(checkpoint)) return
+        // The user is already going through the new page
+        if (hasPressedKeySince(checkpoint) && sc.contains(document.activeElement)) return
+        sc.scrollTop = 0
       }
       setTimeout(scrollToTop, 200)
       setTimeout(scrollToTop, 800)

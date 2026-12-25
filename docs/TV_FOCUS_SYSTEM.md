@@ -280,7 +280,7 @@ When switching between top-level sections via the nav bar (e.g., Library → Aut
 1. Delete fingerprints for both source and destination pages
 2. Set `pendingScrollToTop = true`
 3. Clear `lastBookshelfScrollData` in Vuex (prevents LazyBookshelf from restoring old scroll position)
-4. In `afterEach`: scroll to top (twice, at 200ms and 800ms, to beat LazyBookshelf's restore race)
+4. In `afterEach`: scroll to top (twice, at 200ms and 800ms, to beat LazyBookshelf's restore race), unless the user has pressed a key and is in the new page's content by then
 5. `refocusAfterContentChange()` polls for the first card and focuses it
 
 ---
