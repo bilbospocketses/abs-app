@@ -320,7 +320,7 @@ export default {
   },
   methods: {
     parseDescription(description) {
-      const timeMarkerLinkRegex = /<a href="#([^"]*?\b\d{1,2}:\d{1,2}(?::\d{1,2})?)">(.*?)<\/a>/g
+      const timeMarkerLinkRegex = /<a href="#[^"]*?\b(\d{1,2}:\d{1,2}(?::\d{1,2})?)">(.*?)<\/a>/g
       const timeMarkerRegex = /\b\d{1,2}:\d{1,2}(?::\d{1,2})?\b/g
 
       function convertToSeconds(time) {
@@ -329,8 +329,9 @@ export default {
       }
 
       return description
-        .replace(timeMarkerLinkRegex, (match, href, displayTime) => {
-          const time = displayTime.match(timeMarkerRegex)[0]
+        .replace(timeMarkerLinkRegex, (match, linkTime, displayTime) => {
+          // A link without a time in its text plays from the time in its address
+          const time = displayTime.match(timeMarkerRegex)?.[0] || linkTime
           const seekTimeInSeconds = convertToSeconds(time)
           return `<span class="${TIME_MARKER_CLASS}" data-time="${seekTimeInSeconds}">${displayTime}</span>`
         })
@@ -385,7 +386,7 @@ export default {
       }
     },
     async clickPlaybackTime(event) {
-      const startTime = event.target.getAttribute('data-time')
+      const startTime = event.target.closest('.time-marker').getAttribute('data-time')
       if (this.playerIsStartingPlayback) return
 
       await this.$hapticsImpact()
@@ -418,7 +419,7 @@ export default {
       const container = document.querySelector('.description-container')
       if (container) {
         container.addEventListener('click', (event) => {
-          if (event.target.classList.contains('time-marker')) {
+          if (event.target.closest('.time-marker')) {
             this.clickPlaybackTime(event)
           }
         })
