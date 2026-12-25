@@ -28,14 +28,12 @@ import com.getcapacitor.JSObject
 import java.io.File
 import java.io.FileOutputStream
 import java.io.IOException
-import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.GlobalScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
-import okhttp3.OkHttpClient
 
 /** Manages download items and their parts. */
 class DownloadItemManager(
@@ -72,10 +70,6 @@ class DownloadItemManager(
   private val refusedLogins = mutableMapOf<String, String>() // Server to the login it does not renew
 
   private val apiHandler by lazy { ApiHandler(context) }
-  // Parts wait for the renewal, so it has to end
-  private val renewalClient by lazy {
-    OkHttpClient.Builder().callTimeout(60, TimeUnit.SECONDS).build()
-  }
 
   /** Set by the activity in use, null while there is none. */
   @Volatile var clientEventEmitter: DownloadEventEmitter? = null
@@ -295,7 +289,7 @@ class DownloadItemManager(
     }
     try {
       // If the login is really over, the next request of the page signs out, not a download
-      apiHandler.refreshAuthTokens(serverConnectionConfigId, renewalClient, signOutIfRefused = false) { result ->
+      apiHandler.refreshAuthTokens(serverConnectionConfigId, signOutIfRefused = false) { result ->
         if (result is ApiHandler.RefreshResult.Rejected) {
           // The page may have renewed the login at the same moment. A server can take a refresh token
           // only once, so it refuses this one, and the page is about to save the new login.

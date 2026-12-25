@@ -42,6 +42,12 @@ class ApiHandler(var ctx:Context) {
     fun checkAbsDatabaseNotifyListenersInitted():Boolean {
       return ::absDatabaseNotifyListeners.isInitialized
     }
+
+    /** A renewal that is running, and who waits for it */
+    private class Renewal(var signOutIfRefused: Boolean, val waiting: MutableList<(RefreshResult) -> Unit>)
+
+    // By server connection config id, for every ApiHandler of the app. Only touch it while holding its lock
+    private val renewals = mutableMapOf<String, Renewal>()
   }
 
   private var defaultClient = OkHttpClient()
@@ -278,8 +284,9 @@ class ApiHandler(var ctx:Context) {
 
   /**
    * Refreshes tokens for a specific saved server, including downloads queued while another server is active.
+   * Callers at the same time share one renewal, a server may accept a refresh token only once.
    *
-   * @param signOutIfRefused Whether to sign out from that server if it refuses the refresh token
+   * @param signOutIfRefused Whether to sign out from that server if it refuses the refresh token. One of the callers is enough
    */
   fun refreshAuthTokens(
           serverConnectionConfigId: String,
@@ -287,11 +294,41 @@ class ApiHandler(var ctx:Context) {
           signOutIfRefused: Boolean = true,
           onResult: (RefreshResult) -> Unit
   ) {
+    synchronized(renewals) {
+      val running = renewals[serverConnectionConfigId]
+      if (running != null) {
+        running.signOutIfRefused = running.signOutIfRefused || signOutIfRefused
+        running.waiting.add(onResult)
+        return
+      }
+      renewals[serverConnectionConfigId] = Renewal(signOutIfRefused, mutableListOf(onResult))
+    }
+    try {
+      renewSharedLogin(serverConnectionConfigId, httpClient) { endRenewal(serverConnectionConfigId, it) }
+    } catch (e: Exception) {
+      AbsLogger.error(tag, "Could not renew the login for $serverConnectionConfigId: ${e.message}")
+      endRenewal(serverConnectionConfigId, RefreshResult.Transient)
+    }
+  }
+
+  /** Signs out if the server refused and a caller wants that, then tells all callers. Only the first call for a renewal counts. */
+  private fun endRenewal(serverConnectionConfigId: String, result: RefreshResult) {
+    val renewal = synchronized(renewals) { renewals.remove(serverConnectionConfigId) } ?: return
+    if (result is RefreshResult.Rejected && renewal.signOutIfRefused) handleRefreshRejected(serverConnectionConfigId)
+    renewal.waiting.forEach {
+      try {
+        it(result)
+      } catch (e: Exception) {
+        AbsLogger.error(tag, "A caller failed after the renewal for $serverConnectionConfigId: ${e.message}")
+      }
+    }
+  }
+
+  private fun renewSharedLogin(serverConnectionConfigId: String, httpClient: OkHttpClient?, onResult: (RefreshResult) -> Unit) {
     val config = DeviceManager.getServerConnectionConfig(serverConnectionConfigId)
     val refreshToken = secureStorage.getRefreshToken(serverConnectionConfigId)
     if (config == null || refreshToken.isNullOrEmpty()) {
       AbsLogger.error(tag, "No refresh token or server configuration for $serverConnectionConfigId")
-      if (signOutIfRefused) handleRefreshRejected(serverConnectionConfigId)
       answer(onResult, RefreshResult.Rejected)
       return
     }
@@ -308,7 +345,10 @@ class ApiHandler(var ctx:Context) {
       return
     }
     // The renewal stays on the saved host, and on https if the server is saved with https
-    val clientBuilder = (httpClient ?: defaultClient).newBuilder()
+    val client = httpClient ?: defaultClient
+    val clientBuilder = client.newBuilder()
+    // Others wait for it, so it has to end
+    if (client.callTimeoutMillis == 0) clientBuilder.callTimeout(60, TimeUnit.SECONDS)
     clientBuilder.addNetworkInterceptor { chain ->
       if (chain.request().url.host != request.url.host) throw IOException("The server redirected to another host")
       chain.proceed(chain.request())
@@ -335,7 +375,6 @@ class ApiHandler(var ctx:Context) {
               answer(onResult, if (savedToken.isNullOrEmpty()) RefreshResult.Transient else RefreshResult.Success(savedToken))
               return
             }
-            if (signOutIfRefused) handleRefreshRejected(serverConnectionConfigId)
             answer(onResult, RefreshResult.Rejected)
             return
           }
