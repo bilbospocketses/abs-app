@@ -38,29 +38,32 @@ export default {
       currentEndOfChapterTime: 0,
       serverLibraryItemId: null,
       serverEpisodeId: null,
-      movedAt: 0, // when the user last paused or moved here, null until a new session shows its place
+      movedAt: 0, // when the user last paused or moved here
       pausedPlace: null, // where this player paused, which is what the server got from it
-      serverPlace: null, // where this player was last sent because another device went on
+      serverPlace: null, // where a new session starts, or where this player was sent because another device went on
       focusedAt: 0,
       unfocusedAt: 0
     }
   },
   mixins: [CellularPermissionHelpers],
   watch: {
-    currentPlaybackSession() {
-      this.movedAt = null
+    currentPlaybackSession(session) {
+      this.movedAt = 0
       this.pausedPlace = null
+      this.serverPlace = session?.currentTime ?? null
     },
-    '$store.state.playerIsPlaying'(isPlaying) {
+    async '$store.state.playerIsPlaying'(isPlaying) {
+      if (isPlaying) this.serverPlace = null
       if (isPlaying) return
-      this.movedAt = Date.now()
+      const pausedAt = (this.movedAt = Date.now())
       this.pausedPlace = this.currentTime
+      // A page that was hidden for long can be behind, so ask the player
+      const { value } = await AbsAudioPlayer.getCurrentTime()
+      if (this.movedAt === pausedAt) this.pausedPlace = value
     },
     // Every move ends up here, also one made in the notification
     currentTime(time, oldTime) {
-      if (this.movedAt === null) {
-        this.movedAt = 0
-      } else if (!this.$store.state.playerIsPlaying && Math.abs(time - oldTime) > 1 && !this.isNear(time, this.serverPlace, 1)) {
+      if (!this.$store.state.playerIsPlaying && Math.abs(time - oldTime) > 1 && !this.isNear(time, this.serverPlace, 1)) {
         // Android sends no place while the app is hidden, only one just after. When it changed is not known
         const wasHidden = this.unfocusedAt > this.focusedAt || Date.now() - this.focusedAt < 1000
         this.movedAt = Math.max(this.movedAt, wasHidden ? this.unfocusedAt : Date.now())
