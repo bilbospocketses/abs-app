@@ -11,7 +11,8 @@ export default {
   },
 
   publicRuntimeConfig: {
-    version: pkg.version
+    // The release workflow sets the fork's own version; every other build shows upstream's.
+    version: process.env.ABS_TV_VERSION || pkg.version
   },
 
   head: {
