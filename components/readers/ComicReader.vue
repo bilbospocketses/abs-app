@@ -2,7 +2,7 @@
   <div id="comic-reader" class="w-full h-full relative">
     <modals-modal v-model="showInfoMenu" height="90%">
       <div class="w-full h-full overflow-hidden absolute top-0 left-0 flex items-center justify-center" @click.stop="showInfoMenu = false">
-        <div class="w-full overflow-x-hidden overflow-y-auto bg-bg rounded-lg border border-border text-fg" style="max-height: 75%" @click.stop>
+        <div class="w-full overflow-x-hidden overflow-y-auto bg-bg rounded-lg border border-border text-fg" style="max-height: 75%" data-tv-target="reader-info" @click.stop>
           <div v-for="key in comicMetadataKeys" :key="key" class="w-full px-2 py-1" :tabindex="$store.state.isAndroidTv ? 0 : null">
             <p class="text-xs">
               <strong>{{ key }}</strong>

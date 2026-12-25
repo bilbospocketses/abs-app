@@ -50,7 +50,8 @@ Many focus moves happen on a timer: the refocus poll, the fingerprint restore, s
 | The route changed | Every pending focus move of the old page stops |
 | The user pressed a key and is on a real element | The poll and the restore stop, focus stays where the user put it |
 | The user pressed a key but focus is on `<body>` | The poll and the restore go on: there is nothing to take away |
-| A modal, the drawer, the fullscreen player or the reader is open, or a text field has focus | The poll stops |
+| A modal is open | The poll and the restore stop |
+| The drawer, the fullscreen player or the reader is open, or a text field has focus | The poll stops |
 | Content arrived late, but the user has pressed arrows since the Enter that asked for it | The poll does not start moving focus |
 | A server event reports new content while the user is on a card that is still there | The user stays on the card |
 
@@ -71,6 +72,7 @@ TV overlay/target detection uses dedicated `data-*` attributes rather than Tailw
 | `data-tv-overlay="reader"` | root of `components/readers/Reader.vue` (rendered only while a book is open) | `findReader()` in `utils/openReader.js` → `readerNav.js`, `focusEntry.js`, Back in `init.client.js` |
 | `data-tv-overlay="reader-toolbar"` | the reader's toolbar (bound to `showingToolbar` — present only while shown) | `readerNav.js`, `tv-focus.css` |
 | `data-tv-target="reader-scroll"` | scroll container of a reader without pages (`MobiReader.vue`); Up/Down scroll it | `readerNav.js` |
+| `data-tv-target="reader-info"` | the list in the comic info modal of `ComicReader.vue`; its rows can be taller than the list, so it jumps to a row instead of gliding | `readerNav.js` |
 | `data-tv-target="modal-close"` | close buttons of the reader's contents and settings modals, so focus starts on the first real row | `readerNav.js` |
 | `data-tv-group` | `components/ui/ToggleBtns.vue` root: its options count as one row | `readerNav.js` |
 | `data-tv-selected` | the chosen option in `ToggleBtns.vue` and `components/modals/Dialog.vue` | `readerNav.js` |

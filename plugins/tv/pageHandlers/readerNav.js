@@ -21,6 +21,7 @@
  *   [data-tv-overlay="reader-toolbar"]  its toolbar, present only while it is shown
  *   [data-tv-target="reader-scroll"]    scroll container of a reader without pages
  *   [data-tv-target="modal-close"]      a modal's close button (never focused first)
+ *   [data-tv-target="reader-info"]      a list of text to read, which never glides
  *   [data-tv-group]                     options that count as one row
  *   [data-tv-selected]                  the chosen option of a list or group
  */
@@ -190,17 +191,16 @@ function getRowBounds(row, list) {
 function revealRow(row, behavior) {
   const list = findScrollableParent(row)
   if (!list) return
+  // A scroll to another row may still be running: end it here. Before Chromium 102 a
+  // scroll to the current position is ignored, so move first
+  const current = list.scrollTop
+  list.scrollTop = current >= 1 ? current - 1 : current + 1
+  list.scrollTop = current
   const { top, bottom } = getRowBounds(row, list)
   if (top < list.scrollTop || row.offsetHeight > list.clientHeight) {
     list.scrollTo({ top: top - 8, behavior })
   } else if (bottom > list.scrollTop + list.clientHeight) {
     list.scrollTo({ top: bottom - list.clientHeight + 8, behavior })
-  } else {
-    // In view, but a scroll to another row may still be running: end it here.
-    // Before Chromium 102 a scroll to the current position is ignored, so move first
-    const top = list.scrollTop
-    list.scrollTop = top >= 1 ? top - 1 : top + 1
-    list.scrollTop = top
   }
 }
 
@@ -227,7 +227,9 @@ function moveRow(modal, direction, repeat) {
   if (next < 0 || next >= rows.length) next = repeat ? index : (next + rows.length) % rows.length
   if (!rows[next] || next === index) return
   claim(rows[next])
-  revealRow(owned, repeat ? 'auto' : 'smooth')
+  // The next key reads on in a tall row from where the list is, so it must have arrived
+  const jump = repeat || owned.closest('[data-tv-target="reader-info"]')
+  revealRow(owned, jump ? 'auto' : 'smooth')
 }
 
 function changeValue(direction) {
