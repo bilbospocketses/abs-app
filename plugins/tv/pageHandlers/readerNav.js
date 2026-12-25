@@ -196,8 +196,11 @@ function revealRow(row, behavior) {
   } else if (bottom > list.scrollTop + list.clientHeight) {
     list.scrollTo({ top: bottom - list.clientHeight + 8, behavior })
   } else {
-    // Already in view: end a smooth scroll to the row before it, which would carry it off
-    list.scrollTo({ top: list.scrollTop, behavior: 'auto' })
+    // In view, but a scroll to another row may still be running: end it here.
+    // Before Chromium 102 a scroll to the current position is ignored, so move first
+    const top = list.scrollTop
+    list.scrollTop = top >= 1 ? top - 1 : top + 1
+    list.scrollTop = top
   }
 }
 
