@@ -37,10 +37,36 @@ export default {
       sleepInterval: null,
       currentEndOfChapterTime: 0,
       serverLibraryItemId: null,
-      serverEpisodeId: null
+      serverEpisodeId: null,
+      movedAt: 0, // when the user last paused or moved here, null until a new session shows its place
+      pausedPlace: null, // where this player paused, which is what the server got from it
+      serverPlace: null, // where this player was last sent because another device went on
+      focusedAt: 0,
+      unfocusedAt: 0
     }
   },
   mixins: [CellularPermissionHelpers],
+  watch: {
+    currentPlaybackSession() {
+      this.movedAt = null
+      this.pausedPlace = null
+    },
+    '$store.state.playerIsPlaying'(isPlaying) {
+      if (isPlaying) return
+      this.movedAt = Date.now()
+      this.pausedPlace = this.currentTime
+    },
+    // Every move ends up here, also one made in the notification
+    currentTime(time, oldTime) {
+      if (this.movedAt === null) {
+        this.movedAt = 0
+      } else if (!this.$store.state.playerIsPlaying && Math.abs(time - oldTime) > 1 && !this.isNear(time, this.serverPlace, 1)) {
+        // Android sends no place while the app is hidden, only one just after. When it changed is not known
+        const wasHidden = this.unfocusedAt > this.focusedAt || Date.now() - this.focusedAt < 1000
+        this.movedAt = Math.max(this.movedAt, wasHidden ? this.unfocusedAt : Date.now())
+      }
+    }
+  },
   computed: {
     bookmarks() {
       if (!this.serverLibraryItemId) return []
@@ -303,8 +329,14 @@ export default {
         AbsAudioPlayer.onReady()
       }
     },
+    // Another device went on: go to its place. This is no move of the user
     playbackTimeUpdate(currentTime) {
+      this.serverPlace = currentTime
+      this.pausedPlace = null
       this.$refs.audioPlayer?.seek(currentTime)
+    },
+    isNear(time, place, seconds) {
+      return place !== null && Math.abs(time - place) <= seconds
     },
     /**
      * Fetch the current user's media progress from the server for a given library item / episode.
@@ -403,6 +435,7 @@ export default {
      * if local item is open then fetch the server media progress and update if more recent
      */
     async deviceFocused(hasFocus) {
+      this[hasFocus ? 'focusedAt' : 'unfocusedAt'] = Date.now()
       if (!this.currentPlaybackSession || !hasFocus) return
       // dont update timestamps if player is playing
       if (this.$refs.audioPlayer?.isPlaying) return
@@ -423,13 +456,15 @@ export default {
         // server item so fetch server media progress and update player time
         console.log('[AudioPlayerContainer] device visibility: checking server media progress for server media item open in player')
         const data = await this.getServerMediaProgressForCurrentSession()
-        if (!data) return
+        // Keep a place the user chose here since. The server's clock can be ahead of this one, so its time
+        // alone does not count while it still has the place of the last pause
+        if (!data?.lastUpdate || data.lastUpdate <= this.movedAt || this.isNear(data.currentTime, this.pausedPlace, 5)) return
         if (!this.$refs.audioPlayer?.isPlaying) {
           console.log('[AudioPlayerContainer] device visibility: got server media progress', data.currentTime, 'last time in player is', this.currentTime)
           // Only seek if the difference is greater than 1 second
           if (Math.abs(data.currentTime - this.currentTime) > 1) {
             // Use seek() so the native audio player's current session is updated
-            this.$refs.audioPlayer.seek(data.currentTime)
+            this.playbackTimeUpdate(data.currentTime)
           }
         }
       }
