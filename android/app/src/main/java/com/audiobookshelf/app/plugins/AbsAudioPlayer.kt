@@ -236,7 +236,8 @@ class AbsAudioPlayer : Plugin() {
         Handler(Looper.getMainLooper()).post {
           Log.d(tag, "prepareLibraryItem: Preparing Local Media item ${jacksonMapper.writeValueAsString(it)}")
           val playbackSession = it.getPlaybackSession(episode, playerNotificationService.getDeviceInfo())
-          if (startTimeOverride != null) {
+          // Within the last 5 seconds preparePlayer would start from the beginning: the saved place is kept then
+          if (startTimeOverride != null && startTimeOverride in 0.0..playbackSession.duration - 5) {
             Log.d(tag, "prepareLibraryItem: Using start time override $startTimeOverride")
             playbackSession.currentTime = startTimeOverride
           }
@@ -293,7 +294,7 @@ class AbsAudioPlayer : Plugin() {
               }
               call.resolve(JSObject("{\"error\":\"Server play request failed\"}"))
             } else {
-              if (startTimeOverride != null) {
+              if (startTimeOverride != null && startTimeOverride in 0.0..it.duration - 5) {
                 Log.d(tag, "prepareLibraryItem: Using start time override $startTimeOverride")
                 it.currentTime = startTimeOverride
               }
