@@ -197,8 +197,7 @@ export default {
           }
         }
         loading.task = pdf.createLoadingTask(params, {
-          onProgress: (status) => this.loading === loading && this.progressEvt(status),
-          onPassword: () => {} // Nobody can enter one, so the book is given up like one that does not go on loading
+          onProgress: (status) => this.loading === loading && this.progressEvt(status)
         })
         await loading.task.promise
       } catch (error) {

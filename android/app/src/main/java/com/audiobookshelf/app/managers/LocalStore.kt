@@ -43,18 +43,23 @@ object LocalStore {
   private fun lockOf(book: String, key: String) = locks["$book/$key".hashCode().mod(locks.size)]
 
   /** A damaged entry is put aside and counts as not there. */
-  fun <T> read(book: String, key: String): T? {
+  inline fun <reified T : Any> read(book: String, key: String): T? = read(book, key, T::class.java)
+
+  fun <T : Any> read(book: String, key: String, kind: Class<T>): T? {
     try {
-      Paper.book(book).read<T>(key)?.let { return it }
+      val value: Any? = Paper.book(book).read(key)
+      if (kind.isInstance(value)) return kind.cast(value)
     } catch (e: Exception) {
       // The read below decides what it is
     }
     synchronized(lockOf(book, key)) {
       try {
-        Paper.book(book).read<T>(key)?.let { return it }
-        if (!Paper.book(book).contains(key)) return null
+        val value: Any? = Paper.book(book).read(key)
+        if (kind.isInstance(value)) return kind.cast(value)
+        if (value == null && !Paper.book(book).contains(key)) return null
         // The app never saves an empty entry. A power cut can leave a file of zeros, which reads like one.
-        Log.e(TAG, "Entry $key of $book is empty")
+        // Other damage can read like a value of another kind.
+        Log.e(TAG, "Entry $key of $book is ${if (value == null) "empty" else "damaged: it holds a ${value.javaClass.name}"}")
       } catch (e: Exception) {
         // The file may be good when the system could not open or read it
         if (generateSequence<Throwable>(e) { it.cause }.any { it is IOException }) throw e
@@ -68,10 +73,12 @@ object LocalStore {
   }
 
   /** All entries of a book, also those that an interrupted write left in their backup file only. */
-  fun <T : Any> readAll(book: String): List<T> {
+  inline fun <reified T : Any> readAll(book: String): List<T> = readAll(book, T::class.java)
+
+  fun <T : Any> readAll(book: String, kind: Class<T>): List<T> {
     val keys = Paper.book(book).allKeys
     val backups = File(Paper.book(book).path).list { _, name -> name.endsWith(".pt.bak") }.orEmpty()
-    return (keys + backups.map { it.removeSuffix(".pt.bak") }).distinct().mapNotNull { read<T>(book, it) }
+    return (keys + backups.map { it.removeSuffix(".pt.bak") }).distinct().mapNotNull { read(book, it, kind) }
   }
 
   /** Throws when the entry cannot be saved. The entry saved before is still there then. */
