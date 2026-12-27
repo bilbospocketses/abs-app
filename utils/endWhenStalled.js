@@ -1,4 +1,4 @@
-const NO_PROGRESS_LIMIT = 60000
+export const NO_PROGRESS_LIMIT = 60000
 
 /**
  * Ends an axios request when nothing arrives for a while. A slow download that goes on is left alone.

@@ -10,7 +10,7 @@
 import MobiParser from '@/assets/ebooks/mobi.js'
 import HtmlParser from '@/assets/ebooks/htmlParser.js'
 import defaultCss from '@/assets/ebooks/basic.js'
-import { disableInsideLinks } from '@/plugins/cleanHtml'
+import { disableInsideLinks, openWebLinks } from '@/plugins/cleanHtml'
 
 export default {
   props: {
@@ -105,6 +105,7 @@ export default {
         let iFrame = document.getElementsByTagName('iframe')[0]
         iFrame.contentDocument.body.innerHTML = anchoredDoc.documentElement.outerHTML
         disableInsideLinks(iFrame.contentDocument)
+        openWebLinks(iFrame.contentDocument)
 
         // Add css
         let style = iFrame.contentDocument.createElement('style')

@@ -3,6 +3,7 @@
 </template>
 
 <script>
+import Vue from 'vue'
 import { Dialog } from '@capacitor/dialog'
 import { AbsDownloader } from '@/plugins/capacitor'
 import cellularPermissionHelpers from '@/mixins/cellularPermissionHelpers'
@@ -14,7 +15,7 @@ export default {
       return false
     })
     if (!series) {
-      return redirect('/oops?message=Series not found')
+      return redirect('/bookshelf', { error: Vue.prototype.$strings.MessageSeriesLoadFailed })
     }
     store.commit('globals/setSeries', series)
     return {

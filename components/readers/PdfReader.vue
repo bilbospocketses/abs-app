@@ -14,7 +14,7 @@
     <div class="h-full flex items-center justify-center">
       <div :style="{ width: pdfWidth + 'px', height: pdfHeight + 'px' }" class="w-full h-full overflow-auto">
         <div v-if="loadedRatio > 0 && loadedRatio < 1" style="background-color: green; color: white; text-align: center" :style="{ width: loadedRatio * 100 + '%' }">{{ Math.floor(loadedRatio * 100) }}%</div>
-        <pdf v-if="pdfDocInitParams" ref="pdf" class="m-auto z-10 border border-black border-opacity-20 shadow-md bg-white" :src="pdfDocInitParams" :page="page" :rotate="rotate" @progress="loadedRatio = $event" @error="error" @num-pages="numPagesLoaded" @link-clicked="page = $event" @loaded="loadedEvt" @click.native.capture="stopInsideLink" @auxclick.native.capture="stopInsideLink"></pdf>
+        <pdf v-if="pdfDocInitParams" ref="pdf" class="m-auto z-10 border border-black border-opacity-20 shadow-md bg-white" :src="pdfDocInitParams" :page="page" :rotate="rotate" @progress="progressEvt" @error="error" @num-pages="numPagesLoaded" @link-clicked="page = $event" @loaded="loadedEvt" @page-size="placeLinks"></pdf>
       </div>
     </div>
 
@@ -27,7 +27,9 @@
 
 <script>
 import pdf from '@teckel/vue-pdf'
-import { isOutsideLink } from '@/plugins/cleanHtml'
+import { RenderingCancelledException } from 'pdfjs-dist/es5/build/pdf'
+import { isOutsideLink, keepReachable } from '@/plugins/cleanHtml'
+import { NO_PROGRESS_LIMIT } from '@/utils/endWhenStalled'
 
 export default {
   components: {
@@ -118,11 +120,27 @@ export default {
     }
   },
   methods: {
-    // The PDF library makes plain links, and the browser follows them itself. A link within the book goes on working:
-    // the library turns the page for it
-    stopInsideLink(event) {
-      const link = event.target.closest('a[href]')
-      if (link && !isOutsideLink(link.href)) event.preventDefault()
+    // The PDF library places the links in the pixels of the page's picture, which has more of them than the screen's layout
+    placeLinks(pictureWidth) {
+      if (!pictureWidth) return
+      const { canvas, annotationLayer } = this.$refs.pdf.$refs
+      annotationLayer.style.transform = `scale(${canvas.offsetWidth / pictureWidth})`
+    },
+    // The PDF library makes plain links, and the browser follows them itself, also when they are dragged. A link within
+    // the book needs no address: the library turns the page for it
+    disableInsideLinks() {
+      const annotationLayer = this.$refs.pdf?.$refs.annotationLayer
+      if (!annotationLayer) return
+      annotationLayer.querySelectorAll('a[href]').forEach((link) => {
+        if (isOutsideLink(link.href)) return
+        // Of a link over several lines, the library makes only the first line work
+        const { annotationId } = link.parentElement.dataset
+        const firstLine = annotationLayer.querySelector(`[data-annotation-id="${annotationId}"] > a`)
+        if (firstLine !== link) link.onclick = () => firstLine.onclick?.()
+        link.removeAttribute('href')
+        link.style.cursor = 'pointer'
+        if (link.onclick) keepReachable(link)
+      })
     },
     async updateProgress() {
       if (!this.keepProgress) return
@@ -156,7 +174,22 @@ export default {
         })
       }
     },
+    // The PDF library loads the file itself and would wait forever for a server that stops half way
+    waitForProgress() {
+      clearTimeout(this.stallTimer)
+      this.stallTimer = setTimeout(() => {
+        console.error('[PdfReader] Nothing arrived for', NO_PROGRESS_LIMIT, 'ms')
+        this.pdfDocInitParams = null
+        this.$toast.error(this.$strings.MessageEbookLoadFailed)
+      }, NO_PROGRESS_LIMIT)
+    },
+    progressEvt(ratio) {
+      this.loadedRatio = ratio
+      // The rest of an open book may go on loading
+      if (!this.numPages) this.waitForProgress()
+    },
     loadedEvt() {
+      clearTimeout(this.stallTimer)
       if (this.savedPage && this.savedPage > 0 && this.savedPage <= this.numPages) {
         this.page = this.savedPage
       }
@@ -197,9 +230,13 @@ export default {
           Authorization: `Bearer ${newAccessToken}`
         }
       }
+      this.waitForProgress()
       this.isRefreshing = false
     },
     async error(err) {
+      // The library draws a page again when its size is not right yet, and reports the drawing it gave up
+      if (err instanceof RenderingCancelledException) return
+      clearTimeout(this.stallTimer)
       if (err && err.status === 401) {
         console.log('Received 401 error, refreshing token')
         await this.refreshToken()
@@ -211,6 +248,11 @@ export default {
     screenOrientationChange() {
       this.windowWidth = window.innerWidth
       this.windowHeight = window.innerHeight
+      // The library draws the page again only when its size changes a lot
+      this.$nextTick(() => {
+        const canvas = this.$refs.pdf?.$refs.canvas
+        if (canvas) this.placeLinks(canvas.width)
+      })
     },
     init() {
       this.pdfDocInitParams = {
@@ -220,6 +262,7 @@ export default {
           Authorization: `Bearer ${this.userToken}`
         }
       }
+      this.waitForProgress()
     }
   },
   mounted() {
@@ -235,8 +278,17 @@ export default {
     window.addEventListener('resize', this.screenOrientationChange)
 
     this.init()
+
+    // The library does not say when it has made the links of a page
+    this.linkObserver = new MutationObserver(this.disableInsideLinks)
+    this.$nextTick(() => {
+      const annotationLayer = this.$refs.pdf?.$refs.annotationLayer
+      if (annotationLayer) this.linkObserver.observe(annotationLayer, { childList: true })
+    })
   },
   beforeDestroy() {
+    this.linkObserver.disconnect()
+    clearTimeout(this.stallTimer)
     if (screen.orientation) {
       // Not available on ios
       screen.orientation.removeEventListener('change', this.screenOrientationChange)
