@@ -67,6 +67,7 @@ export default {
       showPageMenu: false,
       showInfoMenu: false,
       loadTimeout: null,
+      numAsked: 0, // Pages the open comic was asked for
       numAnswers: 0,
       loadedFirstPage: false,
       comicMetadata: null,
@@ -230,6 +231,7 @@ export default {
     },
     async extractFile(filename) {
       const archive = this.archive
+      this.numAsked++
       this.setLoadTimeout()
       const file = await this.filesObject[filename].extract().catch((error) => {
         if (archive === this.archive) console.error('ComicReader.extractFile failed:', error)
@@ -239,10 +241,13 @@ export default {
       // When pages are turned fast, an answer can reach the call for another page. But they come in order: the last one counts
       const answer = ++this.numAnswers
       const image = file && (await this.readAsDataUrl(file))
+      if (archive !== this.archive) return
       if (!image) this.showError('Read page file failed')
       if (answer !== this.numAnswers) return
 
       this.mainImg = image
+      // A later page is still on its way: the loading sign is for that one
+      if (answer !== this.numAsked) return
       clearTimeout(this.loadTimeout)
       this.loading = false
     },
@@ -263,6 +268,8 @@ export default {
       this.opening = null
       this.archive = null
       this.numPages = 0
+      this.numAsked = 0
+      this.numAnswers = 0
       clearTimeout(this.loadTimeout)
       if (!archive) return
       archive._worker.terminate()
