@@ -33,7 +33,7 @@ function makeApp(t) {
       return { status, output: stdout + stderr }
     }
   }
-  for (const name of ['third-party-notices.mjs', 'check-apk-licenses.sh']) {
+  for (const name of ['third-party-notices.mjs', 'release/check-apk-licenses.sh']) {
     app.put(`scripts/${name}`, fs.readFileSync(path.join(scripts, name)))
     fs.chmodSync(path.join(root, 'scripts', name), 0o755)
   }
@@ -194,7 +194,7 @@ test('apk: it has to carry both files as they are in the repo', (t) => {
   const both = { 'assets/public/LICENSE': 'The license of the app.\n', 'assets/public/THIRD-PARTY-NOTICES.md': notices }
   const check = (files) => {
     app.put('app.apk', files ? zip({ 'assets/public/index.html': '<html>', ...files }) : 'no zip file')
-    const { status, stdout, stderr } = spawnSync(path.join(app.root, 'scripts/check-apk-licenses.sh'), [path.join(app.root, 'app.apk')], { encoding: 'utf8' })
+    const { status, stdout, stderr } = spawnSync(path.join(app.root, 'scripts/release/check-apk-licenses.sh'), [path.join(app.root, 'app.apk')], { encoding: 'utf8' })
     return { status, output: stdout + stderr }
   }
   green(check(both))

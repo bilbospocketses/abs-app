@@ -82,7 +82,7 @@ jobs:
           mv -v "$src" "android/app/build/outputs/apk/debug/audiobookshelf-${build}.apk"
 
       - name: check that the apk carries the licenses
-        run: scripts/check-apk-licenses.sh android/app/build/outputs/apk/debug/*.apk
+        run: scripts/release/check-apk-licenses.sh android/app/build/outputs/apk/debug/*.apk
 
       - name: upload app
         uses: actions/upload-artifact@v4

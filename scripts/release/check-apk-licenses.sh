@@ -3,7 +3,7 @@
 #   check-apk-licenses.sh APK
 set -euo pipefail
 [ $# -eq 1 ] || { echo 'usage: check-apk-licenses.sh APK' >&2; exit 2; }
-apk="$1" repo="$(dirname "${BASH_SOURCE[0]}")/.."
+apk="$1" repo="$(dirname "${BASH_SOURCE[0]}")/../.."
 [ -f "$apk" ] || { echo "ERROR: $apk is not there" >&2; exit 1; }
 
 bad=0

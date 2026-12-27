@@ -170,7 +170,7 @@ jobs:
       - name: Verify
         run: |
           scripts/release/verify-apk.sh "signed/abs-android-tv-release-$VERSION.apk" "$VERSION" scripts/release/certificates.env
-          scripts/check-apk-licenses.sh "signed/abs-android-tv-release-$VERSION.apk"
+          scripts/release/check-apk-licenses.sh "signed/abs-android-tv-release-$VERSION.apk"
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -263,7 +263,7 @@ jobs:
           name="abs-android-tv-release-$VERSION.apk"
           scripts/release/sign-apk.sh "unsigned/$name" "signed/$name"
           scripts/release/verify-apk.sh "signed/$name" "$VERSION" "$keys/certificates.env"
-          scripts/check-apk-licenses.sh "signed/$name"
+          scripts/release/check-apk-licenses.sh "signed/$name"
           mv "signed/$name" "signed/DRY-RUN-$name"
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

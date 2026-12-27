@@ -896,6 +896,10 @@ Made by `scripts/third-party-notices.mjs`. Do not change it by hand.
   - Animal Sniffer: Copyright (c) 2008 Kohsuke Kawaguchi and codehaus.org.
   - Checker Framework Annotations
   - Source: https://maven.google.com/web/index.html#com.google.android.gms
+- `pictures and drawings without a named source`, static/wood_panels.jpg, static/book_placeholder.jpg, the GitHub marks in pages/account.vue and pages/connect.vue, the drawing in components/covers/AuthorImage.vue, and in the icon font absicons, some also as Android drawings: audiobookshelf, authors, books-1, columns, database, home, list, microphone-1, microphone-2, podcast and radio
+  - License: not confirmed
+  - The files name no author. They came with audiobookshelf-app.
+  - Source: https://github.com/advplyr/audiobookshelf-app
 - `string-to-slug.js`, plugins/init.client.js, changed since
   - License: not confirmed
   - By spyesx
