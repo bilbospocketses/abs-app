@@ -6,7 +6,7 @@ import { pathToFileURL } from 'node:url'
 const RATE = 32000 // samples in a second
 const SECONDS = 2.8
 const PITCH = 659.255 // Hz, the note E5
-const PEAK = 0.085 // of full scale: as loud as the bell it took the place of, -28.9 LUFS in the loudest 400 ms
+const PEAK = 0.085 // of full scale: about as loud as the bell it took the place of, -28.9 LUFS in the loudest 400 ms
 const ATTACK = 0.004 // seconds until a tone is there
 const FADE = 0.2 // seconds at the end, so that it does not click
 
