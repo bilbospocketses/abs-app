@@ -6,9 +6,11 @@ import android.net.Uri
 import android.util.Log
 import androidx.documentfile.provider.DocumentFile
 import com.anggrayudi.storage.callback.FileCallback
+import com.anggrayudi.storage.file.CreateMode
 import com.anggrayudi.storage.file.DocumentFileCompat
 import com.anggrayudi.storage.file.MimeType
 import com.anggrayudi.storage.file.child
+import com.anggrayudi.storage.file.makeFolder
 import com.anggrayudi.storage.file.moveFileTo
 import com.anggrayudi.storage.media.FileDescription
 import com.audiobookshelf.app.MainActivity
@@ -420,9 +422,17 @@ class DownloadItemManager(
 
     // Android can hide an earlier copy from File while the access to the chosen folder still reaches it
     val replacer =
-            FileReplacer(downloadItemPart.filename) { name ->
-              localFolderFile.child(context, "${downloadItemPart.finalDestinationSubfolder}/$name")
-            }
+            FileReplacer(
+                    downloadItemPart.filename,
+                    find = { name ->
+                      localFolderFile.child(context, "${downloadItemPart.finalDestinationSubfolder}/$name")
+                    },
+                    create = { name ->
+                      localFolderFile
+                              .makeFolder(context, downloadItemPart.finalDestinationSubfolder, CreateMode.REUSE)
+                              ?.createFile(MimeType.BINARY_FILE, name)
+                    }
+            )
 
     val fcb =
             object : FileCallback() {
@@ -449,13 +459,12 @@ class DownloadItemManager(
 
     synchronized(lock) { downloadItemPart.isMoving = true }
     replacer.prepare()
-    // AUDIO for every file: it has no ending of its own, so the file has the right name from the start and
-    // is found again when the move is broken off. With BINARY_FILE, Book.m4b is Book.m4a until it is complete.
+    // Without a type, the library leaves a name without an ending as it is. With BINARY_FILE it adds ".bin".
     val fileDescription =
             FileDescription(
                     replacer.partName,
                     downloadItemPart.finalDestinationSubfolder,
-                    MimeType.AUDIO
+                    null
             )
     file.moveFileTo(context, localFolderFile, fileDescription, fcb)
   }
