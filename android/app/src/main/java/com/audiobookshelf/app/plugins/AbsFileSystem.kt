@@ -3,6 +3,7 @@ package com.audiobookshelf.app.plugins
 import android.app.AlertDialog
 import android.net.Uri
 import android.os.Build
+import android.provider.DocumentsContract
 import android.util.Log
 import androidx.annotation.RequiresApi
 import androidx.documentfile.provider.DocumentFile
@@ -18,6 +19,7 @@ import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
 import com.getcapacitor.*
 import com.getcapacitor.annotation.CapacitorPlugin
 import java.io.File
+import java.io.IOException
 
 @CapacitorPlugin(name = "AbsFileSystem")
 class AbsFileSystem : Plugin() {
@@ -211,9 +213,8 @@ class AbsFileSystem : Plugin() {
       localLibraryItem?.folderId?.let { folderId ->
         val folder = DeviceManager.dbManager.getLocalFolder(folderId)
         folder?.absolutePath?.let { folderPath ->
-          val splitAbsolutePath = absolutePath.split("/")
-          val fullSubDir = splitAbsolutePath.subList(0, splitAbsolutePath.size - 1).joinToString("/")
-          if (fullSubDir != folderPath) {
+          val fullSubDir = getSubfolderPath(absolutePath, folderPath)
+          if (fullSubDir != null) {
             val subdirHasAnItem = DeviceManager.dbManager.getLocalLibraryItems().any { _localLibraryItem ->
               if (_localLibraryItem.id == localLibraryItemId) {
                 false
@@ -234,10 +235,9 @@ class AbsFileSystem : Plugin() {
         success = true
       }
 
-      if (subfolderPathToDelete != "") {
-        Log.d(tag, "Deleting empty subfolder at $subfolderPathToDelete")
-        val docfilesub = DocumentFileCompat.fromFullPath(mainActivity, subfolderPathToDelete)
-        docfilesub?.delete()
+      if (success && subfolderPathToDelete != "") {
+        val deleted = deleteFolderIfEmpty(subfolderPathToDelete)
+        Log.d(tag, "Subfolder $subfolderPathToDelete ${if (deleted) "was empty and is deleted" else "stays"}")
       }
     }
 
@@ -245,6 +245,48 @@ class AbsFileSystem : Plugin() {
       DeviceManager.dbManager.removeLocalLibraryItem(localLibraryItemId)
     }
     call.resolve(JSObject("{\"success\":$success}"))
+  }
+
+  /**
+   * The folder that holds the item, or null when it must stay: only a folder below the one the user chose
+   * may go, and none that the user chose. The same folder can be written in several ways, so this compares
+   * canonical paths. Android's shared storage does not tell upper and lower case apart.
+   */
+  private fun getSubfolderPath(itemPath: String, chosenPath: String): String? {
+    return try {
+      val subfolder = File(itemPath).canonicalFile.parent ?: return null
+      val isBelowChosen = subfolder.startsWith(File(chosenPath).canonicalPath + "/")
+      val isChosen = DeviceManager.dbManager.getAllLocalFolders().any {
+        File(it.absolutePath).canonicalPath.equals(subfolder, ignoreCase = true)
+      }
+      if (isBelowChosen && !isChosen) subfolder else null
+    } catch (e: IOException) {
+      Log.e(tag, "Path of $itemPath or of a chosen folder cannot be resolved", e)
+      null
+    }
+  }
+
+  private fun deleteFolderIfEmpty(path: String): Boolean {
+    val folder = DocumentFileCompat.fromFullPath(mainActivity, path) ?: return false
+    // File.delete() fails when the folder holds anything. DocumentFile.delete() deletes the content too.
+    if (folder.isRawFile) return File(path).delete()
+    return isSurelyEmpty(folder) && folder.delete()
+  }
+
+  // Asks the provider itself, because listFiles() and isEmpty() also answer "empty" when the query failed
+  private fun isSurelyEmpty(folder: DocumentFile): Boolean {
+    return try {
+      val childrenUri = DocumentsContract.buildChildDocumentsUriUsingTree(folder.uri, folder.id)
+      val columns = arrayOf(DocumentsContract.Document.COLUMN_DOCUMENT_ID)
+      mainActivity.contentResolver.query(childrenUri, columns, null, null, null)?.use {
+        it.count == 0 &&
+          !it.extras.getBoolean(DocumentsContract.EXTRA_LOADING) &&
+          !it.extras.containsKey(DocumentsContract.EXTRA_ERROR)
+      } ?: false
+    } catch (e: Exception) {
+      Log.e(tag, "Folder ${folder.uri} cannot be listed", e)
+      false
+    }
   }
 
   @PluginMethod
