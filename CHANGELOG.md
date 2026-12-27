@@ -42,6 +42,7 @@ Entries below are quoted from `docs/PR_DESCRIPTION.md` where that file has a per
 
 ### Changed
 
+- **feat(sleep timer): the chime is a new sound** — one bell note, made by a small script from pure tones, as loud as the old one. The terms of the old sound did not fit an app whose source is open. (`bell.wav`, `make-chime.mjs`)
 - **docs: the release guide says what is done and tried** — the keys are set up, and v1.0.12 was the first release built and signed on GitHub. (`docs/RELEASING.md`)
 
 ### Removed
