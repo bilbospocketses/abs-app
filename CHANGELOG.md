@@ -8,6 +8,10 @@ Entries below are quoted from `docs/PR_DESCRIPTION.md` where that file has a per
 
 ## [Unreleased]
 
+### Added
+
+- **feat(licenses): the app carries its license and the licenses of the parts by others** — one file names every library, font, drawing and copied file in the app with its version, license and copyright line, holds each license text once, and says where the source is. A build fails when a part is not named in it, or when the APK lacks one of the two files. (`THIRD-PARTY-NOTICES.md`, `third-party-notices.mjs`, `check-apk-licenses.sh`)
+
 ### Fixed
 
 - **fix(reader): comic pages come in the right order** — the pages were ordered only by the last number in the file name, so a comic with several chapters mixed them: page 1 of every chapter, then page 2 of every chapter. Now the whole name counts, folders first, and page 2 still comes before page 10. Images without a number stay at the end. In a comic whose order changes, a page saved earlier can now be a different picture. (`utils/comicPages.js`, `components/readers/ComicReader.vue`)

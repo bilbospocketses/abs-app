@@ -1,3 +1,5 @@
+const fs = require('fs')
+const path = require('path')
 const pkg = require('./package.json')
 
 export default {
@@ -38,6 +40,30 @@ export default {
   modules: ['@nuxtjs/axios'],
 
   axios: {},
+
+  hooks: {
+    // The packages that are in the bundle, for scripts/third-party-notices.mjs. The list goes into the build folder,
+    // so a build that is skipped because nothing changed still has it.
+    'build:compiled'({ name, stats }) {
+      if (name !== 'client') return
+      const folders = new Set()
+      const add = ({ resource, modules = [] }) => {
+        const folder = resource && path.relative(__dirname, resource.split('?')[0]).replace(/\\/g, '/').match(/^(?:.*\/)?node_modules\/(?:@[^/]+\/)?[^./][^/]*/)
+        if (folder) folders.add(folder[0])
+        modules.forEach(add)
+      }
+      const addAll = ({ modules, children }) => {
+        modules.forEach(add)
+        children.forEach(addAll)
+      }
+      addAll(stats.compilation)
+      fs.writeFileSync(path.resolve(stats.compilation.outputOptions.path, '../../third-party-packages.json'), JSON.stringify([...folders].sort(), null, 2) + '\n')
+    },
+    // The app carries its own license and those of the parts by others.
+    'generate:done'({ distPath }) {
+      for (const file of ['LICENSE', 'THIRD-PARTY-NOTICES.md']) fs.copyFileSync(path.join(__dirname, file), path.join(distPath, file))
+    }
+  },
 
   build: {
     postcss: {

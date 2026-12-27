@@ -6,7 +6,17 @@ GitHub builds, signs and publishes every release from a tag (`.github/workflows/
 
 The keys are set up since December 2026, and v1.0.12 was the first release made this way. After a change to the signing, go through "After a change to the signing" below before you push a tag.
 
-1. In a PR, rename `## [Unreleased]` in `CHANGELOG.md` to `## [X.Y.Z] — date`, and put a new empty `## [Unreleased]` above it. That section becomes the release notes. Merge the PR.
+1. In a PR, rename `## [Unreleased]` in `CHANGELOG.md` to `## [X.Y.Z] — date`, and put a new empty `## [Unreleased]` above it. That section becomes the release notes.
+
+   In the same PR, bring `THIRD-PARTY-NOTICES.md` up to date. The app carries it, and it names every part by others with its version and license. The list of Android libraries comes from the newest "Build APK" run on `android-tv-dpad-navigation`, because only Gradle knows it:
+
+   ```bash
+   gh run download <run id> --repo bilbospocketses/abs-app --name release-parts --dir android/app/build/third-party
+   npm ci && npm run generate
+   node scripts/third-party-notices.mjs write
+   ```
+
+   If it says that a part is new or that a license changed, look the license up at the part's own source, correct `scripts/third-party-parts.json`, and run `write` again. Commit both files, then merge the PR.
 2. Do a dry run: Actions, Release, Run workflow, and enter `X.Y.Z`. It builds the app, signs it with throwaway keys and publishes nothing. Its APK is only for looking at; it cannot update an installed copy.
 3. Tag the merge commit and push the tag:
 
@@ -24,7 +34,7 @@ The keys are set up since December 2026, and v1.0.12 was the first release made 
 
 Never move a pushed tag. The repo's tag rule blocks deleting one and force-pushing it. If a run fails for a reason outside the code, rerun it. If the code has to change, release the next version number.
 
-The workflow refuses to publish when a secret is missing, the tag is not on the default branch, the tag and `CHANGELOG.md` name different versions, a certificate is not the expected one, or the version code does not rise.
+The workflow refuses to publish when a secret is missing, the tag is not on the default branch, the tag and `CHANGELOG.md` name different versions, `THIRD-PARTY-NOTICES.md` is not up to date or not in the APK, a certificate is not the expected one, or the version code does not rise.
 
 ## Versions
 

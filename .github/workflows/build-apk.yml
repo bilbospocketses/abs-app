@@ -37,6 +37,9 @@ jobs:
       - name: build Nuxt project
         run: npm run generate
 
+      - name: check the third-party notices
+        run: node scripts/third-party-notices.mjs check
+
       - name: copy to Android project
         run: npx cap sync
 
@@ -56,6 +59,17 @@ jobs:
       - name: build Android app
         run: ./android/gradlew assembleRelease -p android --no-daemon
 
+      # Uploaded before the check, because docs/RELEASING.md needs it when the check is red.
+      - name: upload the list of Android libraries
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-parts
+          path: android/app/build/third-party/release-parts.txt
+          if-no-files-found: error
+
+      - name: check the third-party notices again, now with the Android libraries
+        run: node scripts/third-party-notices.mjs check
+
       - name: rename apk
         run: |
           set -e
@@ -66,6 +80,9 @@ jobs:
           build="$(date +%Y%m%d-%H%M%S)-$(git rev-parse --short HEAD)"
           mkdir -p android/app/build/outputs/apk/debug
           mv -v "$src" "android/app/build/outputs/apk/debug/audiobookshelf-${build}.apk"
+
+      - name: check that the apk carries the licenses
+        run: scripts/check-apk-licenses.sh android/app/build/outputs/apk/debug/*.apk
 
       - name: upload app
         uses: actions/upload-artifact@v4

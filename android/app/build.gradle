@@ -159,4 +159,17 @@ dependencies {
   implementation 'com.fasterxml.jackson.module:jackson-module-kotlin:2.12.2'
 }
 
+// The libraries inside the release, one group:name:version per line, for scripts/third-party-notices.mjs.
+def releaseParts = tasks.register('listReleaseParts') {
+  def resolution = configurations.releaseRuntimeClasspath.incoming.resolutionResult
+  def list = layout.buildDirectory.file('third-party/release-parts.txt')
+  outputs.file(list)
+  outputs.upToDateWhen { false }
+  doLast {
+    def libraries = resolution.allComponents*.id.findAll { it instanceof org.gradle.api.artifacts.component.ModuleComponentIdentifier }
+    list.get().asFile.text = libraries.collect { "${it.group}:${it.module}:${it.version}\n" }.sort().join('')
+  }
+}
+tasks.matching { it.name == 'assembleRelease' }.configureEach { dependsOn releaseParts }
+
 apply from: 'capacitor.build.gradle'
