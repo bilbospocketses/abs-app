@@ -1174,7 +1174,7 @@ export default {
       }
 
       if (this.lastServerConnectionConfig) {
-        console.log('[ServerConnectForm] init with lastServerConnectionConfig', this.lastServerConnectionConfig)
+        console.log('[ServerConnectForm] init with lastServerConnectionConfig', this.lastServerConnectionConfig.address)
         this.connectToServer(this.lastServerConnectionConfig)
       } else {
         this.showForm = !this.serverConnectionConfigs.length

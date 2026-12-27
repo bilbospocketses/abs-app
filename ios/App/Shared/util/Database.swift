@@ -331,7 +331,7 @@ class Database {
         var logsRemoved = 0
         try? realm.write {
             allLogs.forEach { log in
-                if log.timestamp < Int(keepLogCutoff.timeIntervalSince1970) {
+                if log.timestamp < Int(keepLogCutoff.timeIntervalSince1970 * 1000) {
                     realm.delete(log)
                     logsRemoved += 1
                 }
