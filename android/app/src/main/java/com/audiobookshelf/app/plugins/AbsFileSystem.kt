@@ -231,8 +231,8 @@ class AbsFileSystem : Plugin() {
       if (docfile?.exists() == true) {
         success = docfile.delete() == true
       } else {
-        Log.d(tag, "Folder $contentUrl doesn't exist")
-        success = true
+        success = isSurelyGone(Uri.parse(contentUrl))
+        Log.d(tag, "Folder $contentUrl ${if (success) "doesn't exist" else "is not answered for"}")
       }
 
       if (success && subfolderPathToDelete != "") {
@@ -276,19 +276,37 @@ class AbsFileSystem : Plugin() {
     return isSurelyEmpty(folder) && folder.delete()
   }
 
-  // Asks the provider itself, because listFiles() and isEmpty() also answer "empty" when the query failed
-  private fun isSurelyEmpty(folder: DocumentFile): Boolean {
+  private fun isSurelyEmpty(folder: DocumentFile) = getChildIds(folder.uri, folder.id)?.isEmpty() == true
+
+  /**
+   * For a missing item the provider answers with null or an exception, as it does when it has no answer. So the
+   * listing of the folder above has to show it, or, if that one is gone too, the listing of a folder further up.
+   */
+  private fun isSurelyGone(uri: Uri): Boolean {
+    if (!DocumentsContract.isTreeUri(uri)) return true // A path, which the file system itself has answered for
+    val chosenId = DocumentsContract.getTreeDocumentId(uri)
+    var id = DocumentsContract.getDocumentId(uri)
+    while (id != chosenId) {
+      val parentId = id.substringBeforeLast('/', chosenId)
+      getChildIds(uri, parentId)?.let { return id !in it }
+      id = parentId
+    }
+    return false
+  }
+
+  // Asks the provider itself, because listFiles() and isEmpty() also answer "empty" when the query failed.
+  // Null if there is no answer, or not a whole one
+  private fun getChildIds(treeUri: Uri, folderId: String): List<String>? {
     return try {
-      val childrenUri = DocumentsContract.buildChildDocumentsUriUsingTree(folder.uri, folder.id)
+      val childrenUri = DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, folderId)
       val columns = arrayOf(DocumentsContract.Document.COLUMN_DOCUMENT_ID)
       mainActivity.contentResolver.query(childrenUri, columns, null, null, null)?.use {
-        it.count == 0 &&
-          !it.extras.getBoolean(DocumentsContract.EXTRA_LOADING) &&
-          !it.extras.containsKey(DocumentsContract.EXTRA_ERROR)
-      } ?: false
+        if (it.extras.getBoolean(DocumentsContract.EXTRA_LOADING) || it.extras.containsKey(DocumentsContract.EXTRA_ERROR)) return null
+        generateSequence { if (it.moveToNext()) it.getString(0) else null }.toList()
+      }
     } catch (e: Exception) {
-      Log.e(tag, "Folder ${folder.uri} cannot be listed", e)
-      false
+      Log.e(tag, "Folder $folderId cannot be listed", e)
+      null
     }
   }
 

@@ -28,6 +28,7 @@ import okhttp3.internal.EMPTY_REQUEST
 import org.json.JSONException
 import org.json.JSONObject
 import java.io.IOException
+import java.net.URLEncoder
 import java.util.concurrent.TimeUnit
 
 class ApiHandler(var ctx:Context) {
@@ -584,7 +585,7 @@ class ApiHandler(var ctx:Context) {
 
   fun getSearchResults(libraryId:String, queryString:String, cb: (LibraryItemSearchResultType?) -> Unit) {
     Log.d(tag, "Doing search for library $libraryId")
-    getRequest("/api/libraries/$libraryId/search?q=$queryString", null, null) {
+    getRequest("/api/libraries/$libraryId/search?q=${URLEncoder.encode(queryString, "UTF-8")}", null, null) {
       if (it.has("error")) {
         Log.e(tag, it.getString("error") ?: "getSearchResults Failed")
         cb(null)

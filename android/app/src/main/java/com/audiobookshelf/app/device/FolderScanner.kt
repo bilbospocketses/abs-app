@@ -299,6 +299,10 @@ class FolderScanner(var ctx: Context) {
     cb(downloadItemScanResult)
   }
 
+  /** A part of which nothing is left goes too: an author of only spaces gets no folder. */
+  private fun trimNameEnds(path: String) =
+          path.split('/').map { it.trimEnd('.', ' ') }.filter { it.isNotEmpty() }
+
   // Scan item after download and create local library item
   fun scanDownloadItem(downloadItem: DownloadItem, cb: (DownloadItemScanResult?) -> Unit) {
     // If downloading to internal storage handle separately
@@ -316,15 +320,21 @@ class FolderScanner(var ctx: Context) {
     var itemFolderAbsolutePath = ""
     // With the slash, so that "Daily" is not found in "The Daily". A book without an author already has it.
     val itemFolderEnd = "/" + downloadItem.itemSubfolder.trimStart('/')
-    foldersFound.forEach {
-      // e.g. absolute path is "storage/emulated/0/Audiobooks/Orson Scott Card/Enders Game"
-      //        and itemSubfolder is "Orson Scott Card/Enders Game"
-      if (it.getAbsolutePath(ctx).endsWith(itemFolderEnd)) {
-        itemFolderId = it.id
-        itemFolderUrl = it.uri.toString()
-        itemFolderBasePath = it.getBasePath(ctx)
-        itemFolderAbsolutePath = it.getAbsolutePath(ctx)
-      }
+    // e.g. absolute path is "storage/emulated/0/Audiobooks/Orson Scott Card/Enders Game"
+    //        and itemSubfolder is "Orson Scott Card/Enders Game"
+    // The whole path, because "/Title" of a book without an author is also the end of another author's "Ann/Title"
+    val itemPath = folderDf?.getAbsolutePath(ctx).orEmpty() + itemFolderEnd
+    val itemFolder =
+            foldersFound.findLast { it.getAbsolutePath(ctx) == itemPath }
+                    // An SD card drops a dot at the end of a folder's name
+                    ?: foldersFound.findLast { trimNameEnds(it.getAbsolutePath(ctx)) == trimNameEnds(itemPath) }
+                    // On Android 10, the chosen folder Downloads has another path than the one its folders begin with
+                    ?: foldersFound.findLast { it.getAbsolutePath(ctx).endsWith(itemFolderEnd) }
+    itemFolder?.let {
+      itemFolderId = it.id
+      itemFolderUrl = it.uri.toString()
+      itemFolderBasePath = it.getBasePath(ctx)
+      itemFolderAbsolutePath = it.getAbsolutePath(ctx)
     }
 
     if (itemFolderUrl == "") {

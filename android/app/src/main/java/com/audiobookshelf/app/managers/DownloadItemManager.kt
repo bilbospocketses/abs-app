@@ -3,6 +3,7 @@ package com.audiobookshelf.app.managers
 import android.app.DownloadManager
 import android.content.Context
 import android.net.Uri
+import android.provider.DocumentsContract
 import android.util.Log
 import androidx.documentfile.provider.DocumentFile
 import com.anggrayudi.storage.callback.FileCallback
@@ -10,6 +11,7 @@ import com.anggrayudi.storage.file.CreateMode
 import com.anggrayudi.storage.file.DocumentFileCompat
 import com.anggrayudi.storage.file.MimeType
 import com.anggrayudi.storage.file.child
+import com.anggrayudi.storage.file.id
 import com.anggrayudi.storage.file.makeFolder
 import com.anggrayudi.storage.file.moveFileTo
 import com.anggrayudi.storage.media.FileDescription
@@ -420,18 +422,20 @@ class DownloadItemManager(
       return
     }
 
+    val itemFolder = getItemFolder(localFolderFile, downloadItemPart.finalDestinationSubfolder)
+    if (itemFolder == null) {
+      Log.e(tag, "Cannot move ${downloadItemPart.filename}: its folder cannot be made")
+      attempt("Deleting the downloaded file") { file.delete() }
+      finishPart(downloadItemPart, true)
+      return
+    }
+
     // Android can hide an earlier copy from File while the access to the chosen folder still reaches it
     val replacer =
             FileReplacer(
                     downloadItemPart.filename,
-                    find = { name ->
-                      localFolderFile.child(context, "${downloadItemPart.finalDestinationSubfolder}/$name")
-                    },
-                    create = { name ->
-                      localFolderFile
-                              .makeFolder(context, downloadItemPart.finalDestinationSubfolder, CreateMode.REUSE)
-                              ?.createFile(MimeType.BINARY_FILE, name)
-                    }
+                    find = { name -> itemFolder.child(context, name) },
+                    create = { name -> itemFolder.createFile(MimeType.BINARY_FILE, name) }
             )
 
     val fcb =
@@ -463,10 +467,28 @@ class DownloadItemManager(
     val fileDescription =
             FileDescription(
                     replacer.partName,
-                    downloadItemPart.finalDestinationSubfolder,
+                    "",
                     null
             )
-    file.moveFileTo(context, localFolderFile, fileDescription, fcb)
+    file.moveFileTo(context, itemFolder, fileDescription, fcb)
+  }
+
+  /**
+   * Finds or makes the folder of an item. An SD card drops a dot at the end of a folder's name. The library compares
+   * names, so it would not find that folder again and make another one for each file. So the storage is asked too.
+   */
+  private fun getItemFolder(chosenFolder: DocumentFile, subfolder: String): DocumentFile? =
+          subfolder.split('/').filter { it.isNotBlank() }.fold(chosenFolder) { folder, name ->
+            folder.child(context, name)
+                    ?: findByPath(folder, name)
+                    ?: folder.makeFolder(context, name, CreateMode.REUSE)
+                    ?: return null
+          }
+
+  private fun findByPath(folder: DocumentFile, name: String): DocumentFile? {
+    if (!DocumentsContract.isTreeUri(folder.uri)) return null
+    val uri = DocumentsContract.buildDocumentUriUsingTree(folder.uri, "${folder.id}/$name")
+    return DocumentFile.fromTreeUri(context, uri)?.takeIf { it.isDirectory }
   }
 
   /**

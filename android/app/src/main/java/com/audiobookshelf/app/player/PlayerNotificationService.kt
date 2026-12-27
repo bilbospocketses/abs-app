@@ -222,16 +222,10 @@ class PlayerNotificationService : MediaBrowserServiceCompat() {
     // Initialize widget
     DeviceManager.initializeWidgetUpdater(ctx)
 
-    // To listen for network change from metered to unmetered
-    val networkRequest =
-            NetworkRequest.Builder()
-                    .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
-                    .addCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED)
-                    .addCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
-                    .build()
+    // To listen for changes of the network in use, metered or not
     val connectivityManager =
             getSystemService(ConnectivityManager::class.java) as ConnectivityManager
-    connectivityManager.registerNetworkCallback(networkRequest, networkCallback)
+    connectivityManager.registerDefaultNetworkCallback(networkCallback)
 
     DbManager.initialize(ctx)
 
@@ -2132,6 +2126,16 @@ class PlayerNotificationService : MediaBrowserServiceCompat() {
                   notifyChildrenChanged("/")
                 }
               }
+            }
+
+            // Only when no other network takes over
+            override fun onLost(network: Network) {
+              super.onLost(network)
+
+              isUnmeteredNetwork = false
+              hasNetworkConnectivity = false
+              Log.i(tag, "Network lost")
+              clientEventEmitter?.onNetworkMeteredChanged(isUnmeteredNetwork)
             }
           }
 

@@ -182,14 +182,16 @@ data class DeviceSettings(
   @get:JsonIgnore
   val jumpForwardTimeMs get() = jumpForwardTime * 1000L
   @get:JsonIgnore
-  val autoSleepTimerStartHour get() = autoSleepTimerStartTime.split(":")[0].toInt()
+  val autoSleepTimerStartHour get() = getTimePart(autoSleepTimerStartTime, "22:00", 0)
   @get:JsonIgnore
-  val autoSleepTimerStartMinute get() = autoSleepTimerStartTime.split(":")[1].toInt()
+  val autoSleepTimerStartMinute get() = getTimePart(autoSleepTimerStartTime, "22:00", 1)
   @get:JsonIgnore
-  val autoSleepTimerEndHour get() = autoSleepTimerEndTime.split(":")[0].toInt()
+  val autoSleepTimerEndHour get() = getTimePart(autoSleepTimerEndTime, "06:00", 0)
   @get:JsonIgnore
-  val autoSleepTimerEndMinute get() = autoSleepTimerEndTime.split(":")[1].toInt()
+  val autoSleepTimerEndMinute get() = getTimePart(autoSleepTimerEndTime, "06:00", 1)
 
+  // An older version could save an emptied time. The default is the one that the settings page shows for it
+  private fun getTimePart(time: String, default: String, index: Int) = time.ifEmpty { default }.split(":")[index].toInt()
 
   @JsonIgnore
   fun getShakeThresholdGravity() : Float { // Used in ShakeDetector
