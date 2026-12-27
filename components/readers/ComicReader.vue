@@ -38,7 +38,8 @@ import { Archive } from 'libarchive.js/main.js'
 import { CompressedFile } from 'libarchive.js/src/compressed-file'
 import { orderComicPages } from '@/utils/comicPages'
 
-// The library's own worker, but for one thing: it also answers when it cannot read the file (onerror)
+// The library's own worker, but for two things: it also answers when it cannot read the file (onerror), and it answers
+// only once when the comic holds two files of the name asked for (EXTRACT_SINGLE_FILE)
 const archiveOptions = Archive.init({
   workerUrl: '/libarchive/worker-bundle.js'
 })

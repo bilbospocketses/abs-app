@@ -112,7 +112,9 @@ export default {
     // between, and the browser would scroll along. showMoreRows adds it afterwards. Runs before the filterKey one below
     episodesFiltered(episodes, before) {
       const ids = new Set(episodes.map((ep) => ep.id))
-      this.numRows -= before.slice(0, this.numRows).filter((ep) => !ids.has(ep.id)).length
+      const drawn = before.slice(0, this.numRows)
+      const staying = drawn.filter((ep) => ids.has(ep.id))
+      this.numRows += this.countNewBefore(staying[staying.length - 1], before) - (drawn.length - staying.length)
       if (this.$store.state.isAndroidTv) this.keepFocusInList(before, ids)
     },
     sortKey: 'showFirstRows',
@@ -337,6 +339,13 @@ export default {
     showMoreRows() {
       if (this.numRows >= this.episodesSorted.length || !this.scrollContainer?.clientHeight) return
       if (this.$refs.end.getBoundingClientRect().top < this.getEndOfReach()) this.numRows += ROWS_PER_STEP
+    },
+    // New episodes in front of the last row must not push it out of the list: it can have the focus
+    countNewBefore(last, before) {
+      if (!last) return 0
+      const had = new Set(before.map((ep) => ep.id))
+      const end = this.episodesSorted.findIndex((ep) => ep.id === last.id)
+      return this.episodesSorted.slice(0, end).filter((ep) => !had.has(ep.id)).length
     },
     // When the episode with the focus goes from the list, the one that takes its place gets the focus, or else the last one
     keepFocusInList(before, ids) {
