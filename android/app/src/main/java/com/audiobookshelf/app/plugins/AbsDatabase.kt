@@ -9,6 +9,7 @@ import com.audiobookshelf.app.device.DeviceManager
 import com.audiobookshelf.app.media.MediaEventManager
 import com.audiobookshelf.app.server.ApiHandler
 import com.audiobookshelf.app.managers.SecureStorage
+import com.audiobookshelf.app.managers.StorageProblems
 import com.fasterxml.jackson.core.json.JsonReadFeature
 import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
 import com.fasterxml.jackson.module.kotlin.readValue
@@ -38,6 +39,10 @@ class AbsDatabase : Plugin() {
     ApiHandler.absDatabaseNotifyListeners = ::notifyListeners
 
     secureStorage = SecureStorage(mainActivity)
+
+    StorageProblems.listen { problem ->
+      notifyListeners("onStorageProblem", JSObject().put("problem", problem.name), true)
+    }
 
     DeviceManager.dbManager.cleanLocalMediaProgress()
     DeviceManager.dbManager.cleanLocalLibraryItems()
@@ -573,7 +578,7 @@ class AbsDatabase : Plugin() {
     if (hasUpdates) {
       Log.d(tag, "Save library item track orders")
       localLibraryItem.media.setAudioTracks(audioTracks)
-      DeviceManager.dbManager.saveLocalLibraryItem(localLibraryItem)
+      DeviceManager.dbManager.updateLocalLibraryItem(localLibraryItem)
       call.resolve(JSObject(jacksonMapper.writeValueAsString(localLibraryItem)))
     } else {
       Log.d(tag, "No tracks need to be updated")

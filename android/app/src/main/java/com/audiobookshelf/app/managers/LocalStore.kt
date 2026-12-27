@@ -1,0 +1,110 @@
+package com.audiobookshelf.app.managers
+
+import android.util.Log
+import io.paperdb.Paper
+import java.io.File
+import java.io.IOException
+
+/** What the user has to know about the data saved on this device. */
+enum class StorageProblem {
+  SAVE_FAILED,
+  DATA_DAMAGED
+}
+
+/** Keeps a problem until somebody can show it. Each kind is told once while the app runs. */
+object StorageProblems {
+  private val reported = mutableSetOf<StorageProblem>()
+  private val waiting = mutableListOf<StorageProblem>()
+  private var listener: ((StorageProblem) -> Unit)? = null
+
+  @Synchronized
+  fun report(problem: StorageProblem) {
+    if (!reported.add(problem)) return
+    listener?.invoke(problem) ?: waiting.add(problem)
+  }
+
+  @Synchronized
+  fun listen(newListener: (StorageProblem) -> Unit) {
+    listener = newListener
+    waiting.forEach(newListener)
+    waiting.clear()
+  }
+}
+
+/** Reads and writes of the Paper database that do not end the app when the disk is full or a file is damaged. */
+object LocalStore {
+  private const val TAG = "LocalStore"
+  private const val DAMAGED_FOLDER = "damaged-data"
+
+  /** A damaged entry is put aside and counts as not there. */
+  fun <T> read(book: String, key: String): T? {
+    try {
+      // The second read is for an entry that another thread saved just after the first one
+      (Paper.book(book).read<T>(key) ?: Paper.book(book).read<T>(key))?.let { return it }
+      if (!Paper.book(book).contains(key)) return null
+      // The app never saves an empty entry. A power cut can leave a file of zeros, which reads like one.
+      Log.e(TAG, "Entry $key of $book is empty")
+    } catch (e: Exception) {
+      // The file may be good when the system could not open or read it
+      if (generateSequence<Throwable>(e) { it.cause }.any { it is IOException }) throw e
+      Log.e(TAG, "Entry $key of $book is damaged", e)
+    }
+    putAside(book, key)
+    // Lost log entries are not worth a message
+    if (book != "log") StorageProblems.report(StorageProblem.DATA_DAMAGED)
+    return null
+  }
+
+  /** All entries of a book, also those that an interrupted write left in their backup file only. */
+  fun <T : Any> readAll(book: String): List<T> {
+    val keys = Paper.book(book).allKeys
+    val backups = File(Paper.book(book).path).list { _, name -> name.endsWith(".pt.bak") }.orEmpty()
+    return (keys + backups.map { it.removeSuffix(".pt.bak") }).distinct().mapNotNull { read<T>(book, it) }
+  }
+
+  /** Throws when the entry cannot be saved. The entry saved before is still there then. */
+  fun write(book: String, key: String, value: Any) {
+    try {
+      Paper.book(book).write(key, value)
+    } catch (e: Exception) {
+      restore(book, key)
+      throw e
+    }
+  }
+
+  /** For data the app can go on without. The user is told when it cannot be saved. */
+  fun writeIfPossible(book: String, key: String, value: Any): Boolean {
+    try {
+      write(book, key, value)
+      return true
+    } catch (e: Exception) {
+      Log.e(TAG, "Entry $key of $book could not be saved", e)
+      StorageProblems.report(StorageProblem.SAVE_FAILED)
+      return false
+    }
+  }
+
+  // After a failed write Paper has the old entry in a backup file only, which allKeys leaves out.
+  // The next read of the key brings it back.
+  private fun restore(book: String, key: String) {
+    try {
+      Paper.book(book).read<Any>(key)
+    } catch (e: Exception) {
+      Log.e(TAG, "Entry $key of $book could not be read after a failed write", e)
+    }
+  }
+
+  // Outside the folder of the book, because Paper takes every file in there for an entry. Only the
+  // last damaged file of a key is kept.
+  private fun putAside(book: String, key: String) {
+    val file = File(Paper.book(book).getPath(key))
+    if (book != "log") {
+      val folder = File(File(Paper.book(book).path).parentFile, DAMAGED_FOLDER)
+      folder.mkdirs()
+      val target = File(folder, "$book-${file.name}")
+      target.delete()
+      if (file.renameTo(target)) return
+    }
+    if (!file.delete()) Log.e(TAG, "Damaged file $file could not be removed")
+  }
+}

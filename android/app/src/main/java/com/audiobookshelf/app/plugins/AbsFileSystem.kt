@@ -76,7 +76,12 @@ class AbsFileSystem : Plugin() {
 
         val localFolder = LocalFolder(folderId, folder.name ?: "", folder.uri.toString(),basePath,absolutePath, simplePath, storageType.toString(), mediaType)
 
-        DeviceManager.dbManager.saveLocalFolder(localFolder)
+        try {
+          DeviceManager.dbManager.saveLocalFolder(localFolder)
+        } catch (e: Exception) {
+          Log.e(TAG, "Folder ${folder.name} could not be saved", e)
+          return call.resolve(JSObject().put("error", "Folder could not be saved"))
+        }
         call.resolve(JSObject(jacksonMapper.writeValueAsString(localFolder)))
       }
 
@@ -260,7 +265,7 @@ class AbsFileSystem : Plugin() {
     if (success) {
       localLibraryItem.media.removeAudioTrack(trackLocalFileId)
       localLibraryItem.removeLocalFile(trackLocalFileId)
-      DeviceManager.dbManager.saveLocalLibraryItem(localLibraryItem)
+      DeviceManager.dbManager.updateLocalLibraryItem(localLibraryItem)
       call.resolve(JSObject(jacksonMapper.writeValueAsString(localLibraryItem)))
     } else {
       call.resolve(JSObject("{\"success\":false}"))

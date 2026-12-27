@@ -16,7 +16,7 @@
 
 <script>
 import { CapacitorHttp } from '@capacitor/core'
-import { AbsLogger } from '@/plugins/capacitor'
+import { AbsDatabase, AbsLogger } from '@/plugins/capacitor'
 
 export default {
   data() {
@@ -364,6 +364,10 @@ export default {
         this.$eventBus.$emit('device-focus-update', false)
       }
     },
+    onStorageProblem({ problem }) {
+      const message = problem === 'DATA_DAMAGED' ? this.$strings.MessageStorageDataDamaged : this.$strings.MessageStorageSaveFailed
+      this.$toast.error(message, { timeout: 10000 })
+    },
     changeLanguage(code) {
       console.log('Changed lang', code)
       this.currentLang = code
@@ -371,6 +375,9 @@ export default {
     }
   },
   async mounted() {
+    // Problems from before this point are kept by the native side and arrive now
+    this.storageProblemListener = AbsDatabase.addListener('onStorageProblem', this.onStorageProblem)
+
     this.$eventBus.$on('change-lang', this.changeLanguage)
     document.addEventListener('visibilitychange', this.visibilityChanged)
 
@@ -412,6 +419,7 @@ export default {
   beforeDestroy() {
     this.$eventBus.$off('change-lang', this.changeLanguage)
     document.removeEventListener('visibilitychange', this.visibilityChanged)
+    this.storageProblemListener?.then((listener) => listener.remove())
     this.$socket.off('user_updated', this.userUpdated)
     this.$socket.off('user_media_progress_updated', this.userMediaProgressUpdated)
   }
