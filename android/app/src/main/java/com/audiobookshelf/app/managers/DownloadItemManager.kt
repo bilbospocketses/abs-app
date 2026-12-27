@@ -100,17 +100,21 @@ class DownloadItemManager(
    * the server has sent the item. [endRequest] must follow, with the returned request. Null if it is
    * already requested or queued.
    */
-  fun startRequest(downloadItemId: String): Job? =
-          synchronized(lock) {
-            if (downloadItemId in requests || downloadItemQueue.any { it.id == downloadItemId }) {
-              return null
+  fun startRequest(downloadItemId: String): Job? {
+    val request =
+            synchronized(lock) {
+              if (downloadItemId in requests || downloadItemQueue.any { it.id == downloadItemId }) {
+                return null
+              }
+              GlobalScope.launch(Dispatchers.IO) {
+                        delay(REQUEST_LIMIT_MS)
+                        endRequest(downloadItemId, coroutineContext.job)
+                      }
+                      .also { requests[downloadItemId] = it }
             }
-            GlobalScope.launch(Dispatchers.IO) {
-                      delay(REQUEST_LIMIT_MS)
-                      endRequest(downloadItemId, coroutineContext.job)
-                    }
-                    .also { requests[downloadItemId] = it }
-          }
+    DownloadService.update(context)
+    return request
+  }
 
   /** False once the request has ended, also when a later one for the same item runs. */
   fun isRequested(downloadItemId: String, request: Job): Boolean =
@@ -128,7 +132,10 @@ class DownloadItemManager(
               request.cancel()
               isIdle
             }
-    if (wasLast) GlobalScope.launch(Dispatchers.Main) { MainActivity.onDownloadsFinished(context) }
+    if (wasLast) {
+      DownloadService.update(context)
+      GlobalScope.launch(Dispatchers.Main) { MainActivity.onDownloadsFinished(context) }
+    }
   }
 
   /** Runs a step that may fail without ending the download. */
@@ -507,7 +514,10 @@ class DownloadItemManager(
                 synchronized(lock) {
                   downloadItemQueue.remove(downloadItem) && isIdle
                 }
-        if (wasLast) MainActivity.onDownloadsFinished(context)
+        if (wasLast) {
+          DownloadService.update(context)
+          MainActivity.onDownloadsFinished(context)
+        }
       }
     }
   }
