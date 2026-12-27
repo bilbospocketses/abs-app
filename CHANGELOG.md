@@ -8,6 +8,13 @@ Entries below are quoted from `docs/PR_DESCRIPTION.md` where that file has a per
 
 ## [Unreleased]
 
+### Fixed
+
+- **fix(reader): comic pages come in the right order** — the pages were ordered only by the last number in the file name, so a comic with several chapters mixed them: page 1 of every chapter, then page 2 of every chapter. Now the whole name counts, folders first, and page 2 still comes before page 10. Images without a number stay at the end. In a comic whose order changes, a page saved earlier can now be a different picture. (`utils/comicPages.js`, `components/readers/ComicReader.vue`)
+- **fix(history): "Yesterday" is right around a clock change** — for up to an hour, on the days when the clocks change, the listening history gave the wrong day that name, or left it out. (`pages/media/_id/history.vue`)
+- **fix(log): logins and custom headers stay out of the device log** — the app wrote the saved server connection, with its login, and the value of a new custom header to Android's own log, which can be read with a computer connected to the device or in a bug report. (`plugins/db.js`, `components/connection/ServerConnectForm.vue`, `components/modals/CustomHeadersModal.vue`)
+- **fix(ios): old log entries are deleted after 48 hours** — a mix-up of seconds and milliseconds kept them forever. Not tried on a device, because this fork does not ship an iOS app. (`Database.swift`)
+
 ## [1.0.12] — 2026-12-27
 
 ### Fixed

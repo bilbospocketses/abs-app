@@ -31,6 +31,9 @@ jobs:
       - name: install dependencies
         run: npm ci
 
+      - name: test the shared scripts
+        run: node --test scripts/tests/*.test.mjs
+
       - name: build Nuxt project
         run: npm run generate
 

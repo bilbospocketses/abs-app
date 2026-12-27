@@ -63,7 +63,7 @@ export default {
       const groups = {}
 
       const today = this.$formatDate(new Date(), 'MMM dd, yyyy')
-      const yesterday = this.$formatDate(Date.now() - 1000 * 60 * 60 * 24, 'MMM dd, yyyy')
+      const yesterday = this.$formatDate(this.$addDaysToToday(-1), 'MMM dd, yyyy')
 
       let lastKey = null
       let numSaves = 0
