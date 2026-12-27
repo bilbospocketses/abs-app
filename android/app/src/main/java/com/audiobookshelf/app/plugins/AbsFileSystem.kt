@@ -268,6 +268,9 @@ class AbsFileSystem : Plugin() {
 
   private fun deleteFolderIfEmpty(path: String): Boolean {
     val folder = DocumentFileCompat.fromFullPath(mainActivity, path) ?: return false
+    // The library can return something else: a file, another folder, or the folder as Android 10's Downloads
+    // provider sees it, which does not list every file in it
+    if (!folder.isDirectory || folder.getAbsolutePath(mainActivity) != path) return false
     // File.delete() fails when the folder holds anything. DocumentFile.delete() deletes the content too.
     if (folder.isRawFile) return File(path).delete()
     return isSurelyEmpty(folder) && folder.delete()
