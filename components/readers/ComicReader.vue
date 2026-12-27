@@ -39,7 +39,7 @@ import { CompressedFile } from 'libarchive.js/src/compressed-file'
 import { orderComicPages } from '@/utils/comicPages'
 
 // The library's own worker, but for one thing: it also answers when it cannot read the file (onerror)
-Archive.init({
+const archiveOptions = Archive.init({
   workerUrl: '/libarchive/worker-bundle.js'
 })
 
@@ -57,6 +57,8 @@ export default {
   data() {
     return {
       loading: false,
+      opening: null, // The call of extract that counts. None: the comic is closed
+      archive: null,
       pages: null,
       filesObject: null,
       mainImg: null,
@@ -227,11 +229,13 @@ export default {
       }, 150)
     },
     async extractFile(filename) {
+      const archive = this.archive
       this.setLoadTimeout()
       const file = await this.filesObject[filename].extract().catch((error) => {
-        console.error('ComicReader.extractFile failed:', error)
+        if (archive === this.archive) console.error('ComicReader.extractFile failed:', error)
         return null
       })
+      if (archive !== this.archive) return
       // When pages are turned fast, an answer can reach the call for another page. But they come in order: the last one counts
       const answer = ++this.numAnswers
       const image = file && (await this.readAsDataUrl(file))
@@ -253,7 +257,20 @@ export default {
         reader.readAsDataURL(file)
       })
     },
+    // Ends the library's worker, which holds the whole file in memory. What still waits for an answer of it gets an error
+    closeArchive() {
+      const archive = this.archive
+      this.opening = null
+      this.archive = null
+      this.numPages = 0
+      clearTimeout(this.loadTimeout)
+      if (!archive) return
+      archive._worker.terminate()
+      while (archive._callbacks.length) archive._workerMsg({ data: { type: 'ERROR', error: 'The comic was closed' } })
+    },
     async extract() {
+      this.closeArchive()
+      const opening = (this.opening = {})
       this.loading = true
 
       let originalFilesObject = null
@@ -262,10 +279,15 @@ export default {
         const buff = await this.$axios.$get(this.url, {
           responseType: 'blob'
         })
-        const archive = await Archive.open(buff)
+        if (opening !== this.opening) return
+        const archive = new Archive(buff, archiveOptions)
+        this.archive = archive
+        await archive.open()
         originalFilesObject = await archive.getFilesObject()
       } catch (error) {
+        if (opening !== this.opening) return
         console.error('ComicReader.extract failed:', error)
+        this.closeArchive()
         this.showError(this.$strings.MessageEbookLoadFailed)
         this.loading = false
         return
@@ -279,6 +301,7 @@ export default {
 
       var xmlFile = filenames.find((f) => (Path.extname(f) || '').toLowerCase() === '.xml')
       if (xmlFile) await this.extractXmlFile(xmlFile)
+      if (opening !== this.opening) return
 
       this.numPages = this.pages.length
 
@@ -304,12 +327,14 @@ export default {
 
         const startPage = this.savedPage > 0 && this.savedPage <= this.numPages ? this.savedPage : 1
         await this.setPage(startPage)
+        if (opening !== this.opening) return
         this.loadedFirstPage = true
 
         this.$emit('loaded', {
           hasMetadata: this.comicMetadata
         })
       } else {
+        this.closeArchive()
         this.showError('Unable to extract pages')
         this.loading = false
       }
@@ -352,7 +377,9 @@ export default {
     }
   },
   mounted() {},
-  beforeDestroy() {}
+  beforeDestroy() {
+    this.closeArchive()
+  }
 }
 </script>
 

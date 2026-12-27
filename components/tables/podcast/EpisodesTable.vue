@@ -113,6 +113,7 @@ export default {
     episodesFiltered(episodes, before) {
       const ids = new Set(episodes.map((ep) => ep.id))
       this.numRows -= before.slice(0, this.numRows).filter((ep) => !ids.has(ep.id)).length
+      if (this.$store.state.isAndroidTv) this.keepFocusInList(before, ids)
     },
     sortKey: 'showFirstRows',
     sortDesc: 'showFirstRows',
@@ -336,6 +337,20 @@ export default {
     showMoreRows() {
       if (this.numRows >= this.episodesSorted.length || !this.scrollContainer?.clientHeight) return
       if (this.$refs.end.getBoundingClientRect().top < this.getEndOfReach()) this.numRows += ROWS_PER_STEP
+    },
+    // When the episode with the focus goes from the list, the one that takes its place gets the focus, or else the last one
+    keepFocusInList(before, ids) {
+      const focusedRow = this.$refs.rows?.find((row) => row.$el.contains(document.activeElement))
+      if (!focusedRow || ids.has(focusedRow.episode.id)) return
+      const place = before.findIndex((ep) => ep.id === focusedRow.episode.id)
+      const stays = (ep) => ids.has(ep.id)
+      const next = before.slice(place).find(stays) || before.slice(0, place).reverse().find(stays)
+      if (!next) return
+      this.$nextTick(() => {
+        const title = document.getElementById(`episode-${next.id}`)
+        title?.focus({ preventScroll: true })
+        title?.scrollIntoView({ block: 'nearest' })
+      })
     },
     // How many rows are needed to show the page as it is now
     getNumRowsInReach() {
