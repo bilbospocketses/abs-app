@@ -317,6 +317,7 @@ export default {
         if (payload?.error) {
           this.$toast.error(payload?.error || 'Unknown error')
         } else {
+          if (payload.serverFailed) this.$toast.error(this.$strings.ToastItemMarkedOnDeviceOnly)
           const localMediaProgress = payload.localMediaProgress
           console.log('toggleFinished localMediaProgress', JSON.stringify(localMediaProgress))
           if (localMediaProgress) {
@@ -348,6 +349,7 @@ export default {
         if (payload?.error) {
           this.$toast.error(payload?.error || 'Unknown error')
         } else {
+          if (payload.serverFailed) this.$toast.error(this.$strings.ToastItemMarkedOnDeviceOnly)
           const localMediaProgress = payload.localMediaProgress
           console.log('toggleFinished localMediaProgress', JSON.stringify(localMediaProgress))
           if (localMediaProgress) {
@@ -390,6 +392,7 @@ export default {
             })
             .catch((error) => {
               console.error('Progress reset failed', error)
+              this.$toast.error(this.$strings.ToastProgressResetFailed)
             })
         }
 

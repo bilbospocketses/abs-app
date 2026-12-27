@@ -477,11 +477,12 @@ class AbsDatabase : Plugin() {
         val episodeId = localMediaProgress.episodeId ?: ""
         val updatePayload = JSObject()
         updatePayload.put("isFinished", isFinished)
-        apiHandler.updateMediaProgress(libraryItemId,episodeId,updatePayload) {
-          Log.d(tag, "updateLocalMediaProgressFinished: Updated media progress isFinished on server")
+        apiHandler.updateMediaProgress(libraryItemId,episodeId,updatePayload) { serverTookIt ->
+          Log.d(tag, "updateLocalMediaProgressFinished: Updated media progress isFinished on server: $serverTookIt")
           val jsobj = JSObject()
           jsobj.put("local", true)
-          jsobj.put("server", true)
+          jsobj.put("server", serverTookIt)
+          if (!serverTookIt) jsobj.put("serverFailed", true)
           jsobj.put("localMediaProgress", JSObject(lmpstring))
           call.resolve(jsobj)
         }

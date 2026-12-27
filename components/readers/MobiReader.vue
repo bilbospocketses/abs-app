@@ -84,7 +84,14 @@ export default {
       // TODO: Handle JWT auth refresh
       var buff = await this.$axios.$get(this.url, {
         responseType: 'blob'
+      }).catch((error) => {
+        console.error('MobiReader.initMobi failed:', error)
+        return null
       })
+      if (!buff) {
+        if (!this._isDestroyed) this.$toast.error(this.$strings.MessageEbookLoadFailed)
+        return
+      }
       var reader = new FileReader()
       reader.onload = async (event) => {
         var file_content = event.target.result

@@ -333,6 +333,11 @@ export default {
         requestMethod: this.isLocal ? null : customRequest
       })
 
+      reader.book.on('openFailed', (error) => {
+        console.error('[EpubReader] Book could not be opened', error)
+        if (!this._isDestroyed) this.$toast.error(this.$strings.MessageEbookLoadFailed)
+      })
+
       /** @type {ePub.Rendition} */
       reader.rendition = reader.book.renderTo('viewer', {
         width: window.innerWidth,

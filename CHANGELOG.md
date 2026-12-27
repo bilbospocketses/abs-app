@@ -16,6 +16,15 @@ Entries below are quoted from `docs/PR_DESCRIPTION.md` where that file has a per
 - **fix(ios): old log entries are deleted after 48 hours** — a mix-up of seconds and milliseconds kept them forever. Not tried on a device, because this fork does not ship an iOS app. (`Database.swift`)
 - **fix(storage): a full device no longer closes the app** — the app saves log entries, listening progress and settings all the time, and closed when one of these could not be written. It now keeps running, keeps what was saved before, and tells you once that the storage may be full. A folder that cannot be saved is reported in the folder choice. (`LocalStore.kt`, `DbManager.kt`, `AbsDatabase.kt`, `AbsFileSystem.kt`, `layouts/default.vue`)
 - **fix(storage): damaged saved data no longer closes the app at every start** — a power cut can damage a file of the app's own data. The app then closed at each start until you deleted its data. It now puts the damaged file aside, goes on without it and tells you once. If it was the file with the servers, you sign in again. A downloaded book whose entry was being saved during the power cut no longer drops out of the list. (`LocalStore.kt`, `DbManager.kt`)
+- **fix(series): a series download no longer leaves books out, or says all is downloaded when the server cannot be reached** — a list that could not be loaded counted as empty, and a missing later page was skipped without a word. Now the download starts only with the whole list, and the app says so when it cannot be loaded. When every book is there already, it no longer asks whether to download 0 books. (`pages/bookshelf/series/_id.vue`)
+- **fix(progress): the app says when the server did not take "finished"** — for a downloaded book or episode, a failed update on the server was shown as done. The change is kept on the device, and a message now tells you that the server does not have it. A failed progress reset is reported too. (`ApiHandler.kt`, `AbsDatabase.kt`, `ItemMoreMenuModal.vue`, `EpisodeRow.vue`, `LatestEpisodeRow.vue`, `pages/item/_id/_episode/index.vue`)
+- **fix(network): loading ends when the connection is stuck** — when the server stopped answering part-way, a page or a book could load forever. Now it ends when nothing has arrived for a minute, and the e-book readers say that the book could not be loaded. A slow download that goes on is not cut off. (`plugins/nativeHttp.js`, `plugins/axios.js`, `utils/endWhenStalled.js`, `EpubReader.vue`, `MobiReader.vue`, `ComicReader.vue`, `PdfReader.vue`)
+- **fix(downloads): a web page is not saved as a book** — in a network with its own sign-in page, such as in a hotel, the download could end with that page as the file. Such a download now fails. (`InternalDownloadManager.kt`)
+- **fix(podcasts): a failed podcast search says so** instead of "No podcasts found". (`pages/bookshelf/add-podcast.vue`)
+
+### Removed
+
+- **ci: the workflow that closes issues at a release** — it never ran for releases made by GitHub's own token, and the label it looked for does not exist here. (`close-issues-on-release.yml`)
 
 ## [1.0.12] — 2026-12-27
 

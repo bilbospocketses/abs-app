@@ -246,7 +246,15 @@ export default {
       // TODO: Handle JWT auth refresh
       const buff = await this.$axios.$get(this.url, {
         responseType: 'blob'
+      }).catch((error) => {
+        console.error('ComicReader.extract failed:', error)
+        return null
       })
+      if (!buff) {
+        if (!this._isDestroyed) this.$toast.error(this.$strings.MessageEbookLoadFailed)
+        this.loading = false
+        return
+      }
 
       const archive = await Archive.open(buff)
       const originalFilesObject = await archive.getFilesObject()

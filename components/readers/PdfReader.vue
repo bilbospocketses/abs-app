@@ -206,6 +206,7 @@ export default {
         return
       }
       console.error(err)
+      this.$toast.error(this.$strings.MessageEbookLoadFailed)
     },
     screenOrientationChange() {
       this.windowWidth = window.innerWidth

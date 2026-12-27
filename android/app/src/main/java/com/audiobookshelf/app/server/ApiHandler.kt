@@ -640,12 +640,18 @@ class ApiHandler(var ctx:Context) {
     }
   }
 
-  fun updateMediaProgress(libraryItemId:String,episodeId:String?,updatePayload:JSObject, cb: () -> Unit) {
+  /** Answers with whether the server took the change. */
+  fun updateMediaProgress(libraryItemId:String,episodeId:String?,updatePayload:JSObject, cb: (Boolean) -> Unit) {
     Log.d(tag, "updateMediaProgress $libraryItemId $episodeId $updatePayload")
     val endpoint = if(episodeId.isNullOrEmpty()) "/api/me/progress/$libraryItemId" else "/api/me/progress/$libraryItemId/$episodeId"
     patchRequest(endpoint,updatePayload) {
-      Log.d(tag, "updateMediaProgress patched progress")
-      cb()
+      val error = it.getString("error")
+      if (error.isNullOrEmpty()) {
+        Log.d(tag, "updateMediaProgress patched progress")
+      } else {
+        AbsLogger.error(tag, "updateMediaProgress: The server did not take the change of $libraryItemId $episodeId ($error)")
+      }
+      cb(error.isNullOrEmpty())
     }
   }
 

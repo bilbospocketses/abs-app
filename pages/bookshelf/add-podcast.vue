@@ -105,11 +105,13 @@ export default {
       this.termSearched = ''
       const results = await this.$nativeHttp.get(`/api/search/podcast?term=${encodeURIComponent(term)}`).catch((error) => {
         console.error('Search request failed', error)
-        return []
+        this.$toast.error(this.$strings.ToastPodcastSearchFailed)
+        return null
       })
       console.log('Got results', results)
-      this.results = results
-      this.termSearched = term
+      this.results = results || []
+      // Without an answer there is nothing to say about the term
+      if (results) this.termSearched = term
       this.processing = false
     },
     async selectPodcast(podcast) {

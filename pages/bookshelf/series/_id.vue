@@ -25,6 +25,7 @@ export default {
   data() {
     return {
       startingDownload: false,
+      fetchingSeries: false,
       mediaType: 'book',
       booksPerFetch: 20,
       books: 0,
@@ -61,8 +62,6 @@ export default {
       return searchParams.toString()
     },
     async fetchSeriesEntities(page, savedIds) {
-      const startIndex = page * this.booksPerFetch
-
       this.currentSFQueryString = this.buildSearchParams()
 
       const entityPath = `items`
@@ -74,16 +73,14 @@ export default {
         return null
       })
 
-      if (payload && payload.results) {
-        console.log('Received payload', payload)
-        this.books = payload.total
+      if (!payload?.results) return null
 
-        for (let i = 0; i < payload.results.length; i++) {
-          if (!savedIds.has(payload.results[i].id)) {
-            this.missingFiles += payload.results[i].numFiles
-            this.missingFilesSize += payload.results[i].size
-            this.libraryIds.push(payload.results[i].id)
-          }
+      this.books = payload.total
+      for (const book of payload.results) {
+        if (!savedIds.has(book.id)) {
+          this.missingFiles += book.numFiles
+          this.missingFilesSize += book.size
+          this.libraryIds.push(book.id)
         }
       }
       let totalPages = Math.ceil(this.books / this.booksPerFetch)
@@ -123,23 +120,32 @@ export default {
         }
       }
 
-      // Fetch series data from server
+      // Fetch series data from server. A second press while this runs would mix the two lists
+      if (this.fetchingSeries) return
+      this.fetchingSeries = true
       let page = 0
       let fetchFinished = false
       this.missingFiles = 0
       this.missingFilesSize = 0
-      const savedItems = (await this.$db.getLocalLibraryItems()) || []
-      const savedIds = new Set(savedItems.map((item) => item.libraryItemId))
-      while (fetchFinished === false) {
-        fetchFinished = await this.fetchSeriesEntities(page, savedIds)
-        page += 1
+      this.libraryIds = []
+      try {
+        const savedItems = (await this.$db.getLocalLibraryItems()) || []
+        const savedIds = new Set(savedItems.map((item) => item.libraryItemId))
+        while (fetchFinished === false) {
+          fetchFinished = await this.fetchSeriesEntities(page, savedIds)
+          page += 1
+        }
+      } finally {
+        this.fetchingSeries = false
       }
       if (fetchFinished !== true) {
-        console.error('failed to fetch series books data')
-        return null
+        // Without every page of the list, the download would leave books out
+        this.$toast.error(this.$strings.MessageSeriesLoadFailed)
+        return
       }
-      if (this.missingFiles == 0) {
+      if (!this.libraryIds.length) {
         alert(this.$getString('MessageSeriesAlreadyDownloaded'))
+        return
       }
 
       // Format message for dialog
