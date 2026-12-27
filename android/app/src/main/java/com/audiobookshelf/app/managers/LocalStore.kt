@@ -118,14 +118,21 @@ object LocalStore {
     }
   }
 
+  /** Whether a damaged file of this entry was put aside, now or in an earlier run of the app. */
+  fun isPutAside(book: String, key: String) = damagedFile(book, key).exists()
+
   // Outside the folder of the book, because Paper takes every file in there for an entry. Only the
   // last damaged file of a key is kept.
+  private fun damagedFile(book: String, key: String): File {
+    val folder = File(File(Paper.book(book).path).parentFile, DAMAGED_FOLDER)
+    return File(folder, "$book-${File(Paper.book(book).getPath(key)).name}")
+  }
+
   private fun putAside(book: String, key: String) {
     val file = File(Paper.book(book).getPath(key))
     if (book != "log") {
-      val folder = File(File(Paper.book(book).path).parentFile, DAMAGED_FOLDER)
-      folder.mkdirs()
-      val target = File(folder, "$book-${file.name}")
+      val target = damagedFile(book, key)
+      target.parentFile?.mkdirs()
       target.delete()
       if (file.renameTo(target)) return
     }

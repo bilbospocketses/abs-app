@@ -216,7 +216,8 @@ class DbManager {
     }
   }
 
-  // Remove any local media progress where the local media item is not found
+  // Remove any local media progress where the local media item is not found. If the entry of the item
+  // was damaged, its progress is kept for the time when it is downloaded again.
   fun cleanLocalMediaProgress() {
     val localMediaProgress = getAllLocalMediaProgress()
     val localLibraryItems = getLocalLibraryItems()
@@ -230,6 +231,8 @@ class DbManager {
                 "cleanLocalMediaProgress: Invalid local media progress does not start with 'local' (fixed on server 2.0.24)"
         )
         LocalStore.delete("localMediaProgress", it.id)
+      } else if (matchingLLI == null && LocalStore.isPutAside("localLibraryItems", it.localLibraryItemId)) {
+        Log.d(tag, "cleanLocalMediaProgress: Local library item of ${it.id} was damaged - keeping")
       } else if (matchingLLI == null) {
         Log.d(
                 tag,
@@ -243,7 +246,7 @@ class DbManager {
         } else {
           val podcast = matchingLLI.media as Podcast
           val matchingLEp = podcast.episodes?.find { ep -> ep.id == it.localEpisodeId }
-          if (matchingLEp == null) {
+          if (matchingLEp == null && !LocalStore.isPutAside("localLibraryItems", it.localLibraryItemId)) {
             Log.d(
                     tag,
                     "cleanLocalMediaProgress: Podcast media progress for episode ${it.localEpisodeId} not found - removing"

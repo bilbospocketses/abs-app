@@ -359,7 +359,7 @@
   "MessageSocketConnectedOverUnmeteredCellular": "Socket connected over unmetered cellular",
   "MessageSocketConnectedOverUnmeteredWifi": "Socket connected over unmetered wifi",
   "MessageSocketNotConnected": "Socket not connected",
-  "MessageStorageDataDamaged": "Some data saved on this device was damaged and had to be reset.",
+  "MessageStorageDataDamaged": "Some data saved on this device was damaged and had to be reset. If you are signed out, sign in again from the menu.",
   "MessageStorageSaveFailed": "The app could not save its data on this device. The storage may be full.",
   "NoteRSSFeedPodcastAppsHttps": "Warning: Most podcast apps will require the RSS feed URL is using HTTPS",
   "NoteRSSFeedPodcastAppsPubDate": "Warning: 1 or more of your episodes do not have a Pub Date. Some podcast apps require this.",

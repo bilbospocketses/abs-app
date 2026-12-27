@@ -449,11 +449,13 @@ class DownloadItemManager(
 
     synchronized(lock) { downloadItemPart.isMoving = true }
     replacer.prepare()
+    // AUDIO for every file: it has no ending of its own, so the file has the right name from the start and
+    // is found again when the move is broken off. With BINARY_FILE, Book.m4b is Book.m4a until it is complete.
     val fileDescription =
             FileDescription(
                     replacer.partName,
                     downloadItemPart.finalDestinationSubfolder,
-                    MimeType.BINARY_FILE
+                    MimeType.AUDIO
             )
     file.moveFileTo(context, localFolderFile, fileDescription, fcb)
   }

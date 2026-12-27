@@ -15,7 +15,9 @@ export default {
       return false
     })
     if (!series) {
-      return redirect('/bookshelf', { error: Vue.prototype.$strings.MessageSeriesLoadFailed })
+      // Not in the address: Home reads that only when it is made, and it may be the page that is open now
+      Vue.prototype.$toast.error(Vue.prototype.$strings.MessageSeriesLoadFailed)
+      return redirect('/bookshelf')
     }
     store.commit('globals/setSeries', series)
     return {
