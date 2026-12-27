@@ -4,7 +4,7 @@ GitHub builds, signs and publishes every release from a tag (`.github/workflows/
 
 ## Make a release
 
-Before the very first release, set up the keys and go through "Before the first tag", both below. A tag pushed earlier is refused, and its version number is used up.
+The keys are set up since December 2026, and v1.0.12 was the first release made this way. After a change to the signing, go through "After a change to the signing" below before you push a tag.
 
 1. In a PR, rename `## [Unreleased]` in `CHANGELOG.md` to `## [X.Y.Z] — date`, and put a new empty `## [Unreleased]` above it. That section becomes the release notes. Merge the PR.
 2. Do a dry run: Actions, Release, Run workflow, and enter `X.Y.Z`. It builds the app, signs it with throwaway keys and publishes nothing. Its APK is only for looking at; it cannot update an installed copy.
@@ -49,20 +49,20 @@ Both groups update normally. Android supports rotation from version 9, but its d
 
 A Dependabot PR that changes `release.yml` or `scripts/release/` never merges itself, even for a patch: the release job runs those files next to the keys, so a person reviews it.
 
-## Before the first tag
+## After a change to the signing
 
-None of this has been tried with the real keys, the real wallet or on GitHub yet. Do it in this order:
+This is for a change to the keys, `scripts/release/` or `release.yml`. Do it in this order:
 
-1. Do a dry run. It is the first real test of the Gradle build with the release version, the script tests on GitHub's machine, and handing the APK from job to job.
-2. Set up the keys, below. It is the first real use of the wallet entry, the systemd session, the drive check, and the GitHub environment with its tag rule.
-3. Merge the `NEW_CERT_SHA256` line, then run `check-signing-backup.sh`.
-4. Wait until a backup of the home folder holds the new wallet entry. Until then, losing the home drive would also make the key backup useless.
-5. Sign the dry run's `unsigned-apk` with the real keys (`with-signing-keys.sh`, below) and run `emulator-update-test.sh` from the last release to that APK, on Android 7 to 16. This must pass before the tag.
-6. Only the first real tag can show that the secrets reach the `sign` job, that the attestation is made, and that the release is published. If the code is at fault there, that version number is lost.
+1. Do a dry run.
+2. Sign its `unsigned-apk` with the real keys (`with-signing-keys.sh`, below) and run `emulator-update-test.sh` from the last release to that APK, on Android 7 to 16. This must pass before the tag.
+
+Only a real tag shows that the secrets reach the `sign` job, that the attestation is made, and that the release is published. If the code is at fault there, that version number is lost.
 
 The first time you use "Re-run all jobs", check that the run can upload its APK again.
 
 ## Set up the keys (once)
+
+This is done. Do not run it again for this app: a new key would lock out every user on Android 13 and later. It stays here for a fork with its own keys.
 
 One command creates the release key, backs up both keys, checks the backup, and stores the keys on GitHub. It never prints a password. Run it in the desktop session with the KDE wallet unlocked:
 
@@ -127,4 +127,4 @@ The scripts guard against accidents on your own machine, not against someone who
 ## Tests
 
 - `scripts/release/tests/run-tests.sh NEW_DIR` tests the scripts with throwaway keys. Every release run starts with it.
-- `scripts/release/tests/emulator-update-test.sh --work NEW_DIR` installs and updates on emulators from API 24 to 36. Add `--from OLD.apk --to NEW.apk` to test real APKs, for example the last release and a dry run's APK signed as shown above. A program that makes no progress for five minutes is ended and fails the test; slow ones are left alone. Run it before the first release with the new key, and after any change to the signing.
+- `scripts/release/tests/emulator-update-test.sh --work NEW_DIR` installs and updates on emulators from API 24 to 36. Add `--from OLD.apk --to NEW.apk` to test real APKs, for example the last release and a dry run's APK signed as shown above. A program that makes no progress for five minutes is ended and fails the test; slow ones are left alone. Run it after any change to the signing.

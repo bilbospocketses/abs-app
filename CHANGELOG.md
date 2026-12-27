@@ -20,7 +20,15 @@ Entries below are quoted from `docs/PR_DESCRIPTION.md` where that file has a per
 - **fix(progress): the app says when the server did not take "finished"** — for a downloaded book or episode, a failed update on the server was shown as done. The change is kept on the device, and a message now tells you that the server does not have it. A failed progress reset is reported too. (`ApiHandler.kt`, `AbsDatabase.kt`, `ItemMoreMenuModal.vue`, `EpisodeRow.vue`, `LatestEpisodeRow.vue`, `pages/item/_id/_episode/index.vue`)
 - **fix(network): loading ends when the connection is stuck** — when the server stopped answering part-way, a page or a book could load forever. Now it ends when nothing has arrived for a minute, and the e-book readers say that the book could not be loaded. A slow download that goes on is not cut off. (`plugins/nativeHttp.js`, `plugins/axios.js`, `utils/endWhenStalled.js`, `EpubReader.vue`, `MobiReader.vue`, `ComicReader.vue`, `PdfReader.vue`)
 - **fix(downloads): a web page is not saved as a book** — in a network with its own sign-in page, such as in a hotel, the download could end with that page as the file. Such a download now fails. (`InternalDownloadManager.kt`)
+- **fix(downloads): downloading a book again keeps the old copy until the new one is there** — in a folder you chose yourself, the old file was deleted first. If the new one could not be stored, for example because the device was full, both were gone. (`FileReplacer.kt`, `DownloadItemManager.kt`)
+- **fix(reader): web links in MOBI books open in the browser** — a link that asked for a new window did nothing, and other links loaded the web page inside the book. (`components/readers/MobiReader.vue`, `plugins/cleanHtml.js`)
+- **fix(reader): links in PDF books lie on their text on phones and tablets** — on a screen with a high density a link was too large and too far from the top left corner, so a tap on its text did nothing or opened another link. A chapter link over two lines now also works on its second line. (`components/readers/PdfReader.vue`)
+- **fix(series): a series that cannot be loaded leads to Home with a message** instead of a page that does not exist. (`pages/bookshelf/series/_id.vue`)
 - **fix(podcasts): a failed podcast search says so** instead of "No podcasts found". (`pages/bookshelf/add-podcast.vue`)
+
+### Changed
+
+- **docs: the release guide says what is done and tried** — the keys are set up, and v1.0.12 was the first release built and signed on GitHub. (`docs/RELEASING.md`)
 
 ### Removed
 
