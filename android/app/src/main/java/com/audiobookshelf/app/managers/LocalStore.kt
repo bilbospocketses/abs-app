@@ -36,21 +36,33 @@ object LocalStore {
   private const val TAG = "LocalStore"
   private const val DAMAGED_FOLDER = "damaged-data"
 
+  // Every change of an entry holds the lock of its key, so that no entry is put aside that another
+  // thread has just saved. Keys can share a lock.
+  private val locks = List(16) { Any() }
+
+  private fun lockOf(book: String, key: String) = locks["$book/$key".hashCode().mod(locks.size)]
+
   /** A damaged entry is put aside and counts as not there. */
   fun <T> read(book: String, key: String): T? {
     try {
-      // The second read is for an entry that another thread saved just after the first one
-      (Paper.book(book).read<T>(key) ?: Paper.book(book).read<T>(key))?.let { return it }
-      if (!Paper.book(book).contains(key)) return null
-      // The app never saves an empty entry. A power cut can leave a file of zeros, which reads like one.
-      Log.e(TAG, "Entry $key of $book is empty")
+      Paper.book(book).read<T>(key)?.let { return it }
     } catch (e: Exception) {
-      // The file may be good when the system could not open or read it
-      if (generateSequence<Throwable>(e) { it.cause }.any { it is IOException }) throw e
-      Log.e(TAG, "Entry $key of $book is damaged", e)
+      // The read below decides what it is
     }
-    putAside(book, key)
-    // Lost log entries are not worth a message
+    synchronized(lockOf(book, key)) {
+      try {
+        Paper.book(book).read<T>(key)?.let { return it }
+        if (!Paper.book(book).contains(key)) return null
+        // The app never saves an empty entry. A power cut can leave a file of zeros, which reads like one.
+        Log.e(TAG, "Entry $key of $book is empty")
+      } catch (e: Exception) {
+        // The file may be good when the system could not open or read it
+        if (generateSequence<Throwable>(e) { it.cause }.any { it is IOException }) throw e
+        Log.e(TAG, "Entry $key of $book is damaged", e)
+      }
+      putAside(book, key)
+    }
+    // Without the lock, because this calls the listener. Lost log entries are not worth a message.
     if (book != "log") StorageProblems.report(StorageProblem.DATA_DAMAGED)
     return null
   }
@@ -64,12 +76,24 @@ object LocalStore {
 
   /** Throws when the entry cannot be saved. The entry saved before is still there then. */
   fun write(book: String, key: String, value: Any) {
-    try {
-      Paper.book(book).write(key, value)
-    } catch (e: Exception) {
-      restore(book, key)
-      throw e
+    synchronized(lockOf(book, key)) {
+      try {
+        Paper.book(book).write(key, value)
+      } catch (e: Exception) {
+        restore(book, key)
+        throw e
+      }
     }
+  }
+
+  fun delete(book: String, key: String) {
+    synchronized(lockOf(book, key)) { Paper.book(book).delete(key) }
+  }
+
+  fun deleteAll(book: String) = withLocks(locks) { Paper.book(book).destroy() }
+
+  private fun withLocks(locks: List<Any>, action: () -> Unit) {
+    if (locks.isEmpty()) action() else synchronized(locks.first()) { withLocks(locks.drop(1), action) }
   }
 
   /** For data the app can go on without. The user is told when it cannot be saved. */

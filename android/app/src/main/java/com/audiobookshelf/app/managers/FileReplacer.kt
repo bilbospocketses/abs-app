@@ -1,6 +1,7 @@
 package com.audiobookshelf.app.managers
 
 import androidx.documentfile.provider.DocumentFile
+import java.security.MessageDigest
 
 /**
  * Puts a new file in the place of an earlier copy, which is there until the new one has its name.
@@ -10,8 +11,10 @@ import androidx.documentfile.provider.DocumentFile
  * @param find looks up a file of the folder by its name
  */
 class FileReplacer(private val name: String, private val find: (String) -> DocumentFile?) {
-  // Short, because the name itself can be as long as the file system allows
-  private val id = Integer.toHexString(name.hashCode())
+  // Short, because the name itself can be as long as the file system allows. Not from hashCode, which
+  // is the same for names like Aa.mp3 and BB.mp3: one would delete the spare copy of the other.
+  private val id = MessageDigest.getInstance("SHA-256").digest(name.toByteArray())
+    .take(8).joinToString("") { "%02x".format(it) }
   private val spareName = "abs-$id.old"
 
   private val sparePartName = "abs-$id.part"

@@ -70,7 +70,7 @@ class DbManager {
   }
 
   fun removeLocalLibraryItem(localLibraryItemId: String) {
-    Paper.book("localLibraryItems").delete(localLibraryItemId)
+    LocalStore.delete("localLibraryItems", localLibraryItemId)
   }
 
   fun saveLocalLibraryItems(localLibraryItems: List<LocalLibraryItem>) {
@@ -100,8 +100,8 @@ class DbManager {
 
   fun removeLocalFolder(folderId: String) {
     val localLibraryItems = getLocalLibraryItemsInFolder(folderId)
-    localLibraryItems.forEach { Paper.book("localLibraryItems").delete(it.id) }
-    Paper.book("localFolders").delete(folderId)
+    localLibraryItems.forEach { LocalStore.delete("localLibraryItems", it.id) }
+    LocalStore.delete("localFolders", folderId)
   }
 
   fun saveDownloadItem(downloadItem: DownloadItem) {
@@ -109,7 +109,7 @@ class DbManager {
   }
 
   fun removeDownloadItem(downloadItemId: String) {
-    Paper.book("downloadItems").delete(downloadItemId)
+    LocalStore.delete("downloadItems", downloadItemId)
   }
 
   fun getDownloadItems(): List<DownloadItem> {
@@ -128,11 +128,11 @@ class DbManager {
     return LocalStore.readAll("localMediaProgress")
   }
   fun removeLocalMediaProgress(localMediaProgressId: String) {
-    Paper.book("localMediaProgress").delete(localMediaProgressId)
+    LocalStore.delete("localMediaProgress", localMediaProgressId)
   }
 
   fun removeAllLocalMediaProgress() {
-    Paper.book("localMediaProgress").destroy()
+    LocalStore.deleteAll("localMediaProgress")
   }
 
   // Make sure all local file ids still exist
@@ -208,7 +208,7 @@ class DbManager {
         // Local-only item support was removed in app version 0.9.67, remove any remaining local
         // only items beginning in 0.9.80
         Log.d(tag, "cleanLocalLibraryItems: Local only item ${lli.id} - removing from ABS")
-        Paper.book("localLibraryItems").delete(lli.id)
+        LocalStore.delete("localLibraryItems", lli.id)
       } else if (hasUpdates) {
         Log.d(tag, "cleanLocalLibraryItems: Saving local library item ${lli.id}")
         LocalStore.writeIfPossible("localLibraryItems", lli.id, lli)
@@ -229,17 +229,17 @@ class DbManager {
                 tag,
                 "cleanLocalMediaProgress: Invalid local media progress does not start with 'local' (fixed on server 2.0.24)"
         )
-        Paper.book("localMediaProgress").delete(it.id)
+        LocalStore.delete("localMediaProgress", it.id)
       } else if (matchingLLI == null) {
         Log.d(
                 tag,
                 "cleanLocalMediaProgress: No matching local library item for local media progress ${it.id} - removing"
         )
-        Paper.book("localMediaProgress").delete(it.id)
+        LocalStore.delete("localMediaProgress", it.id)
       } else if (matchingLLI.isPodcast) {
         if (it.localEpisodeId.isNullOrEmpty()) {
           Log.d(tag, "cleanLocalMediaProgress: Podcast media progress has no episode id - removing")
-          Paper.book("localMediaProgress").delete(it.id)
+          LocalStore.delete("localMediaProgress", it.id)
         } else {
           val podcast = matchingLLI.media as Podcast
           val matchingLEp = podcast.episodes?.find { ep -> ep.id == it.localEpisodeId }
@@ -248,7 +248,7 @@ class DbManager {
                     tag,
                     "cleanLocalMediaProgress: Podcast media progress for episode ${it.localEpisodeId} not found - removing"
             )
-            Paper.book("localMediaProgress").delete(it.id)
+            LocalStore.delete("localMediaProgress", it.id)
           }
         }
       }
@@ -285,7 +285,7 @@ class DbManager {
   @Synchronized
   fun removePlaybackSession(playbackSessionId: String, savedAs: Long) {
     if ((playbackSessionSaves[playbackSessionId] ?: 0L) > savedAs) return
-    Paper.book("playbackSession").delete(playbackSessionId)
+    LocalStore.delete("playbackSession", playbackSessionId)
     playbackSessionSaves.remove(playbackSessionId)
   }
   fun getPlaybackSessions(): List<PlaybackSession> {
@@ -299,7 +299,7 @@ class DbManager {
     return LocalStore.readAll<AbsLog>("log").sortedBy { it.timestamp }
   }
   fun removeAllLogs() {
-    Paper.book("log").destroy()
+    LocalStore.deleteAll("log")
   }
   fun cleanLogs() {
     val numberOfHoursToKeep = 48
@@ -308,7 +308,7 @@ class DbManager {
     var logsRemoved = 0
     allLogs.forEach {
       if (it.timestamp < keepLogCutoff) {
-        Paper.book("log").delete(it.id)
+        LocalStore.delete("log", it.id)
         logsRemoved++
       }
     }
