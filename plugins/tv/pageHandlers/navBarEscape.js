@@ -13,6 +13,14 @@
 import { findPageScrollContainer } from '../scrollHelpers.js'
 import { findVerticalTarget } from '../spatialNav.js'
 
+// Focus the appbar's back button or first control. Returns false if it has none.
+export function focusAppbar() {
+  const appbarFocusable = document.getElementById('appbar')?.querySelector('a[tabindex="0"], button, a[href]:not([tabindex="-1"])')
+  if (!appbarFocusable) return false
+  appbarFocusable.focus({ preventScroll: true })
+  return true
+}
+
 export function handleNavBarEscape(event, key, activeEl) {
   if (key !== 'ArrowUp') return false
   if (!activeEl || activeEl === document.body) return false
@@ -28,11 +36,5 @@ export function handleNavBarEscape(event, key, activeEl) {
   if (pageContainer.scrollTop >= 50) return false
 
   event.preventDefault()
-  const appbar = document.getElementById('appbar')
-  if (!appbar) return false
-  const appbarFocusable = appbar.querySelector('a[tabindex="0"], button, a[href]:not([tabindex="-1"])')
-  if (!appbarFocusable) return false
-
-  appbarFocusable.focus({ preventScroll: true })
-  return true
+  return focusAppbar()
 }

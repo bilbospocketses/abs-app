@@ -217,6 +217,19 @@ load_certificates() {
   [ "$OLD_CERT_SHA256" != "$NEW_CERT_SHA256" ] || die "$file: the old and new certificates are the same"
 }
 
+# refuse_second_key CERTIFICATES OLD_CERT ADVICE: stops when the pinned file CERTIFICATES already names a release key. That
+# says nothing about the throwaway keys of a dry run or a test, whose OLD_CERT is another one. An empty OLD_CERT is the
+# real one. ADVICE says what to do with that key; only a caller that asked GitHub may say who still has it.
+refuse_second_key() {
+  local real_old real_new
+  real_old="$(sed -n 's/^OLD_CERT_SHA256=//p' "$1")" || die "cannot read $1"
+  real_new="$(sed -n 's/^NEW_CERT_SHA256=//p' "$1")" || die "cannot read $1"
+  if [ -n "$2" ] && [ "$2" != "$real_old" ]; then return; fi
+  [ -z "$real_new" ] ||
+    die "a release key already exists, certificate $real_new. Users of the first could never update to a second one.
+$3"
+}
+
 # What prepare-signing-keys.sh creates, and what the backup and the GitHub secrets need.
 KEY_FILES=(old.p12 old.password new.p12 new.password lineage.bin certificates.env)
 

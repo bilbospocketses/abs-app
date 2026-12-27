@@ -386,9 +386,7 @@ class MobiFile {
     return {};
   }
   extractContent(s) {
-    var span = document.createElement("span");
-    span.innerHTML = s;
-    return span.textContent || span.innerText;
+    return domParser.parseFromString(s, "text/html").body.textContent;
   }
   render(isElectron = false) {
     return new Promise((resolve, reject) => {

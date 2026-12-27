@@ -25,7 +25,7 @@
     <!-- Author's books -->
     <div v-if="libraryItems.length" class="mt-8">
       <h2 class="text-lg font-semibold px-4 mb-4">Books by {{ author.name }}</h2>
-      <div class="flex flex-wrap justify-center">
+      <div data-tv-grid class="flex flex-wrap justify-center">
         <div v-for="item in libraryItems" :key="item.id" tabindex="0" :id="`author-book-${item.id}`" class="p-2 cursor-pointer relative" @click="openItem(item)" @keydown.enter="openItem(item)">
           <div :style="{ width: bookWidth + 'px', height: bookHeight + 'px' }" class="bg-primary box-shadow-book rounded-sm relative overflow-hidden">
             <covers-book-cover :library-item="item" :width="bookWidth" :book-cover-aspect-ratio="bookCoverAspectRatio" />

@@ -184,6 +184,26 @@ class AbsDatabase : Plugin() {
     }
   }
 
+  /** Saves a renewed login for a saved server, without making that server the current one */
+  @PluginMethod
+  fun updateServerConnectionTokens(call:PluginCall) {
+    val serverConnectionConfigId = call.getString("serverConnectionConfigId", "").toString()
+    val accessToken = call.getString("accessToken", "").toString()
+    val refreshToken = call.getString("refreshToken", "").toString()
+
+    GlobalScope.launch(Dispatchers.IO) {
+      val serverConnectionConfig = DeviceManager.getServerConnectionConfig(serverConnectionConfigId)
+      // The server may have been removed since the login was renewed
+      if (serverConnectionConfig != null && accessToken.isNotEmpty()) {
+        if (refreshToken.isNotEmpty()) secureStorage.storeRefreshToken(serverConnectionConfigId, refreshToken)
+        serverConnectionConfig.token = accessToken
+        DeviceManager.serverConnectionConfig?.takeIf { it.id == serverConnectionConfigId }?.token = accessToken
+        DeviceManager.dbManager.saveDeviceData(DeviceManager.deviceData)
+      }
+      call.resolve()
+    }
+  }
+
   @PluginMethod
   fun removeServerConnectionConfig(call:PluginCall) {
     GlobalScope.launch(Dispatchers.IO) {
@@ -291,17 +311,20 @@ class AbsDatabase : Plugin() {
     }
 
     apiHandler.syncLocalMediaProgressForUser {
+      // Read before the sessions, so that whatever is saved from here on is not removed below
+      val savedAs = DeviceManager.dbManager.lastPlaybackSessionSave
       val savedSessions = DeviceManager.dbManager.getPlaybackSessions().filter { it.serverConnectionConfigId == DeviceManager.serverConnectionConfigId }
 
       if (savedSessions.isNotEmpty()) {
         apiHandler.sendSyncLocalSessions(savedSessions) { success, errorMsg ->
           if (!success) {
-            call.resolve(JSObject("{\"error\":\"$errorMsg\"}"))
+            // put() takes the name away if there is no text, and the page would take that for a success
+            call.resolve(JSObject().put("error", errorMsg ?: "Failed to send the saved sessions"))
           } else {
             AbsLogger.info("AbsDatabase", "syncLocalSessionsWithServer: Finished sending local playback sessions to server. Removing ${savedSessions.size} saved sessions.")
-            // Remove all local sessions
+            // Remove all local sessions that were not saved again in the meantime
             savedSessions.forEach {
-              DeviceManager.dbManager.removePlaybackSession(it.id)
+              DeviceManager.dbManager.removePlaybackSession(it.id, savedAs)
             }
             call.resolve()
           }

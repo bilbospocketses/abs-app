@@ -274,11 +274,31 @@ class DbManager {
     return Paper.book("mediaItemHistory").read(id)
   }
 
-  fun savePlaybackSession(playbackSession: PlaybackSession) {
+  // Every save of a playback session gets the next number. A session saved by an earlier run of the
+  // app has none.
+  @get:Synchronized
+  var lastPlaybackSessionSave: Long = 0
+    private set
+  private val playbackSessionSaves = mutableMapOf<String, Long>() // session id to its last save
+
+  /** Returns the number of this save, for [removePlaybackSession]. */
+  @Synchronized
+  fun savePlaybackSession(playbackSession: PlaybackSession): Long {
     Paper.book("playbackSession").write(playbackSession.id, playbackSession)
+    lastPlaybackSessionSave++
+    playbackSessionSaves[playbackSession.id] = lastPlaybackSessionSave
+    return lastPlaybackSessionSave
   }
-  fun removePlaybackSession(playbackSessionId: String) {
+
+  /**
+   * Removes a session that the server has now, as it was at the save [savedAs]. If it was saved
+   * again since then, it stays: the server does not have the newer position yet.
+   */
+  @Synchronized
+  fun removePlaybackSession(playbackSessionId: String, savedAs: Long) {
+    if ((playbackSessionSaves[playbackSessionId] ?: 0L) > savedAs) return
     Paper.book("playbackSession").delete(playbackSessionId)
+    playbackSessionSaves.remove(playbackSessionId)
   }
   fun getPlaybackSessions(): List<PlaybackSession> {
     val sessions: MutableList<PlaybackSession> = mutableListOf()

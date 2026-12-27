@@ -37,6 +37,15 @@ class DbService {
     })
   }
 
+  /**
+   * Saves a renewed login for a saved server, without making that server the current one
+   * @param {string} serverConnectionConfigId
+   * @param {{ accessToken: string, refreshToken: string }} tokens
+   */
+  updateServerConnectionTokens(serverConnectionConfigId, { accessToken, refreshToken }) {
+    return AbsDatabase.updateServerConnectionTokens({ serverConnectionConfigId, accessToken, refreshToken })
+  }
+
   removeServerConnectionConfig(serverConnectionConfigId) {
     return AbsDatabase.removeServerConnectionConfig({ serverConnectionConfigId }).then((data) => {
       console.log('Removed server connection config', serverConnectionConfigId)
@@ -126,18 +135,29 @@ class DbService {
 export default ({ app, store }, inject) => {
   inject('db', new DbService())
 
+  // The user may have switched servers or signed out since the native app sent the event
+  // iOS sends no server id, its events are for the current server
+  const isForCurrentServer = (data) => {
+    const currentId = store.state.user.serverConnectionConfig?.id
+    return !!currentId && (!data.serverConnectionConfigId || data.serverConnectionConfigId === currentId)
+  }
+
   // Listen for token refresh events from native app
   AbsDatabase.addListener('onTokenRefresh', (data) => {
+    if (!isForCurrentServer(data)) return
     store.commit('user/setAccessToken', data.accessToken)
   })
 
   // Listen for token refresh failure events from native app
   AbsDatabase.addListener('onTokenRefreshFailure', async (data) => {
     console.log('[db] onTokenRefreshFailure')
+    if (!isForCurrentServer(data)) return
+    // Signing out now would also end the sign-in to the other server
+    if (store.$nativeHttp.isSigningInToOther(store.state.user.serverConnectionConfig.id)) return
     // Clear store and redirect to login page
     await store.dispatch('user/logout')
     if (window.location.pathname !== '/connect') {
-      window.location.href = '/connect?error=refreshTokenFailed&serverConnectionConfigId=' + data.serverConnectionConfigId || ''
+      window.location.href = '/connect?error=refreshTokenFailed&serverConnectionConfigId=' + (data.serverConnectionConfigId || '')
     }
   })
 }

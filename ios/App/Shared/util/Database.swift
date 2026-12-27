@@ -79,6 +79,19 @@ class Database {
         }
     }
     
+    public func updateServerConnectionConfigToken(id: String, newToken: String) {
+        do {
+            let realm = try Realm()
+            if let config = realm.object(ofType: ServerConnectionConfig.self, forPrimaryKey: id) {
+                try realm.write {
+                    config.token = newToken
+                }
+            }
+        } catch {
+            debugPrint("Failed to update server connection config token: \(error)")
+        }
+    }
+
     public func deleteServerConnectionConfig(id: String) {
         let realm = try! Realm()
         let config = realm.object(ofType: ServerConnectionConfig.self, forPrimaryKey: id)

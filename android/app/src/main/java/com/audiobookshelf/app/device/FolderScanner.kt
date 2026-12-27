@@ -7,6 +7,7 @@ import androidx.documentfile.provider.DocumentFile
 import com.anggrayudi.storage.file.*
 import com.audiobookshelf.app.data.*
 import com.audiobookshelf.app.models.DownloadItem
+import com.audiobookshelf.app.models.DownloadItemPart
 import com.fasterxml.jackson.core.json.JsonReadFeature
 import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
 import java.io.File
@@ -26,10 +27,29 @@ class FolderScanner(var ctx: Context) {
     return "local_" + DeviceManager.getBase64Id(mediaItemId)
   }
 
+  /**
+   * Without all of its audio and ebook files the download has failed: nothing is added, and what an
+   * earlier download saved stays as it is. Only the cover may be missing.
+   */
+  private fun hasAllFiles(
+          downloadItem: DownloadItem,
+          isThere: (DownloadItemPart) -> Boolean
+  ): Boolean {
+    val lostPart =
+            downloadItem.downloadItemParts.find {
+              (it.audioTrack != null || it.ebookFile != null) && (it.failed || !isThere(it))
+            }
+                    ?: return true
+    Log.e(tag, "Not adding ${downloadItem.itemTitle}, ${lostPart.filename} failed or is missing")
+    return false
+  }
+
   private fun scanInternalDownloadItem(
           downloadItem: DownloadItem,
           cb: (DownloadItemScanResult?) -> Unit
   ) {
+    if (!hasAllFiles(downloadItem) { File(it.finalDestinationPath).exists() }) return cb(null)
+
     val localLibraryItemId = "local_${downloadItem.libraryItemId}"
 
     var localEpisodeId: String? = null
@@ -96,10 +116,10 @@ class FolderScanner(var ctx: Context) {
       val file = File(downloadItemPart.finalDestinationPath)
       Log.d(tag, "Scan internal storage item created file ${file.name}")
 
-      if (file == null) {
+      if (downloadItemPart.failed || !file.exists()) {
         Log.e(
                 tag,
-                "scanInternalDownloadItem: Null docFile for path ${downloadItemPart.finalDestinationPath}"
+                "scanInternalDownloadItem: Failed or missing file for path ${downloadItemPart.finalDestinationPath}"
         )
       } else {
         if (downloadItemPart.audioTrack != null) {
@@ -294,10 +314,12 @@ class FolderScanner(var ctx: Context) {
     var itemFolderUrl = ""
     var itemFolderBasePath = ""
     var itemFolderAbsolutePath = ""
+    // With the slash, so that "Daily" is not found in "The Daily". A book without an author already has it.
+    val itemFolderEnd = "/" + downloadItem.itemSubfolder.trimStart('/')
     foldersFound.forEach {
       // e.g. absolute path is "storage/emulated/0/Audiobooks/Orson Scott Card/Enders Game"
       //        and itemSubfolder is "Orson Scott Card/Enders Game"
-      if (it.getAbsolutePath(ctx).endsWith(downloadItem.itemSubfolder)) {
+      if (it.getAbsolutePath(ctx).endsWith(itemFolderEnd)) {
         itemFolderId = it.id
         itemFolderUrl = it.uri.toString()
         itemFolderBasePath = it.getBasePath(ctx)
@@ -328,9 +350,12 @@ class FolderScanner(var ctx: Context) {
             df.search(
                     false,
                     DocumentFileType.FILE,
-                    arrayOf("audio/*", "image/*", "video/mp4", "application/*")
+                    // Android calls webm, mpg and mpeg files video, the server uses them for audio too
+                    arrayOf("audio/*", "image/*", "video/*", "application/*")
             )
     Log.d(tag, "scanDownloadItem ${filesFound.size} files found in ${downloadItem.itemFolderPath}")
+    // A file that was moved but has another name is missing too
+    if (!hasAllFiles(downloadItem) { part -> filesFound.any { it.name == part.filename } }) return cb(null)
 
     var localEpisodeId: String? = null
     var localLibraryItem: LocalLibraryItem?
@@ -398,6 +423,8 @@ class FolderScanner(var ctx: Context) {
                   "scanDownloadItem: Item part not found for doc file ${docFile.name} | ${docFile.getAbsolutePath(ctx)} | ${docFile.uri}"
           )
         }
+      } else if (itemPart.failed) {
+        Log.e(tag, "scanDownloadItem: Not adding failed file ${docFile.name}")
       } else if (itemPart.audioTrack != null) { // Is audio track
         val audioTrackFromServer = itemPart.audioTrack
         Log.d(

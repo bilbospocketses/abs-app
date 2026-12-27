@@ -31,7 +31,9 @@ export default {
       this.entityIndexesMounted.push(index)
       if (this.entityComponentRefs[index]) {
         var bookComponent = this.entityComponentRefs[index]
-        shelfEl.appendChild(bookComponent.$el)
+        // Series, collection and playlist cards stay on their shelf when they scroll out of view.
+        // Appending one again would take it off the page for a moment, and with it the focus.
+        if (bookComponent.$el.parentElement !== shelfEl) shelfEl.appendChild(bookComponent.$el)
         bookComponent.setSelectionMode(false)
         bookComponent.isHovering = false
         return

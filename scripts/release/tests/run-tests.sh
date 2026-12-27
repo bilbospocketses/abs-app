@@ -2,7 +2,7 @@
 # Tests for the release scripts, with throwaway keys and stand-ins for gh, the KDE wallet and the backup disk.
 # No network, no secrets.
 #   ANDROID_HOME=... [JAVA_HOME=...] run-tests.sh NEW_WORK_DIR
-# The work directory is left behind, to look into a failure.
+# The work directory is left behind, to look into a failure. A second run on the same computer waits for the first.
 # shellcheck disable=SC2016 # stand-ins and test children expand these, not this script
 # shellcheck disable=SC2015 # "A && B || C" is meant: C reports when either A or B fails
 # shellcheck disable=SC2329 # some functions are there for the scripts under test to find, or to ignore
@@ -11,10 +11,11 @@ set -uo pipefail
 scripts="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 . "$scripts/lib.sh"
 . "$scripts/tests/common.sh"
-EXPECTED_CASES=303
+EXPECTED_CASES=325
 
 work="$1"
 [ -n "$work" ] || die 'usage: run-tests.sh NEW_WORK_DIR'
+take_turn "$TURN_FILE"
 mkdir "$work" || exit 1
 trap 'gpgconf --homedir "$work" --kill all >/dev/null 2>&1' EXIT
 export TMPDIR="$work/tmp"
@@ -759,6 +760,18 @@ setup() {
   "$here/setup-signing.sh" --old-keystore "$work/old/debug.keystore" --old-password-file "$work/old/password" \
     --old-cert "$old_cert" --backup "$1" --slug o/r
 }
+# same_backup NAME REASON FILE COMMAND...: a setup that is given the path of an existing backup. That file may be the only
+# readable copy of the release key, so no refusal may speak of deleting it, and it stays as it is.
+same_backup() {
+  local name="$1" reason="$2" existing="$3" before
+  shift 3
+  before="$(sha256sum "$existing" "$existing.certificates.env")" || die "no backup $existing"
+  refuses "$name" "$reason" "$@"
+  cp "$work/output" "$work/refused.output"
+  accepts 'it does not speak of deleting the backup' speaks_of_no_deletion
+  accepts 'and leaves the backup as it was' test "$(sha256sum "$existing" "$existing.certificates.env")" = "$before"
+}
+speaks_of_no_deletion() { [ -s "$work/refused.output" ] && ! command grep -iE 'delet|remov' "$work/refused.output"; }
 # The drive fails at the last moment, and the backup cannot even be removed.
 stuck="$disk/local/stuck/release-keys.tar.gpg"
 echo "$disk/local/stuck" >"$work/sync-fails"
@@ -773,7 +786,11 @@ no_claim() { ! command grep -F -e 'The keys are in the backup' -e 'with-signing-
 accepts 'it does not call the keys backed up, nor say how to finish' no_claim
 accepts 'and leaves no key and no private folder' nothing_left
 accepts 'nor anything on GitHub' test -z "$(find "$FAKE_GH" -name 'secret-*' -o -name variable)"
+same_backup 'a second setup then says to give the backup another name' \
+  'If it said the backup is not proven, run the setup again with another name for --backup' "$stuck" setup "$stuck"
 chmod u+w "$disk/local/stuck"
+accepts 'and with another name the setup works' setup "$disk/local/stuck/second.tar.gpg"
+empty_github
 find "$disk/local/stuck" "$XDG_RUNTIME_DIR" -mindepth 1 -delete
 
 whole="$disk/local/whole/release-keys.tar.gpg"
@@ -792,6 +809,7 @@ github_has_new_key() {
 accepts 'GitHub has that key too' github_has_new_key
 refuses 'a second setup is refused once GitHub has a key' 'GitHub already has a signing key' setup "$disk/local/second.tar.gpg"
 accepts 'and makes no other key or backup' test ! -e "$disk/local/second.tar.gpg"
+same_backup 'with the path of the first backup it is refused for the same reason' 'GitHub already has a signing key' "$whole" setup "$whole"
 empty_github
 accepts 'the setup works with another GH_HOST left over' with_other_host can_swap setup "$disk/local/host.tar.gpg"
 accepts 'but sends the keys, and everything else, to github.com' only_github 5 ' secret set RELEASE_'
@@ -809,6 +827,8 @@ command grep 'with-signing-keys.sh --file' "$work/output" >"$work/finish.sh"
 rm "$FAKE_GH/no-RELEASE_NEW_KEYSTORE_B64"
 accepts 'GitHub then has some of the secrets' test "$(find "$FAKE_GH" -name 'secret-*' | wc -l)" -eq 2
 refuses 'a new setup is refused then' 'GitHub already has a signing key' setup "$disk/local/another.tar.gpg"
+same_backup 'and with the path of the first backup too' 'GitHub already has a signing key' "$disk/local/broken.tar.gpg" \
+  setup "$disk/local/broken.tar.gpg"
 refuses 'and so is another key' 'GitHub already has the key with certificate' "$here/set-github-secrets.sh" --dir "$work/keys" --slug o/r
 accepts 'the command it printed finishes the job' bash "$work/finish.sh"
 broken_key_is_there() {
@@ -849,18 +869,43 @@ cp -r "$here" "$work/pinned"
 printf 'OLD_CERT_SHA256=%s\nNEW_CERT_SHA256=%s\n' "$old_cert" "$new_cert" >"$work/pinned/certificates.env"
 pinned_setup() {
   "$work/pinned/setup-signing.sh" --old-keystore "$work/old/debug.keystore" --old-password-file "$work/old/password" \
-    --backup "$disk/local/pinned.tar.gpg" --slug o/r
+    --backup "${1:-$disk/local/pinned.tar.gpg}" --slug o/r
 }
-refuses 'a setup is refused once a release key is pinned' 'a release key already exists' without_memory pinned_setup
+refuses 'a setup is refused once a release key is pinned, and names the only copy of that key' \
+  'so the backup is the only copy of that key: keep it. GitHub gets the key again from it' without_memory pinned_setup
 no_second_key() {
   ! command grep -qE '(-genkeypair|gh secret set|gh api -X|gh variable set)' "$work/argv.log" && nothing_left && [ ! -e "$disk/local/pinned.tar.gpg" ]
 }
 accepts 'it makes no key and changes nothing on GitHub' no_second_key
+same_backup 'and with the path of an existing backup too' 'a release key already exists' "$whole" pinned_setup "$whole"
 pinned_secrets() { "$work/pinned/set-github-secrets.sh" --dir "$1" --slug o/r; }
 accepts 'the pinned key itself can be stored' pinned_secrets "$work/keys"
 (cd "$work/other-keys" && sha256sum "${KEY_FILES[@]}" >backup-verified)
 refuses 'another key is not' 'certificates.env names' without_memory pinned_secrets "$work/other-keys"
 accepts 'and nothing on GitHub changes' no_second_key
+empty_github
+pinned_prepare() {
+  "$work/pinned/prepare-signing-keys.sh" --old-keystore "$work/old/debug.keystore" --old-password-file "$work/old/password" \
+    --out "$XDG_RUNTIME_DIR/pinned-keys"
+}
+refuses 'no key is made without the setup either' 'a release key already exists' pinned_prepare
+cp "$work/output" "$work/refused.output"
+says_nothing_of_github() { [ -s "$work/refused.output" ] && ! command grep -i -e github -e 'only copy' "$work/refused.output"; }
+accepts 'and as that did not ask GitHub, it does not say who has the key' says_nothing_of_github
+
+# These tests must go on working once the repo names the real release key, or no release tag would get past them.
+pinned_repo="$work/pinned-repo" made_up="$(printf 'f%.0s' {1..64})"
+copy_of_pinned_repo() {
+  (
+    cp -r "$scripts" "$pinned_repo"
+    sed -i "s/^NEW_CERT_SHA256=.*/NEW_CERT_SHA256=$made_up/" "$pinned_repo/certificates.env"
+    command grep -qx "NEW_CERT_SHA256=$made_up" "$pinned_repo/certificates.env" || die 'the made-up certificate is not there'
+    copy_scripts "$pinned_repo" "$work/pinned-copy" "$kernel"
+    [ "$(command grep '_CERT_SHA256=' "$work/pinned-copy/certificates.env")" = "OLD_CERT_SHA256=$real_cert"$'\n''NEW_CERT_SHA256=' ]
+  )
+}
+accepts 'when the repo names a release key, the copy these tests run does not' copy_of_pinned_repo
+accepts 'and takes the throwaway keys' "$work/pinned-copy/set-github-secrets.sh" --dir "$work/keys" --slug o/r
 empty_github
 
 # Without a session that really cannot swap, the setup stops before it makes any key.
@@ -1001,6 +1046,52 @@ stops_on_request() {
 accepts 'a service ends on request' stops_on_request
 accepts 'and is gone' gone 98766
 
+echo '== one run at a time'
+# This run has the turn, so another one says that it waits, and starts nothing.
+second_run_waits() {
+  local pid status=0
+  "$scripts/tests/run-tests.sh" "$work/second-run" >"$work/second-run.log" 2>&1 &
+  pid=$!
+  until command grep -q 'This one waits' "$work/second-run.log"; do
+    if ! kill -0 "$pid" 2>/dev/null || [ -e "$work/second-run" ]; then
+      echo 'it did not wait'
+      status=1
+      break
+    fi
+    sleep 0.1
+  done
+  kill "$pid"
+  wait "$pid"
+  cat "$work/second-run.log"
+  [ "$status" -eq 0 ] && [ ! -e "$work/second-run" ]
+}
+accepts 'a second run waits for this one, says so and starts nothing' second_run_waits
+turn_passes_on() {
+  local first second turns="$work/turns"
+  mkdir "$turns" || return 1
+  # timing: allow -- the program that is left running never ends by itself; the test ends it, nothing waits for its time
+  bash -c '. "$0/lib.sh"; . "$0/tests/common.sh"; take_turn "$1"; sleep "98769.$2" & echo up; wait "$!"' \
+    "$here" "$turns/lock" "$run_id" >"$turns/first" 2>&1 &
+  first=$!
+  until command grep -q up "$turns/first"; do
+    kill -0 "$first" 2>/dev/null || { cat "$turns/first"; return 1; }
+    sleep 0.1
+  done
+  supervise -- bash -c '. "$0/lib.sh"; . "$0/tests/common.sh"; take_turn "$1"; echo "my turn"' "$here" "$turns/lock" >"$turns/second" 2>&1 &
+  second=$!
+  until command grep -q 'This one waits' "$turns/second"; do
+    kill -0 "$second" 2>/dev/null || { cat "$turns/second"; return 1; }
+    sleep 0.1
+  done
+  ! command grep 'my turn' "$turns/second" || return 1
+  kill -KILL "$first"
+  wait "$first"
+  wait "$second" || { cat "$turns/second"; return 1; }
+  command grep 'my turn' "$turns/second" && ! gone 98769
+}
+accepts 'a run that is killed lets the next one go, whatever it left running' turn_passes_on
+pkill -KILL -f -- "sleep 98769\.$run_id\$"
+
 echo '== emulator test script, with a stand-in SDK'
 sdk="$work/sdk-$run_id"
 "$here/tests/fake-sdk.sh" "$sdk" "$here" "$run_id" 33
@@ -1008,12 +1099,50 @@ ln -s "$work/android/build-tools" "$sdk/build-tools"
 run=0
 update_test() {
   run=$((run + 1))
-  ANDROID_HOME="$sdk" "$here/tests/emulator-update-test.sh" --work "$work/emulator-$run" --api 33 \
+  # Without an ADB_EMU from outside, or the case about it could not fail.
+  env -u ADB_EMU ANDROID_HOME="$sdk" "$here/tests/emulator-update-test.sh" --work "$work/emulator-$run" --api 33 \
     --from "$work/old-only.apk" --to "$work/good.apk"
 }
 no_leftovers() { gone 98760 && gone 98761 && gone 98762 && none_running "/sdk-$run_id/"; }
 accepts 'updates on the stand-in emulator' update_test
 accepts 'and leaves no process' no_leftovers
+# Every adb server looks for emulators on ports 5554 to 5585, and the emulator accepts even ports up to 5682. Above 5585
+# only the server it is told about finds it, and that must be the test's own, not the usual one on 5037.
+own_ports() {
+  local option port server
+  read -r option port server <"$sdk/state/ports"
+  echo "$option $port, adb server $server"
+  [ "$option" = -port ] && [ "$port" -gt 5585 ] && [ "$port" -le 5682 ] && [ $((port % 2)) -eq 0 ] && [ "$server" -ne 5037 ]
+}
+accepts 'where no other adb server looks for emulators' own_ports
+looks_for_none() {
+  echo "ADB_EMU of the adb server: $(cat "$sdk/state/adb-emu")"
+  [ "$(cat "$sdk/state/adb-emu")" = 0 ]
+}
+accepts 'and its own adb server does not look for any' looks_for_none
+# An emulator has its port and the next one. Whoever has one of them already, the test stops before it starts anything.
+is_open() { (: <"/dev/tcp/127.0.0.1/$1") 2>/dev/null; }
+stops_for_taken_ports() {
+  local port taken pid status
+  read -r _ port _ <"$sdk/state/ports"
+  mkdir "$work/nothing" || return 1
+  for taken in "$port" $((port + 1)); do
+    ! is_open "$taken" || { echo "something else has port $taken"; return 1; }
+    python3 -m http.server "$taken" --bind 127.0.0.1 --directory "$work/nothing" >"$work/taken.log" 2>&1 &
+    pid=$!
+    until is_open "$taken"; do
+      kill -0 "$pid" 2>/dev/null || { cat "$work/taken.log"; return 1; }
+      sleep 0.1
+    done
+    update_test >"$work/taken.output" 2>&1
+    status=$?
+    kill "$pid"
+    wait "$pid"
+    cat "$work/taken.output"
+    [ "$status" -ne 0 ] && command grep -qF "port $taken is in use" "$work/taken.output" && [ ! -e "$work/emulator-$run" ] || return 1
+  done
+}
+accepts 'stops at once when either of its emulator ports is taken' stops_for_taken_ports
 touch "$sdk/state/stall-boot"
 # Only the program that must be found stuck gets a short window; every healthy one keeps the usual window.
 stuck_update_test() {

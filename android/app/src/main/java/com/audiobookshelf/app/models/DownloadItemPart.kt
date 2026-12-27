@@ -7,6 +7,7 @@ import com.audiobookshelf.app.data.AudioTrack
 import com.audiobookshelf.app.data.EBookFile
 import com.audiobookshelf.app.data.LocalFolder
 import com.audiobookshelf.app.data.PodcastEpisode
+import com.audiobookshelf.app.data.ServerConnectionConfig
 import com.audiobookshelf.app.device.DeviceManager
 import com.fasterxml.jackson.annotation.JsonIgnore
 import java.io.File
@@ -28,7 +29,6 @@ data class DownloadItemPart(
   var moved:Boolean,
   var isMoving:Boolean,
   var failed:Boolean,
-  @JsonIgnore val uri: Uri,
   @JsonIgnore val destinationUri: Uri,
   @JsonIgnore val finalDestinationUri: Uri,
   val finalDestinationSubfolder: String,
@@ -41,12 +41,6 @@ data class DownloadItemPart(
       val destinationUri = Uri.fromFile(destinationFile)
       val finalDestinationUri = Uri.fromFile(finalDestinationFile)
 
-      var downloadUrl = "${DeviceManager.serverAddress}${serverPath}?token=${DeviceManager.token}"
-      if (serverPath.endsWith("/cover")) {
-        downloadUrl += "&raw=1" // Download raw cover image
-      }
-
-      val downloadUri = Uri.parse(downloadUrl)
       Log.d("DownloadItemPart", "Audio File Destination Uri: $destinationUri | Final Destination Uri: $finalDestinationUri | Server Path $serverPath")
       return DownloadItemPart(
         id = DeviceManager.getBase64Id(finalDestinationFile.absolutePath),
@@ -65,7 +59,6 @@ data class DownloadItemPart(
         moved = false,
         isMoving = false,
         failed = false,
-        uri = downloadUri,
         destinationUri = destinationUri,
         finalDestinationUri = finalDestinationUri,
         finalDestinationSubfolder = subfolder,
@@ -79,12 +72,23 @@ data class DownloadItemPart(
   @get:JsonIgnore
   val isInternalStorage get() = localFolderId.startsWith("internal-")
 
-  @get:JsonIgnore
-  val serverUrl get() = uri.toString()
+  /** The address to download from. It contains the login, so do not log it. */
+  @JsonIgnore
+  fun getServerUrl(serverConfig: ServerConnectionConfig): String {
+    var serverUrl = "${serverConfig.address}${serverPath}?token=${serverConfig.token}"
+    if (serverPath.endsWith("/cover")) {
+      serverUrl += "&raw=1" // Download raw cover image
+    }
+    return serverUrl
+  }
 
   @JsonIgnore
-  fun getDownloadRequest(): DownloadManager.Request {
-    val dlRequest = DownloadManager.Request(uri)
+  fun getDownloadRequest(serverUrl: String): DownloadManager.Request {
+    // Request refuses such an address too, but its message contains the login
+    if (!serverUrl.startsWith("http://") && !serverUrl.startsWith("https://")) {
+      throw IllegalArgumentException("The server address is not an http address")
+    }
+    val dlRequest = DownloadManager.Request(Uri.parse(serverUrl))
     dlRequest.setTitle(filename)
     dlRequest.setDescription("Downloading to $localFolderName with filename $filename")
     dlRequest.setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE)

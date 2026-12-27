@@ -33,8 +33,9 @@ load_keys() {
 }
 
 # copy_scripts FROM TO KERNEL_ROOT copies the release scripts and makes the copy read the kernel's files below
-# KERNEL_ROOT. The scripts themselves have no switch for that. Exactly that one line may differ, or the tests would
-# not be about the real scripts.
+# KERNEL_ROOT. The copy also names no release key: once the repo names the real one, the scripts refuse the throwaway
+# keys. The scripts themselves have no switch for either. Exactly these two lines may differ, or the tests would not be
+# about the real scripts.
 copy_scripts() {
   local line="KERNEL_ROOT='$3'"
   [ "$(cat "$1"/*.sh | command grep 'KERNEL_ROOT=')" = "KERNEL_ROOT=''" ] ||
@@ -43,6 +44,37 @@ copy_scripts() {
   sed -i "s|^KERNEL_ROOT=''\$|$line|" "$2/lib.sh"
   [ "$(diff "$1/lib.sh" "$2/lib.sh" | command grep '^[<>]')" = "< KERNEL_ROOT=''"$'\n'"> $line" ] ||
     die 'the copied lib.sh differs in more or less than the KERNEL_ROOT line'
-  [ "$(LC_ALL=C diff -rq "$1" "$2")" = "Files $1/lib.sh and $2/lib.sh differ" ] ||
+  line='s/^NEW_CERT_SHA256=.*/NEW_CERT_SHA256=/'
+  sed -i "$line" "$2/certificates.env"
+  command grep -qx 'NEW_CERT_SHA256=' "$2/certificates.env" || die 'the copied certificates.env still names a release key'
+  cmp <(sed "$line" "$1/certificates.env") "$2/certificates.env" || die 'the copied certificates.env differs in more than that'
+  [ "$(LC_ALL=C diff -rq -x certificates.env "$1" "$2")" = "Files $1/lib.sh and $2/lib.sh differ" ] ||
     die 'the copy differs from the scripts in another file'
+}
+
+# The turn of run-tests.sh: it needs fixed ports, so only one run at a time works on a computer.
+# shellcheck disable=SC2034 # run-tests.sh uses it
+if [ -w /run/lock ]; then TURN_FILE='/run/lock/abs-app-release-tests.lock'; else TURN_FILE='/tmp/abs-app-release-tests.lock'; fi
+
+# take_turn FILE: waits until no other run has the turn, however long that takes, and says so. The turn ends with this
+# shell, however that ends: a helper holds the lock until the pipe from this shell closes. bash hands a coprocess's pipe
+# to nothing it starts, so a program that is left running does not keep the turn.
+take_turn() {
+  local file="$1" from helper answer=''
+  coproc TURN {
+    flock -n -E 75 "$file" sh -c 'echo mine; exec cat'
+    [ $? -eq 75 ] || exit
+    echo wait
+    exec flock -F "$file" sh -c 'echo mine; exec cat'
+  }
+  from="${TURN[0]}" helper="$TURN_PID"
+  read -r answer <&"$from"
+  if [ "$answer" = wait ]; then
+    echo "Another run of these tests has the turn on this computer. This one waits until it ends ($file)."
+    # shellcheck disable=SC2064 # the helper of now
+    trap "kill $helper" EXIT
+    read -r answer <&"$from"
+    trap - EXIT
+  fi
+  [ "$answer" = mine ] || die "cannot lock $file"
 }

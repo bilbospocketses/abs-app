@@ -13,7 +13,10 @@
 </template>
 
 <script>
+import modalState from '@/mixins/modalState'
+
 export default {
+  mixins: [modalState],
   props: {
     value: Boolean,
     processing: Boolean,
@@ -77,20 +80,14 @@ export default {
       }
     },
     setShow() {
-      this.$store.commit('globals/setIsModalOpen', true)
-
-      document.body.appendChild(this.el)
+      this.setModalOpen()
       setTimeout(() => {
         this.content.style.transform = 'scale(1)'
       }, 10)
-      document.documentElement.classList.add('modal-open')
     },
     setHide() {
-      this.$store.commit('globals/setIsModalOpen', false)
-
       this.content.style.transform = 'scale(0)'
-      this.el.remove()
-      document.documentElement.classList.remove('modal-open')
+      this.setModalClosed()
     },
     closeModalEvt() {
       console.log('Close modal event')

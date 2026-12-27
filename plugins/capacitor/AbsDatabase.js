@@ -84,6 +84,22 @@ class AbsDatabaseWeb extends WebPlugin {
     return ssc
   }
 
+  /**
+   * Saves a renewed login for a saved server, without making that server the current one
+   */
+  async updateServerConnectionTokens({ serverConnectionConfigId, accessToken, refreshToken }) {
+    const deviceData = await this.getDeviceData()
+    const ssc = deviceData.serverConnectionConfigs.find((_ssc) => _ssc.id == serverConnectionConfigId)
+    if (!ssc) return
+
+    if (refreshToken) {
+      // Only using local storage for web version that is only used for testing
+      localStorage.setItem(`refresh_token_${ssc.id}`, refreshToken)
+    }
+    ssc.token = accessToken
+    localStorage.setItem('device', JSON.stringify(deviceData))
+  }
+
   async getRefreshToken({ serverConnectionConfigId }) {
     console.log('[AbsDatabase] Getting refresh token...', serverConnectionConfigId)
     const refreshToken = localStorage.getItem(`refresh_token_${serverConnectionConfigId}`)

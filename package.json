@@ -50,6 +50,16 @@
     "tailwindcss": "^3.4.1"
   },
   "overrides": {
+    "@nuxtjs/axios": {
+      "axios": "^0.36.0",
+      "defu": "^6.1.7"
+    },
+    "@nuxt/loading-screen": {
+      "defu": "^6.1.7"
+    },
+    "engine.io-client": {
+      "ws": "^8.23.0"
+    },
     "epubjs": {
       "@xmldom/xmldom": "^0.8.15"
     }

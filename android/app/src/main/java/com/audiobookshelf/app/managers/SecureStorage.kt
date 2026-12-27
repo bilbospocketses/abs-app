@@ -40,7 +40,11 @@ class SecureStorage(private val context: Context) {
             val encoded = Base64.encodeToString(combined, Base64.DEFAULT)
 
             val sharedPrefs = context.getSharedPreferences("SecureStorage", Context.MODE_PRIVATE)
-            sharedPrefs.edit().putString("refresh_token_$serverConnectionId", encoded).apply()
+            // commit waits for the disk, the app can be ended right after this
+            if (!sharedPrefs.edit().putString("refresh_token_$serverConnectionId", encoded).commit()) {
+                Log.e(TAG, "Failed to write refresh token for server: $serverConnectionId")
+                return false
+            }
 
             Log.d(TAG, "Successfully stored encrypted refresh token for server: $serverConnectionId")
             true

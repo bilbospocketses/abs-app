@@ -14,7 +14,10 @@
 import { tvContext } from './context.js'
 import { findPageScrollContainer } from './scrollHelpers.js'
 import { getActiveOverlay, handleOverlayNavigation } from './overlayFocus.js'
-import { focusFirstContentElement } from './focusEntry.js'
+import { focusFirstContentElement, focusFirstContentOnLoad, focusFullscreenPlayer } from './focusEntry.js'
+import { findFullscreenPlayer, findOpenDropdown } from './selectors.js'
+import { runWithPageScan } from './spatialNav.js'
+import { isCheckbox, isFocusLost, noteKeyPress, repeatsWhileHeld, runUnlessUserMoves, usesHorizontalKeys } from './userActivity.js'
 
 import { handlePlayerNav } from './pageHandlers/playerNav.js'
 import { handleEpisodeRow } from './pageHandlers/episodeRow.js'
@@ -22,8 +25,8 @@ import { handleLogsContainer } from './pageHandlers/logsContainer.js'
 import { handleNavBarEscape } from './pageHandlers/navBarEscape.js'
 import { handleStatsPage } from './pageHandlers/statsPage.js'
 import { handleItemPage } from './pageHandlers/itemPage.js'
-import { handleAuthorPage } from './pageHandlers/authorPage.js'
 import { handleGridNav } from './pageHandlers/gridNav.js'
+import { registerReaderNav } from './pageHandlers/readerNav.js'
 
 import { registerAllTvListeners } from './listeners.js'
 import { AbsDatabase } from '../capacitor/AbsDatabase'
@@ -31,23 +34,82 @@ import { AbsDatabase } from '../capacitor/AbsDatabase'
 // All shared mutable state lives on tvContext.
 // See plugins/tv/context.js for the full schema.
 
-// ── Event handler ──
+// ── Event handlers ──
+
+const navigationKeys = ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Enter']
+
+// Runs in the capture phase, before any element's own key handler, so that a
+// page hidden behind a modal, the drawer or the fullscreen player never reacts, and
+// a held Enter never acts twice. While an ebook is open, readerNav.js takes the keys
+// before this.
+function handleKeyDownCapture(event) {
+  // One press of Enter is one action, however long it is held
+  if (event.key === 'Enter' && event.repeat && !repeatsWhileHeld(document.activeElement)) {
+    event.preventDefault()
+    event.stopPropagation()
+    return
+  }
+
+  // A modal or the drawer has just opened and focus is still on something behind it.
+  // (Not for a dropdown: its button stays in view and closes it.)
+  const overlay = getActiveOverlay()
+  if (event.key === 'Enter' && overlay && overlay !== findOpenDropdown() && !overlay.contains(document.activeElement)) {
+    event.preventDefault()
+    event.stopPropagation()
+    return
+  }
+
+  noteKeyPress(event)
+
+  // Focus was left behind the fullscreen player: bring it back instead of moving it
+  const player = findFullscreenPlayer()
+  if (player && navigationKeys.includes(event.key) && !player.contains(document.activeElement) && !overlay) {
+    event.preventDefault()
+    event.stopPropagation()
+    focusFullscreenPlayer(player)
+  }
+}
 
 function handleKeyDown(event) {
+  runWithPageScan(() => dispatchKey(event))
+}
+
+function dispatchKey(event) {
   const key = event.key
+  // A window has just closed, and its opener gets the focus back a moment later: an arrow
+  // starts from there. The opener stays in the list, the overlay watcher takes it out.
+  const opener = tvContext.focusHistory[tvContext.focusHistory.length - 1]
+  if (opener && key?.startsWith('Arrow') && isFocusLost() && !getActiveOverlay()) opener.focus({ preventScroll: true })
   const activeEl = document.activeElement
 
   // Modal/drawer is open — trap focus within it + handle Escape/back close
   const overlay = getActiveOverlay()
+
+  // The browser does nothing on Enter in a checkbox
+  if (key === 'Enter' && isCheckbox(activeEl) && (!overlay || overlay.contains(activeEl))) {
+    event.preventDefault()
+    activeEl.click()
+    return
+  }
+
   if (overlay) {
-    if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Enter'].includes(key)) {
+    if (navigationKeys.includes(key)) {
       handleOverlayNavigation(event, overlay)
     }
     // Close the overlay on Escape/GoBack/Back, then refocus first card
     if (key === 'Escape' || key === 'GoBack' || event.keyCode === 4) {
       event.preventDefault()
       event.stopImmediatePropagation()
-      const refocusAfterClose = () => setTimeout(() => focusFirstContentElement(), 300)
+      if (overlay === findOpenDropdown()) {
+        tvContext.store?.app?.$eventBus?.$emit('close-dropdown')
+        return
+      }
+      // With a saved element, the overlay watcher (listeners.js) goes back to it
+      const refocusAfterClose = () => {
+        runUnlessUserMoves(() => {
+          if (tvContext.focusHistory.length === 0) focusFirstContentElement()
+        }, 300)
+      }
       // Close side drawer
       if (tvContext.store?.state?.showSideDrawer) {
         tvContext.store.commit('setShowSideDrawer', false)
@@ -60,12 +122,6 @@ function handleKeyDown(event) {
         refocusAfterClose()
         return
       }
-      // Close library modal (uses Vuex directly, not the modal base)
-      if (tvContext.store?.state?.libraries?.showModal) {
-        tvContext.store.commit('libraries/setShowModal', false)
-        refocusAfterClose()
-        return
-      }
     }
     return
   }
@@ -73,6 +129,9 @@ function handleKeyDown(event) {
   // Audio player navigation + close
   const streamContainer = document.getElementById('streamContainer')
   if (streamContainer && handlePlayerNav(event, key, activeEl, streamContainer)) return
+
+  // The text caret or the slider moves, not the focus. Up/Down leave the field.
+  if ((key === 'ArrowLeft' || key === 'ArrowRight') && usesHorizontalKeys(activeEl)) return
 
   // Episode row (podcast)
   const episodeRow = activeEl?.closest?.('.border-b')
@@ -97,12 +156,6 @@ function handleKeyDown(event) {
   const itemPage = findPageScrollContainer()
   if (itemPage && handleItemPage(event, key, activeEl, itemPage)) return
 
-  // Author bio page
-  const authorWrapper = document.getElementById('author-page-wrapper')
-  if (authorWrapper && (key === 'ArrowDown' || key === 'ArrowUp')) {
-    if (handleAuthorPage(event, key, activeEl, authorWrapper)) return
-  }
-
   // Generic grid navigation (terminal handler)
   handleGridNav(event, key)
 }
@@ -120,24 +173,21 @@ export default function ({ store }) {
     if (!document.documentElement.classList.contains('android-tv')) return
 
     initialized = true
+    // Before every other key listener: an open ebook takes all keys
+    registerReaderNav(store)
+    document.addEventListener('keydown', handleKeyDownCapture, true)
     document.addEventListener('keydown', handleKeyDown)
 
     // Poll for the first book card
-    let attempts = 0
-    const pollForCards = setInterval(() => {
-      attempts++
-      if (focusFirstContentElement() || attempts > 30) {
-        clearInterval(pollForCards)
-      }
-    }, 500)
+    focusFirstContentOnLoad()
 
     registerAllTvListeners(store)
   }
 
   checkAndInit()
-  // Fallback for the CSS-injection race (I2): if the native android-tv class
-  // lands after this plugin first runs, keep re-checking for up to ~5s.
-  // checkAndInit no-ops once initialized, so this is idempotent.
+  // If the native android-tv class lands after this plugin first runs, keep
+  // re-checking for up to ~5s. It may never land; the device data below covers
+  // that. checkAndInit no-ops once initialized, so this is idempotent.
   if (!initialized) {
     let initAttempts = 0
     const initPoll = setInterval(() => {

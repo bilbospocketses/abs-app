@@ -72,6 +72,7 @@
 
 <script>
 import { AbsFileSystem, AbsDownloader } from '@/plugins/capacitor'
+import { cleanHtml } from '@/plugins/cleanHtml'
 import cellularPermissionHelpers from '@/mixins/cellularPermissionHelpers'
 
 export default {
@@ -114,7 +115,7 @@ export default {
       return this.episode.title || ''
     },
     subtitle() {
-      return this.episode.subtitle || this.episode.description || ''
+      return cleanHtml(this.episode.subtitle || this.episode.description)
     },
     episodeNumber() {
       return this.episode.episode

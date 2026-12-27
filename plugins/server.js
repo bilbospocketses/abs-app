@@ -25,6 +25,9 @@ class ServerSocket extends EventEmitter {
   }
 
   connect(serverAddress, token) {
+    // A server can be signed in to without signing out of the old one, whose events must not reach this one's page
+    this.logout()
+
     this.serverAddress = serverAddress
 
     const serverUrl = new URL(serverAddress)

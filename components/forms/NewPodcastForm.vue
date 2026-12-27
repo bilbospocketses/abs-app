@@ -116,6 +116,8 @@ export default {
       this.fullPath = Path.join(this.selectedFolderPath, this.$sanitizeFilename(this.podcast.title))
     },
     submit() {
+      if (this._processing) return
+
       const podcastPayload = {
         path: this.fullPath,
         folderId: this.selectedFolderId,

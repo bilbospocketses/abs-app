@@ -60,7 +60,7 @@ export default {
       searchParams.set('filter', `series.${this.$encode(this.seriesId)}`)
       return searchParams.toString()
     },
-    async fetchSeriesEntities(page) {
+    async fetchSeriesEntities(page, savedIds) {
       const startIndex = page * this.booksPerFetch
 
       this.currentSFQueryString = this.buildSearchParams()
@@ -79,7 +79,7 @@ export default {
         this.books = payload.total
 
         for (let i = 0; i < payload.results.length; i++) {
-          if (!(await this.$db.getLocalLibraryItem(`local_${payload.results[i].id}`))) {
+          if (!savedIds.has(payload.results[i].id)) {
             this.missingFiles += payload.results[i].numFiles
             this.missingFilesSize += payload.results[i].size
             this.libraryIds.push(payload.results[i].id)
@@ -128,8 +128,10 @@ export default {
       let fetchFinished = false
       this.missingFiles = 0
       this.missingFilesSize = 0
+      const savedItems = (await this.$db.getLocalLibraryItems()) || []
+      const savedIds = new Set(savedItems.map((item) => item.libraryItemId))
       while (fetchFinished === false) {
-        fetchFinished = await this.fetchSeriesEntities(page)
+        fetchFinished = await this.fetchSeriesEntities(page, savedIds)
         page += 1
       }
       if (fetchFinished !== true) {
