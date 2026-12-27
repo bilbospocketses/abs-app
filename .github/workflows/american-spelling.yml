@@ -48,7 +48,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: bilbospocketses/american-spelling
-          ref: 21ed7e5524c511d9ee584778d42b72e6ddaeba86 # v1.0.2
+          ref: 1b3b0ce4251e0db49e240e7e85d755752a6290a7 # v1.1.1
           path: .american-spelling
           persist-credentials: false
       - name: Check American spelling
