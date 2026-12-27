@@ -110,7 +110,7 @@ test('notices: a changed license is red, by its name and by its text', (t) => {
   red(app.run('check'), /alpha: the license is BUSL-1.1, and THIRD-PARTY-NOTICES.md says MIT/)
   app.addPackage('alpha', '1.0.1', { text: 'MIT License\n\nCopyright (c) 2020 alpha\n\nOnly for friends.\n' })
   red(app.run('check'), /alpha: the license text is not the one in/)
-  app.addPackage('alpha', '1.0.1', { text: `The MIT License (MIT)\r\n\r\nCopyright (c) 2021 alpha\r\n\r\n${MIT.replace('\n', '\r\n  ')}` })
+  app.addPackage('alpha', '1.0.1', { text: `The MIT License (MIT)\r\n\r\nCopyright (c) 2021 alpha\r\n\r\n${MIT.replaceAll('\n', '\r\n  ')}` })
   green(app.run('check'))
 })
 

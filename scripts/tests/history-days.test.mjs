@@ -7,7 +7,7 @@ import { readFileSync } from 'node:fs'
 import { addDays, format } from 'date-fns'
 
 const page = readFileSync(new URL('../../pages/media/_id/history.vue', import.meta.url), 'utf8')
-const script = page.match(/<script>([\s\S]*?)<\/script>/)[1]
+const script = page.slice(page.indexOf('<script>') + '<script>'.length, page.lastIndexOf('</script>'))
 const component = new Function(script.replace(/^import .*$/gm, '').replace('export default', 'return'))()
 
 function dayNames(now, eventTimes) {

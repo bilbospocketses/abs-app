@@ -4,7 +4,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 
 const page = readFileSync(new URL('../../pages/bookshelf/series/_id.vue', import.meta.url), 'utf8')
-const script = page.match(/<script>([\s\S]*?)<\/script>/)[1]
+const script = page.slice(page.indexOf('<script>') + '<script>'.length, page.lastIndexOf('</script>'))
 const load = new Function('Dialog', 'AbsDownloader', 'cellularPermissionHelpers', 'alert', script.replace(/^import .*$/gm, '').replace('export default', 'return'))
 
 /** pages: what the server answers for each page of the list, null for a failed request */
