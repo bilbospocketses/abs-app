@@ -51,6 +51,8 @@ object MediaEventManager {
     addSyncEvent("Sync", mediaProgress, description)
   }
 
+  // One thread at a time, here and in addPlaybackEvent: each reads the whole history and writes it back
+  @Synchronized
   private fun addSyncEvent(
           eventName: String,
           mediaProgress: MediaProgressWrapper,
@@ -76,12 +78,13 @@ object MediaEventManager {
                     serverSyncMessage = null,
                     timestamp = System.currentTimeMillis()
             )
-    mediaItemHistory.events.add(mediaItemEvent)
+    mediaItemHistory.addEvent(mediaItemEvent)
     DeviceManager.dbManager.saveMediaItemHistory(mediaItemHistory)
 
     clientEventEmitter?.onMediaItemHistoryUpdated(mediaItemHistory)
   }
 
+  @Synchronized
   private fun addPlaybackEvent(
           eventName: String,
           playbackSession: PlaybackSession,
@@ -102,7 +105,7 @@ object MediaEventManager {
                     serverSyncMessage = syncResult?.serverSyncMessage,
                     timestamp = System.currentTimeMillis()
             )
-    mediaItemHistory.events.add(mediaItemEvent)
+    mediaItemHistory.addEvent(mediaItemEvent)
     DeviceManager.dbManager.saveMediaItemHistory(mediaItemHistory)
 
     clientEventEmitter?.onMediaItemHistoryUpdated(mediaItemHistory)

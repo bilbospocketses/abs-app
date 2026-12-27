@@ -11,5 +11,6 @@ class MediaItemEvent(
   var serverSyncAttempted:Boolean?,
   var serverSyncSuccess:Boolean?,
   var serverSyncMessage:String?,
-  var timestamp: Long
+  var timestamp: Long,
+  var saveCount: Int? = null // How many Save events in a row this one stands for. Not set: only itself
 )

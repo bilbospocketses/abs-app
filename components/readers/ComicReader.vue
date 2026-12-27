@@ -38,6 +38,7 @@ import { Archive } from 'libarchive.js/main.js'
 import { CompressedFile } from 'libarchive.js/src/compressed-file'
 import { orderComicPages } from '@/utils/comicPages'
 
+// The library's own worker, but for one thing: it also answers when it cannot read the file (onerror)
 Archive.init({
   workerUrl: '/libarchive/worker-bundle.js'
 })
@@ -64,6 +65,7 @@ export default {
       showPageMenu: false,
       showInfoMenu: false,
       loadTimeout: null,
+      numAnswers: 0,
       loadedFirstPage: false,
       comicMetadata: null,
       pageMenuWidth: 256
@@ -215,49 +217,59 @@ export default {
       this.updateProgress()
       return this.extractFile(filename)
     },
+    showError(message) {
+      if (!this._isDestroyed) this.$toast.error(message)
+    },
     setLoadTimeout() {
+      clearTimeout(this.loadTimeout)
       this.loadTimeout = setTimeout(() => {
         this.loading = true
       }, 150)
     },
-    extractFile(filename) {
-      return new Promise(async (resolve) => {
-        this.setLoadTimeout()
-        var file = await this.filesObject[filename].extract()
-        var reader = new FileReader()
-        reader.onload = (e) => {
-          this.mainImg = e.target.result
-          this.loading = false
-          resolve()
-        }
-        reader.onerror = (e) => {
-          console.error(e)
-          this.$toast.error('Read page file failed')
-          this.loading = false
-          resolve()
+    async extractFile(filename) {
+      this.setLoadTimeout()
+      const file = await this.filesObject[filename].extract().catch((error) => {
+        console.error('ComicReader.extractFile failed:', error)
+        return null
+      })
+      // When pages are turned fast, an answer can reach the call for another page. But they come in order: the last one counts
+      const answer = ++this.numAnswers
+      const image = file && (await this.readAsDataUrl(file))
+      if (!image) this.showError('Read page file failed')
+      if (answer !== this.numAnswers) return
+
+      this.mainImg = image
+      clearTimeout(this.loadTimeout)
+      this.loading = false
+    },
+    readAsDataUrl(file) {
+      return new Promise((resolve) => {
+        const reader = new FileReader()
+        reader.onload = () => resolve(reader.result)
+        reader.onerror = () => {
+          console.error(reader.error)
+          resolve(null)
         }
         reader.readAsDataURL(file)
-        clearTimeout(this.loadTimeout)
       })
     },
     async extract() {
       this.loading = true
 
-      // TODO: Handle JWT auth refresh
-      const buff = await this.$axios.$get(this.url, {
-        responseType: 'blob'
-      }).catch((error) => {
+      let originalFilesObject = null
+      try {
+        // TODO: Handle JWT auth refresh
+        const buff = await this.$axios.$get(this.url, {
+          responseType: 'blob'
+        })
+        const archive = await Archive.open(buff)
+        originalFilesObject = await archive.getFilesObject()
+      } catch (error) {
         console.error('ComicReader.extract failed:', error)
-        return null
-      })
-      if (!buff) {
-        if (!this._isDestroyed) this.$toast.error(this.$strings.MessageEbookLoadFailed)
+        this.showError(this.$strings.MessageEbookLoadFailed)
         this.loading = false
         return
       }
-
-      const archive = await Archive.open(buff)
-      const originalFilesObject = await archive.getFilesObject()
       // to support images in subfolders we need to flatten the object
       //   ref: https://github.com/advplyr/audiobookshelf/issues/811
       this.filesObject = this.flattenFilesObject(originalFilesObject)
@@ -298,7 +310,7 @@ export default {
           hasMetadata: this.comicMetadata
         })
       } else {
-        this.$toast.error('Unable to extract pages')
+        this.showError('Unable to extract pages')
         this.loading = false
       }
     },

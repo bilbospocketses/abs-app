@@ -146,7 +146,7 @@
         </div>
 
         <!-- tables -->
-        <tables-podcast-episodes-table v-if="isPodcast" :library-item="libraryItem" :local-library-item-id="localLibraryItemId" :episodes="episodes" :local-episodes="localLibraryItemEpisodes" :is-local="isLocal" />
+        <tables-podcast-episodes-table v-if="isPodcast" ref="episodesTable" :library-item="libraryItem" :local-library-item-id="localLibraryItemId" :episodes="episodes" :local-episodes="localLibraryItemEpisodes" :is-local="isLocal" />
 
         <tables-chapters-table v-if="numChapters" :library-item="libraryItem" @playAtTimestamp="playAtTimestamp" />
 
@@ -752,10 +752,12 @@ export default {
       const itemPageBgGradientHeight = window.outerHeight - 64 - this.coverHeight
       document.documentElement.style.setProperty('--item-page-bg-gradient-height', itemPageBgGradientHeight + 'px')
 
-      // Set last scroll position if was set for this item
-      if (this.$store.state.lastItemScrollData.id === this.libraryItemId && window['item-page']) {
-        window['item-page'].scrollTop = this.$store.state.lastItemScrollData.scrollTop || 0
-      }
+      // Set last scroll position if was set for this item, once the cover has its size
+      this.$nextTick(() => {
+        if (this.$store.state.lastItemScrollData.id === this.libraryItemId && window['item-page']) {
+          window['item-page'].scrollTop = this.$store.state.lastItemScrollData.scrollTop || 0
+        }
+      })
     },
     async loadServerLibraryItem() {
       console.log(`Fetching library item "${this.libraryItemId}" from server`)
@@ -796,7 +798,7 @@ export default {
 
     // Set scroll position
     if (window['item-page']) {
-      this.$store.commit('setLastItemScrollData', { scrollTop: window['item-page'].scrollTop || 0, id: this.libraryItemId })
+      this.$store.commit('setLastItemScrollData', { scrollTop: window['item-page'].scrollTop || 0, id: this.libraryItemId, episodeRows: this.$refs.episodesTable?.getNumRowsInReach() })
     }
   }
 }
