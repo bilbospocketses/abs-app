@@ -27,7 +27,7 @@
 
 <script>
 import pdf from '@teckel/vue-pdf'
-import { RenderingCancelledException } from 'pdfjs-dist/es5/build/pdf'
+import { RenderingCancelledException } from 'pdfjs-dist/es5/build/pdf' // spelling: allow, the library's own name
 import { isOutsideLink, keepReachable } from '@/plugins/cleanHtml'
 import { NO_PROGRESS_LIMIT } from '@/utils/endWhenStalled'
 
@@ -235,7 +235,7 @@ export default {
     },
     async error(err) {
       // The library draws a page again when its size is not right yet, and reports the drawing it gave up
-      if (err instanceof RenderingCancelledException) return
+      if (err instanceof RenderingCancelledException) return // spelling: allow
       clearTimeout(this.stallTimer)
       if (err && err.status === 401) {
         console.log('Received 401 error, refreshing token')
