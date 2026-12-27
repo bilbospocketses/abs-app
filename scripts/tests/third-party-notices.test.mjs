@@ -127,6 +127,36 @@ test('notices: a package without a license text, or whose looked-up license chan
   red(app.run('check'), /bare: its license was MIT and is now GPL-2.0-only/)
 })
 
+test('notices: a package whose license file has no terms is red', (t) => {
+  const app = makeApp(t)
+  app.bundle('alpha', 'beta', 'hollow')
+  for (const text of ['MIT License\n', 'The MIT License (MIT)\n\nCopyright (c) 2020 hollow\nAll rights reserved.\n']) {
+    app.addPackage('hollow', '1.0.0', { text })
+    red(app.run('write'), /hollow 1.0.0 has no terms in its license file/)
+    red(app.run('check'), /hollow 1.0.0 has no terms in its license file/)
+  }
+})
+
+test('notices: a part of the data file whose license has no text there is red, unless it says so', (t) => {
+  const app = makeApp(t)
+  const data = JSON.parse(app.file('scripts/third-party-parts.json'))
+  for (const part of [data.native[0], data.other[0]]) {
+    const { license } = part
+    part.license = 'Apache 2.0'
+    app.put('scripts/third-party-parts.json', data)
+    for (const args of [['write'], ['check'], ['check', '--versions']]) red(app.run(...args), /(org.lib:one|a font): there is no text "Apache 2.0" in/)
+    part.text = []
+    app.put('scripts/third-party-parts.json', data)
+    green(app.run('write'))
+    green(app.run('check', '--versions'))
+    delete part.text
+    part.license = license
+  }
+  data.npm.fixes.alpha = { of: 'MIT', copyright: ['Copyright Alpha'], text: 'MTI' }
+  app.put('scripts/third-party-parts.json', data)
+  red(app.run('write'), /alpha: there is no text "MTI" in/)
+})
+
 test('notices: another version is red only with --versions', (t) => {
   const app = makeApp(t)
   app.addPackage('alpha', '1.0.1')

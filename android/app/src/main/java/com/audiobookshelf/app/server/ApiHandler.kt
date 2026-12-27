@@ -199,7 +199,8 @@ class ApiHandler(var ctx:Context) {
       jsobj.put("error", "Connection lost")
       jsobj
     } catch (je: JSONException) {
-      Log.e(tag, "Invalid JSON response ${je.localizedMessage} from body $bodyString")
+      // Not the answer itself, nor the message, which holds it too: there can be a login in it
+      Log.e(tag, "Invalid JSON response of ${bodyString.length} characters")
       val jsobj = JSObject()
       jsobj.put("error", "Invalid response body")
       jsobj

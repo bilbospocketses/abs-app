@@ -341,6 +341,19 @@ class DownloadItemManager(
                 "checkDownloads Download ${downloadItemPart.filename} bytes $totalBytes | bytes dled $bytesDownloadedSoFar | downloadStatus $downloadStatus"
         )
 
+        // The sign-in page of a hotel network also counts as a successful download
+        val typeColumnIndex = it.getColumnIndex(DownloadManager.COLUMN_MEDIA_TYPE)
+        val mediaType = if (typeColumnIndex >= 0) it.getString(typeColumnIndex).orEmpty() else ""
+        val isPage =
+                mediaType.startsWith("text/html", ignoreCase = true) &&
+                        File(downloadItemPart.filename).extension.lowercase() !in listOf("htm", "html")
+        if (downloadStatus == DownloadManager.STATUS_SUCCESSFUL && isPage) {
+          Log.e(tag, "Got a web page instead of ${downloadItemPart.filename}")
+          downloadItemPart.completed = true
+          downloadItemPart.failed = true
+          return DownloadCheckStatus.Failed
+        }
+
         return when (downloadStatus) {
           DownloadManager.STATUS_SUCCESSFUL -> {
             Log.d(tag, "checkDownloads Download ${downloadItemPart.filename} Successful")

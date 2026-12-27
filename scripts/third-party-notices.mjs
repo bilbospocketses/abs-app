@@ -66,7 +66,7 @@ function npmPart(folder, where) {
   const fix = data.npm.fixes[pack.name]
   if (fix) {
     if (fix.of !== license) problems.push(`${pack.name}: its license was ${fix.of} and is now ${license || 'not named'}. Look it up and correct ${DATA}`)
-    return { ...part, license: fix.license ?? license, copyright: fix.copyright, text: [fix.text], note: fix.note }
+    return known({ ...part, license: fix.license ?? license, copyright: fix.copyright, text: fix.text, note: fix.note })
   }
   const file = fs.readdirSync(folder).sort().find((name) => /^(licen[cs]e|copying)(\.(md|txt|markdown))?$/i.test(name))
   if (!file || !license) return void problems.push(`${pack.name} ${pack.version} has no license ${file ? 'name' : 'text'}. Look it up and add it to "fixes" in ${DATA}`)
@@ -75,6 +75,7 @@ function npmPart(folder, where) {
   const terms = words(text.split('END OF TERMS AND CONDITIONS')[0])
   const isApache = apache && terms.endsWith(apache)
   const split = isApache ? { copyright: text.split('\n').map((line) => line.trim()).filter((line) => /^copyright (?!\[|\{|(owner|license|statement|notice)\b)/i.test(line)) } : splitText(text)
+  if (!isApache && !words(split.body)) return void problems.push(`${pack.name} ${pack.version} has no terms in its license file. Look them up and add it to "fixes" in ${DATA}`)
   const notice = fs.existsSync(`${folder}/NOTICE`) ? read(`${folder}/NOTICE`).trim().split(/\n{2,}/).map((paragraph) => paragraph.replace(/\s+/g, ' ')) : []
   const author = typeof pack.author === 'object' ? pack.author.name : pack.author
   const copyright = [...split.copyright, ...notice]
@@ -94,10 +95,10 @@ function webParts() {
   return [...folders].map((folder) => npmPart(folder, inside[folder])).filter(Boolean)
 }
 
-/** Every license text a part of the data file names has to be there */
+/** Every license text a part of the data file names has to be there. A part without any says "text": [] */
 const known = (part) => {
-  const text = [part.text ?? (texts.has(part.license) ? part.license : [])].flat()
-  for (const name of text) if (!texts.has(name)) problems.push(`${part.name}: the text "${name}" is not in ${DATA}`)
+  const text = [part.text ?? part.license].flat()
+  for (const name of text) if (!texts.has(name)) problems.push(`${part.name}: there is no text "${name}" in ${DATA}`)
   return { ...part, text }
 }
 

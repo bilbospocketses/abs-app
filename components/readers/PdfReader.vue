@@ -216,6 +216,7 @@ export default {
       // Should work on migrating to a different pdf reader in the future
       const serverConnectionConfigId = this.$store.getters['user/getServerConnectionConfigId']
       const newAccessToken = await this.$store.dispatch('user/refreshToken')
+      if (this._isDestroyed) return // The book was closed in the meantime
       // The user may have switched servers in the meantime
       if (!newAccessToken || this.$store.getters['user/getServerConnectionConfigId'] !== serverConnectionConfigId) {
         this.isRefreshing = false

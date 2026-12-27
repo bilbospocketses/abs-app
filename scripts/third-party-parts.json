@@ -235,7 +235,8 @@
         "com.google.android.gms:play-services-cast-framework": "21.2.0",
         "com.google.android.gms:play-services-flags": "18.0.1",
         "com.google.android.gms:play-services-tasks": "18.0.1"
-      }
+      },
+      "text": []
     },
     {
       "license": "BSD-2-Clause, Apache-2.0 and MIT",
@@ -500,7 +501,8 @@
       "copyright": [
         "This software includes code from XZ Utils <https://tukaani.org/xz/>."
       ],
-      "source": "https://github.com/tukaani-project/xz"
+      "source": "https://github.com/tukaani-project/xz",
+      "text": []
     },
     {
       "name": "OpenSSL",
@@ -550,7 +552,8 @@
       "copyright": [
         "The file names calibre (https://calibre-ebook.com, GPL-3.0, by Kovid Goyal) as its origin."
       ],
-      "source": "https://github.com/bilbospocketses/abs-app (the file as it is in this app)"
+      "source": "https://github.com/bilbospocketses/abs-app (the file as it is in this app)",
+      "text": []
     },
     {
       "name": "pictures and drawings without a named source",
@@ -559,7 +562,8 @@
       "copyright": [
         "The files name no author. They came with audiobookshelf-app."
       ],
-      "source": "https://github.com/advplyr/audiobookshelf-app"
+      "source": "https://github.com/advplyr/audiobookshelf-app",
+      "text": []
     },
     {
       "name": "Load Awesome",
@@ -586,7 +590,8 @@
       "copyright": [
         "By spyesx"
       ],
-      "source": "https://gist.github.com/spyesx/561b1d65d4afb595f295"
+      "source": "https://gist.github.com/spyesx/561b1d65d4afb595f295",
+      "text": []
     },
     {
       "name": "ExoPlayer, Cast extension",
@@ -680,7 +685,8 @@
       "copyright": [
         "SoundJay.com Sound Effects"
       ],
-      "terms": "https://www.soundjay.com/tos.html"
+      "terms": "https://www.soundjay.com/tos.html",
+      "text": []
     },
     {
       "name": "Chromium support library boundary",
