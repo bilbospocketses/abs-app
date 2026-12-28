@@ -464,6 +464,13 @@ class AbsDatabase : Plugin() {
       localMediaProgress.updateIsFinished(isFinished)
     }
 
+    // The mark waits until the server has taken it, also if the app ends before the answer. Not if another user is signed
+    // in to that server: then it is no mark of the account that the item belongs to
+    val connection = DeviceManager.serverConnectionConfig
+    val isLinked = localMediaProgress.serverConnectionConfigId != null
+    val isOtherUser = connection != null && connection.address == localMediaProgress.serverAddress && connection.userId != localMediaProgress.serverUserId
+    localMediaProgress.finishedNotSent = isLinked && !isOtherUser
+
     // Save local media progress locally
     DeviceManager.dbManager.saveLocalMediaProgress(localMediaProgress)
 
@@ -471,24 +478,19 @@ class AbsDatabase : Plugin() {
     Log.d(tag, "updateLocalMediaProgressFinished: Local Media Progress String $lmpstring")
 
     // Send update to server media progress is linked to a server and user is logged into that server
-    localMediaProgress.serverConnectionConfigId?.let { configId ->
-      if (DeviceManager.serverConnectionConfigId == configId) {
-        val libraryItemId = localMediaProgress.libraryItemId ?: ""
-        val episodeId = localMediaProgress.episodeId ?: ""
-        val updatePayload = JSObject()
-        updatePayload.put("isFinished", isFinished)
-        apiHandler.updateMediaProgress(libraryItemId,episodeId,updatePayload) { serverTookIt ->
-          Log.d(tag, "updateLocalMediaProgressFinished: Updated media progress isFinished on server: $serverTookIt")
-          val jsobj = JSObject()
-          jsobj.put("local", true)
-          jsobj.put("server", serverTookIt)
-          if (!serverTookIt) jsobj.put("serverFailed", true)
-          jsobj.put("localMediaProgress", JSObject(lmpstring))
-          call.resolve(jsobj)
-        }
+    if (isLinked && connection != null && connection.id == localMediaProgress.serverConnectionConfigId) {
+      val updatePayload = JSObject()
+      updatePayload.put("isFinished", isFinished)
+      apiHandler.sendFinishedMark(localMediaProgress, updatePayload, connection) { serverTookIt ->
+        Log.d(tag, "updateLocalMediaProgressFinished: Updated media progress isFinished on server: $serverTookIt")
+        val jsobj = JSObject()
+        jsobj.put("local", true)
+        jsobj.put("server", serverTookIt)
+        if (!serverTookIt) jsobj.put("serverFailed", true)
+        jsobj.put("localMediaProgress", JSObject(lmpstring))
+        call.resolve(jsobj)
       }
-    }
-    if (localMediaProgress.serverConnectionConfigId == null || DeviceManager.serverConnectionConfigId != localMediaProgress.serverConnectionConfigId) {
+    } else {
       val jsobj = JSObject()
       jsobj.put("local", true)
       jsobj.put("server", false)

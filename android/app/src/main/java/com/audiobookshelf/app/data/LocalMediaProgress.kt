@@ -25,6 +25,10 @@ class LocalMediaProgress(
   var libraryItemId:String?,
   var episodeId:String?
 ) : MediaProgressWrapper(isFinished, currentTime, progress) {
+  // The user has set or taken back the finished mark, and the server does not have that yet. Progress saved by an older
+  // version has no such field and is read with false
+  var finishedNotSent:Boolean = false
+
   @get:JsonIgnore
   val progressPercent get() = if (progress.isNaN()) 0 else (progress * 100).roundToInt()
   @get:JsonIgnore
@@ -58,6 +62,7 @@ class LocalMediaProgress(
     lastUpdate = playbackSession.updatedAt
     isFinished = playbackSession.progress >= 0.99
     finishedAt = if (isFinished) lastUpdate else null
+    finishedNotSent = false // Played on since then, and the session tells the server
   }
 
   @JsonIgnore
@@ -78,5 +83,6 @@ class LocalMediaProgress(
     lastUpdate = serverMediaProgress.lastUpdate
     finishedAt = serverMediaProgress.finishedAt
     startedAt = serverMediaProgress.startedAt
+    finishedNotSent = false
   }
 }

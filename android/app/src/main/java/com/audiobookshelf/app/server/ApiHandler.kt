@@ -29,6 +29,7 @@ import org.json.JSONException
 import org.json.JSONObject
 import java.io.IOException
 import java.net.URLEncoder
+import java.util.Collections
 import java.util.concurrent.TimeUnit
 
 class ApiHandler(var ctx:Context) {
@@ -110,10 +111,10 @@ class ApiHandler(var ctx:Context) {
     }
   }
 
-  private fun patchRequest(endpoint:String, payload: JSObject, cb: (JSObject) -> Unit) {
+  private fun patchRequest(endpoint:String, payload: JSObject, config:ServerConnectionConfig? = null, cb: (JSObject) -> Unit) {
     val mediaType = "application/json; charset=utf-8".toMediaType()
     val requestBody = payload.toString().toRequestBody(mediaType)
-    val server = DeviceManager.serverConnectionConfig
+    val server = config ?: DeviceManager.serverConnectionConfig
     val serverId = server?.id ?: ""
     try {
       val request = Request.Builder().patch(requestBody)
@@ -643,10 +644,10 @@ class ApiHandler(var ctx:Context) {
   }
 
   /** Answers with whether the server took the change. */
-  fun updateMediaProgress(libraryItemId:String,episodeId:String?,updatePayload:JSObject, cb: (Boolean) -> Unit) {
+  fun updateMediaProgress(libraryItemId:String,episodeId:String?,updatePayload:JSObject, config:ServerConnectionConfig? = null, cb: (Boolean) -> Unit) {
     Log.d(tag, "updateMediaProgress $libraryItemId $episodeId $updatePayload")
     val endpoint = if(episodeId.isNullOrEmpty()) "/api/me/progress/$libraryItemId" else "/api/me/progress/$libraryItemId/$episodeId"
-    patchRequest(endpoint,updatePayload) {
+    patchRequest(endpoint,updatePayload,config) {
       val error = it.getString("error")
       if (error.isNullOrEmpty()) {
         Log.d(tag, "updateMediaProgress patched progress")
@@ -655,6 +656,47 @@ class ApiHandler(var ctx:Context) {
       }
       cb(error.isNullOrEmpty())
     }
+  }
+
+  private val marksOnTheWay = Collections.synchronizedSet(mutableSetOf<String>())
+
+  /**
+   * Sends the finished mark of a downloaded item, which waits on the device until the server has taken it. Answers with
+   * whether the server took it, and with false if the same mark is on its way already.
+   */
+  fun sendFinishedMark(mark:LocalMediaProgress, updatePayload:JSObject, config:ServerConnectionConfig, cb: (Boolean) -> Unit) {
+    val key = "${mark.id} ${mark.lastUpdate}"
+    if (!marksOnTheWay.add(key)) return cb(false)
+    updateMediaProgress(mark.libraryItemId ?: "", mark.episodeId, updatePayload, config) { serverTookIt ->
+      try {
+        if (serverTookIt) DeviceManager.dbManager.endWaitingOfMark(mark)
+      } finally {
+        marksOnTheWay.remove(key)
+        cb(serverTookIt)
+      }
+    }
+  }
+
+  /** Sends the waiting marks one after the other, each with the time when it was set. A refused one stays waiting. */
+  private fun sendWaitingMarks(marks:List<LocalMediaProgress>, serverProgress:List<MediaProgress>, config:ServerConnectionConfig, cb: () -> Unit) {
+    val mark = marks.firstOrNull() ?: return cb()
+    val sendOthers = { sendWaitingMarks(marks.drop(1), serverProgress, config, cb) }
+
+    val isWaiting = try {
+      // With the same time the server has the mark already, and only its answer got lost
+      if (serverProgress.any { mark.isMatch(it) && it.lastUpdate == mark.lastUpdate }) DeviceManager.dbManager.endWaitingOfMark(mark)
+      // Asked now, because the user may have changed it while the others were sent
+      DeviceManager.dbManager.isMarkWaiting(mark)
+    } catch (e: Exception) {
+      Log.e(tag, "sendWaitingMarks: ${mark.id} cannot be read", e)
+      false
+    }
+    if (!isWaiting) return sendOthers()
+
+    val updatePayload = JSObject()
+    updatePayload.put("isFinished", mark.isFinished)
+    updatePayload.put("lastUpdate", mark.lastUpdate)
+    sendFinishedMark(mark, updatePayload, config) { sendOthers() }
   }
 
   fun getMediaProgress(libraryItemId:String, episodeId:String?, serverConnectionConfig:ServerConnectionConfig?, cb: (MediaProgress?) -> Unit) {
@@ -759,8 +801,9 @@ class ApiHandler(var ctx:Context) {
     AbsLogger.info("ApiHandler", "[ApiHandler] syncLocalMediaProgressForUser: Server connection ${DeviceManager.serverConnectionConfigName}")
 
     // Get all local media progress for this server
-    val allLocalMediaProgress = DeviceManager.dbManager.getAllLocalMediaProgress().filter { it.serverConnectionConfigId == DeviceManager.serverConnectionConfigId }
-    if (allLocalMediaProgress.isEmpty()) {
+    val config = DeviceManager.serverConnectionConfig
+    val allLocalMediaProgress = DeviceManager.dbManager.getAllLocalMediaProgress().filter { it.serverConnectionConfigId == config?.id }
+    if (config == null || allLocalMediaProgress.isEmpty()) {
       AbsLogger.info("ApiHandler", "[ApiHandler] syncLocalMediaProgressForUser: No local media progress to sync")
       return cb()
     }
@@ -770,6 +813,7 @@ class ApiHandler(var ctx:Context) {
     getCurrentUser { user ->
       if (user == null) {
         AbsLogger.error("ApiHandler", "syncLocalMediaProgressForUser: Failed to load user from server (${DeviceManager.serverConnectionConfigName})")
+        cb()
       } else {
         var numLocalMediaProgressUptToDate = 0
         var numLocalMediaProgressUpdated = 0
@@ -822,8 +866,11 @@ class ApiHandler(var ctx:Context) {
         }
 
         AbsLogger.info("ApiHandler", "syncLocalMediaProgressForUser: Finishing syncing local media progress with server. $numLocalMediaProgressUptToDate up-to-date, $numLocalMediaProgressUpdated updated")
+
+        // Where the server was newer, the mark has ended above. A mark belongs to an account and not only to a server
+        val waitingMarks = allLocalMediaProgress.filter { it.finishedNotSent && it.serverUserId == user.id }
+        sendWaitingMarks(waitingMarks, user.mediaProgress, config, cb)
       }
-      cb()
     }
   }
 }

@@ -116,6 +116,7 @@ class DbManager {
     return LocalStore.readAll("downloadItems")
   }
 
+  @Synchronized
   fun saveLocalMediaProgress(mediaProgress: LocalMediaProgress) {
     LocalStore.writeIfPossible("localMediaProgress", mediaProgress.id, mediaProgress)
   }
@@ -127,8 +128,24 @@ class DbManager {
   fun getAllLocalMediaProgress(): List<LocalMediaProgress> {
     return LocalStore.readAll("localMediaProgress")
   }
+  @Synchronized
   fun removeLocalMediaProgress(localMediaProgressId: String) {
     LocalStore.delete("localMediaProgress", localMediaProgressId)
+  }
+
+  private fun getWaitingMark(mark: LocalMediaProgress): LocalMediaProgress? {
+    return getLocalMediaProgress(mark.id)?.takeIf { it.finishedNotSent && it.lastUpdate == mark.lastUpdate }
+  }
+
+  /** Whether this finished mark still waits to be sent, and was not changed since it was read. */
+  fun isMarkWaiting(mark: LocalMediaProgress) = getWaitingMark(mark) != null
+
+  /** The server has this finished mark now. One that was set since then goes on waiting. */
+  @Synchronized
+  fun endWaitingOfMark(mark: LocalMediaProgress) {
+    val saved = getWaitingMark(mark) ?: return
+    saved.finishedNotSent = false
+    saveLocalMediaProgress(saved)
   }
 
   fun removeAllLocalMediaProgress() {
