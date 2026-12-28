@@ -58,6 +58,11 @@ export default {
   padding: 0;
 }
 
+/* Without a border the white swatch cannot be seen on the light theme's white page */
+html[data-theme='light'] .swatch {
+  border: 1px solid rgb(var(--color-fg));
+}
+
 /* TV D-pad focus indicator. The global .android-tv button:focus rule paints
    in var(--tv-focus-color), which blends invisibly into a same-colored
    swatch fill. Override with a black inner separator + outer ring in the
