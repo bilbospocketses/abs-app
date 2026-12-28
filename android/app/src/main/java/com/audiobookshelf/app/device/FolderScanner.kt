@@ -300,8 +300,8 @@ class FolderScanner(var ctx: Context) {
   }
 
   /** A part of which nothing is left goes too: an author of only spaces gets no folder. */
-  private fun trimNameEnds(path: String) =
-          path.split('/').map { it.trimEnd('.', ' ') }.filter { it.isNotEmpty() }
+  private fun getComparableNames(path: String) =
+          path.lowercase().split('/').map { it.trimEnd('.', ' ') }.filter { it.isNotEmpty() }
 
   // Scan item after download and create local library item
   fun scanDownloadItem(downloadItem: DownloadItem, cb: (DownloadItemScanResult?) -> Unit) {
@@ -326,10 +326,10 @@ class FolderScanner(var ctx: Context) {
     val itemPath = folderDf?.getAbsolutePath(ctx).orEmpty() + itemFolderEnd
     val itemFolder =
             foldersFound.findLast { it.getAbsolutePath(ctx) == itemPath }
-                    // An SD card drops a dot at the end of a folder's name
-                    ?: foldersFound.findLast { trimNameEnds(it.getAbsolutePath(ctx)) == trimNameEnds(itemPath) }
+                    // An SD card drops a dot at the end of a folder's name, and Android's storage does not tell upper and lower case apart
+                    ?: foldersFound.findLast { getComparableNames(it.getAbsolutePath(ctx)) == getComparableNames(itemPath) }
                     // On Android 10, the chosen folder Downloads has another path than the one its folders begin with
-                    ?: foldersFound.findLast { it.getAbsolutePath(ctx).endsWith(itemFolderEnd) }
+                    ?: foldersFound.findLast { it.getAbsolutePath(ctx).endsWith(itemFolderEnd, ignoreCase = true) }
     itemFolder?.let {
       itemFolderId = it.id
       itemFolderUrl = it.uri.toString()
