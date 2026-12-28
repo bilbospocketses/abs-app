@@ -168,9 +168,9 @@ html.android-tv[data-theme='light'] .author-card-wrapper:focus .author-card-inne
 html.android-tv[data-theme='light'] .settings-dropdown:focus input {
   box-shadow: 0 0 0 1px rgb(var(--color-fg)), inset 0 0 0 1px rgb(var(--color-fg));
 }
-/* The ring stands 2px away from the box: the line fills that gap */
+/* The ring stands 2px away from the box and is 2px wide: a line on both sides of it */
 html.android-tv[data-theme='light'] [data-tv-target="checkbox"]:focus-within {
-  box-shadow: 0 0 0 2px rgb(var(--color-fg));
+  box-shadow: 0 0 0 5px rgb(var(--color-fg));
 }
 /* Rows with the bar at their left: the line is beside the bar */
 html.android-tv[data-theme='light'] [data-tv-overlay="dropdown"] li[role="option"]:focus,
