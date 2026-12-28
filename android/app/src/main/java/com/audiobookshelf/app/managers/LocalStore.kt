@@ -63,6 +63,7 @@ object LocalStore {
       } catch (e: Exception) {
         // The file may be good when the system could not open or read it
         if (generateSequence<Throwable>(e) { it.cause }.any { it is IOException }) throw e
+        if (hasNoFolder(book)) return null
         Log.e(TAG, "Entry $key of $book is damaged", e)
       }
       putAside(book, key)
@@ -76,10 +77,18 @@ object LocalStore {
   inline fun <reified T : Any> readAll(book: String): List<T> = readAll(book, T::class.java)
 
   fun <T : Any> readAll(book: String, kind: Class<T>): List<T> {
-    val keys = Paper.book(book).allKeys
+    val keys = try {
+      Paper.book(book).allKeys
+    } catch (e: Exception) {
+      if (hasNoFolder(book)) return emptyList()
+      throw e
+    }
     val backups = File(Paper.book(book).path).list { _, name -> name.endsWith(".pt.bak") }.orEmpty()
     return (keys + backups.map { it.removeSuffix(".pt.bak") }).distinct().mapNotNull { read(book, it, kind) }
   }
+
+  /** Paper makes the folder of a book at its first use and fails when the disk is full. Such a book has no entries. */
+  private fun hasNoFolder(book: String) = !File(Paper.book(book).path).isDirectory
 
   /** Throws when the entry cannot be saved. The entry saved before is still there then. */
   fun write(book: String, key: String, value: Any) {
