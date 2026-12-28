@@ -760,7 +760,7 @@ export default {
         readTimeout: 30000
       }
       const response = await CapacitorHttp.post(options)
-      console.log('[ServerConnectForm] POST request response', response)
+      console.log('[ServerConnectForm] POST request response', response.status)
       if (response.status >= 400) {
         throw new Error(response.data)
       } else {
@@ -1141,7 +1141,7 @@ export default {
         }
         return false
       })
-      console.log('[ServerConnectForm] authRes=', authRes)
+      console.log('[ServerConnectForm] authorized=', !!authRes)
 
       if (this.serverConfig === serverConfig) this.processing = false
       return authRes
@@ -1174,7 +1174,7 @@ export default {
       }
 
       if (this.lastServerConnectionConfig) {
-        console.log('[ServerConnectForm] init with lastServerConnectionConfig', this.lastServerConnectionConfig)
+        console.log('[ServerConnectForm] init with lastServerConnectionConfig', this.lastServerConnectionConfig.address)
         this.connectToServer(this.lastServerConnectionConfig)
       } else {
         this.showForm = !this.serverConnectionConfigs.length

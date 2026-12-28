@@ -10,7 +10,7 @@
 import MobiParser from '@/assets/ebooks/mobi.js'
 import HtmlParser from '@/assets/ebooks/htmlParser.js'
 import defaultCss from '@/assets/ebooks/basic.js'
-import { disableInsideLinks } from '@/plugins/cleanHtml'
+import { disableInsideLinks, openWebLinks } from '@/plugins/cleanHtml'
 
 export default {
   props: {
@@ -84,7 +84,14 @@ export default {
       // TODO: Handle JWT auth refresh
       var buff = await this.$axios.$get(this.url, {
         responseType: 'blob'
+      }).catch((error) => {
+        console.error('MobiReader.initMobi failed:', error)
+        return null
       })
+      if (!buff) {
+        if (!this._isDestroyed) this.$toast.error(this.$strings.MessageEbookLoadFailed)
+        return
+      }
       var reader = new FileReader()
       reader.onload = async (event) => {
         var file_content = event.target.result
@@ -98,6 +105,7 @@ export default {
         let iFrame = document.getElementsByTagName('iframe')[0]
         iFrame.contentDocument.body.innerHTML = anchoredDoc.documentElement.outerHTML
         disableInsideLinks(iFrame.contentDocument)
+        openWebLinks(iFrame.contentDocument)
 
         // Add css
         let style = iFrame.contentDocument.createElement('style')

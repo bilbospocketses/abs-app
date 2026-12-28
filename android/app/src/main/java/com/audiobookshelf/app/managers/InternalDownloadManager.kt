@@ -55,6 +55,9 @@ class InternalDownloadManager(
                           response.use {
                             // The body of an error answer is not the file, and a 204 has none
                             if (it.code != 200) throw IOException("Server answered ${it.code}")
+                            // The sign-in page of a hotel network also comes with 200. The server names the file it sends
+                            val isPage = it.header("Content-Type").orEmpty().startsWith("text/html", ignoreCase = true)
+                            if (isPage && it.header("Content-Disposition") == null) throw IOException("Got a web page instead of the file")
                             val responseBody = it.body ?: throw IOException("Response doesn't contain a file")
                             // Negative if the server named none, or one that does not count
                             val length = responseBody.contentLength().takeIf { it >= 0L }

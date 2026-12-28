@@ -8,6 +8,38 @@ Entries below are quoted from `docs/PR_DESCRIPTION.md` where that file has a per
 
 ## [Unreleased]
 
+### Added
+
+- **feat(licenses): the app carries its license and the licenses of the parts by others** — one file names every library, font, drawing and copied file in the app with its version, license and copyright line, holds each license text once, and says where the source is. A build fails when a part is not named in it, or when the APK lacks one of the two files. (`THIRD-PARTY-NOTICES.md`, `third-party-notices.mjs`, `check-apk-licenses.sh`)
+
+### Fixed
+
+- **fix(reader): comic pages come in the right order** — the pages were ordered only by the last number in the file name, so a comic with several chapters mixed them: page 1 of every chapter, then page 2 of every chapter. Now the whole name counts, folders first, and page 2 still comes before page 10. Images without a number stay at the end. In a comic whose order changes, a page saved earlier can now be a different picture. (`utils/comicPages.js`, `components/readers/ComicReader.vue`)
+- **fix(history): "Yesterday" is right around a clock change** — for up to an hour, on the days when the clocks change, the listening history gave the wrong day that name, or left it out. (`pages/media/_id/history.vue`)
+- **fix(log): logins and custom headers stay out of the device log** — a debug build wrote the saved server connection, with its login, and the value of a new custom header to Android's own log. The released app does not write these lines, so its users were not affected. (`plugins/db.js`, `components/connection/ServerConnectForm.vue`, `components/modals/CustomHeadersModal.vue`)
+- **fix(ios): old log entries are deleted after 48 hours** — a mix-up of seconds and milliseconds kept them forever. Not tried on a device, because this fork does not ship an iOS app. (`Database.swift`)
+- **fix(storage): a full device no longer closes the app** — the app saves log entries, listening progress and settings all the time, and closed when one of these could not be written. It now keeps running, keeps what was saved before, and tells you once that the storage may be full. This also holds when the storage is full before the app has made its own folders. A folder that cannot be saved is reported in the folder choice. (`LocalStore.kt`, `DbManager.kt`, `AbsDatabase.kt`, `AbsFileSystem.kt`, `layouts/default.vue`)
+- **fix(storage): damaged saved data no longer closes the app at every start** — a power cut can damage a file of the app's own data. The app then closed at each start until you deleted its data. It now puts the damaged file aside, goes on without it and tells you once. If it was the file with the servers, you sign in again. If it was the entry of a downloaded book, your place in it is kept for when you download it again. A downloaded book whose entry was being saved during the power cut no longer drops out of the list. (`LocalStore.kt`, `DbManager.kt`)
+- **fix(series): a series download no longer leaves books out, or says all is downloaded when the server cannot be reached** — a list that could not be loaded counted as empty, and a missing later page was skipped without a word. Now the download starts only with the whole list, and the app says so when it cannot be loaded. When every book is there already, it no longer asks whether to download 0 books. (`pages/bookshelf/series/_id.vue`)
+- **fix(progress): the app says when the server did not take "finished"** — for a downloaded book or episode, a failed update on the server was shown as done. The change is kept on the device, and a message now tells you that the server does not have it. A failed progress reset is reported too. (`ApiHandler.kt`, `AbsDatabase.kt`, `ItemMoreMenuModal.vue`, `EpisodeRow.vue`, `LatestEpisodeRow.vue`, `pages/item/_id/_episode/index.vue`)
+- **fix(network): loading ends when the connection is stuck** — when the server stopped answering part-way, a page or a book could load forever. Now it ends when nothing has arrived for a minute, and the e-book readers say that the book could not be loaded. After a PDF that got stuck, other PDFs open again without restarting the app. The PDF reader also says so when an expired login could not be renewed. A slow download that goes on is not cut off. (`plugins/nativeHttp.js`, `plugins/axios.js`, `utils/endWhenStalled.js`, `EpubReader.vue`, `MobiReader.vue`, `ComicReader.vue`, `PdfReader.vue`)
+- **fix(downloads): a download goes on while you use other apps** — Android stopped the app soon after you had opened others, and the download with it. While a download runs, the app now tells Android that it is busy. This needs a new permission, `FOREGROUND_SERVICE_DATA_SYNC`, which Android gives without asking, and adds a silent "Downloading" notification up to Android 12. Android 13 and later do not show it, because the app does not ask to send notifications. Android 15 and later allow six hours a day of this while you are in other apps. (`DownloadService.kt`, `DownloadItemManager.kt`, `MainActivity.kt`)
+- **fix(downloads): a web page is not saved as a book** — in a network with its own sign-in page, such as in a hotel, the download could end with that page as the file. Such a download now fails. (`InternalDownloadManager.kt`)
+- **fix(downloads): downloading a book again keeps the old copy until the new one is there** — in a folder you chose yourself, the old file was deleted first. If the new one could not be stored, for example because the device was full, both were gone. In the rare folder that cannot rename files, the old file is still deleted first. (`FileReplacer.kt`, `DownloadItemManager.kt`)
+- **fix(downloads): deleting a book no longer deletes other files in its author's folder** — in a folder you chose yourself, the author's folder could go together with the last book in it that the app knew, and with it files that you had put there. The author's folder is now deleted only when it is empty. It also stays when the app cannot tell, or when the book itself could not be deleted. The book's own folder is still deleted with everything in it. (`AbsFileSystem.kt`)
+- **fix(reader): web links in MOBI books open in the browser** — a link that asked for a new window did nothing, and other links loaded the web page inside the book. (`components/readers/MobiReader.vue`, `plugins/cleanHtml.js`)
+- **fix(reader): links in PDF books lie on their text on phones and tablets** — on a screen with a high density a link was too large and too far from the top left corner, so a tap on its text did nothing or opened another link. A chapter link over two lines now also works on its second line. (`components/readers/PdfReader.vue`)
+- **fix(series): a series that cannot be loaded leads to Home with a message** instead of a page that does not exist. (`pages/bookshelf/series/_id.vue`)
+- **fix(podcasts): a failed podcast search says so** instead of "No podcasts found". (`pages/bookshelf/add-podcast.vue`)
+
+### Changed
+
+- **docs: the release guide says what is done and tried** — the keys are set up, and v1.0.12 was the first release built and signed on GitHub. (`docs/RELEASING.md`)
+
+### Removed
+
+- **ci: the workflow that closes issues at a release** — it never ran for releases made by GitHub's own token, and the label it looked for does not exist here. (`close-issues-on-release.yml`)
+
 ## [1.0.12] — 2026-12-27
 
 ### Fixed

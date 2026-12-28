@@ -12,7 +12,7 @@
 
 <script>
 import ePub from 'epubjs'
-import { disableInsideLinks, findBookLink, isOutsideLink } from '@/plugins/cleanHtml'
+import { disableInsideLinks, openWebLinks } from '@/plugins/cleanHtml'
 
 export default {
   props: {
@@ -333,6 +333,11 @@ export default {
         requestMethod: this.isLocal ? null : customRequest
       })
 
+      reader.book.on('openFailed', (error) => {
+        console.error('[EpubReader] Book could not be opened', error)
+        if (!this._isDestroyed) this.$toast.error(this.$strings.MessageEbookLoadFailed)
+      })
+
       /** @type {ePub.Rendition} */
       reader.rendition = reader.book.renderTo('viewer', {
         width: window.innerWidth,
@@ -342,21 +347,9 @@ export default {
         flow: 'paginated'
       })
 
-      // The book's page is sandboxed and cannot open a web link itself, so the app opens it
       reader.rendition.hooks.content.register((contents) => {
         disableInsideLinks(contents.document, this.leadsToChapter)
-        contents.document.addEventListener('click', (event) => {
-          const href = findBookLink(event.target)
-          if (!/^https?:/i.test(href)) return
-          event.preventDefault()
-          try {
-            // The address as the book's page reads it, not as the app would. What is opened is what is checked
-            const address = new URL(href, event.target.baseURI).href
-            if (isOutsideLink(address)) window.open(address, '_blank')
-          } catch (error) {
-            console.log('[EpubReader] Not an address', href)
-          }
-        })
+        openWebLinks(contents.document)
       })
 
       reader.book.ready.then(() => {

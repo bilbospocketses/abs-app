@@ -6,10 +6,11 @@ import android.net.Uri
 import android.util.Log
 import androidx.documentfile.provider.DocumentFile
 import com.anggrayudi.storage.callback.FileCallback
+import com.anggrayudi.storage.file.CreateMode
 import com.anggrayudi.storage.file.DocumentFileCompat
 import com.anggrayudi.storage.file.MimeType
 import com.anggrayudi.storage.file.child
-import com.anggrayudi.storage.file.getAbsolutePath
+import com.anggrayudi.storage.file.makeFolder
 import com.anggrayudi.storage.file.moveFileTo
 import com.anggrayudi.storage.media.FileDescription
 import com.audiobookshelf.app.MainActivity
@@ -101,17 +102,21 @@ class DownloadItemManager(
    * the server has sent the item. [endRequest] must follow, with the returned request. Null if it is
    * already requested or queued.
    */
-  fun startRequest(downloadItemId: String): Job? =
-          synchronized(lock) {
-            if (downloadItemId in requests || downloadItemQueue.any { it.id == downloadItemId }) {
-              return null
+  fun startRequest(downloadItemId: String): Job? {
+    val request =
+            synchronized(lock) {
+              if (downloadItemId in requests || downloadItemQueue.any { it.id == downloadItemId }) {
+                return null
+              }
+              GlobalScope.launch(Dispatchers.IO) {
+                        delay(REQUEST_LIMIT_MS)
+                        endRequest(downloadItemId, coroutineContext.job)
+                      }
+                      .also { requests[downloadItemId] = it }
             }
-            GlobalScope.launch(Dispatchers.IO) {
-                      delay(REQUEST_LIMIT_MS)
-                      endRequest(downloadItemId, coroutineContext.job)
-                    }
-                    .also { requests[downloadItemId] = it }
-          }
+    DownloadService.update(context)
+    return request
+  }
 
   /** False once the request has ended, also when a later one for the same item runs. */
   fun isRequested(downloadItemId: String, request: Job): Boolean =
@@ -129,7 +134,10 @@ class DownloadItemManager(
               request.cancel()
               isIdle
             }
-    if (wasLast) GlobalScope.launch(Dispatchers.Main) { MainActivity.onDownloadsFinished(context) }
+    if (wasLast) {
+      DownloadService.update(context)
+      GlobalScope.launch(Dispatchers.Main) { MainActivity.onDownloadsFinished(context) }
+    }
   }
 
   /** Runs a step that may fail without ending the download. */
@@ -335,6 +343,19 @@ class DownloadItemManager(
                 "checkDownloads Download ${downloadItemPart.filename} bytes $totalBytes | bytes dled $bytesDownloadedSoFar | downloadStatus $downloadStatus"
         )
 
+        // The sign-in page of a hotel network also counts as a successful download
+        val typeColumnIndex = it.getColumnIndex(DownloadManager.COLUMN_MEDIA_TYPE)
+        val mediaType = if (typeColumnIndex >= 0) it.getString(typeColumnIndex).orEmpty() else ""
+        val isPage =
+                mediaType.startsWith("text/html", ignoreCase = true) &&
+                        File(downloadItemPart.filename).extension.lowercase() !in listOf("htm", "html")
+        if (downloadStatus == DownloadManager.STATUS_SUCCESSFUL && isPage) {
+          Log.e(tag, "Got a web page instead of ${downloadItemPart.filename}")
+          downloadItemPart.completed = true
+          downloadItemPart.failed = true
+          return DownloadCheckStatus.Failed
+        }
+
         return when (downloadStatus) {
           DownloadManager.STATUS_SUCCESSFUL -> {
             Log.d(tag, "checkDownloads Download ${downloadItemPart.filename} Successful")
@@ -390,6 +411,29 @@ class DownloadItemManager(
     val file = DocumentFileCompat.fromUri(context, downloadItemPart.destinationUri)
     Log.d(tag, "DOWNLOAD: DESTINATION URI ${downloadItemPart.destinationUri}")
 
+    val localFolderFile =
+            DocumentFileCompat.fromUri(context, Uri.parse(downloadItemPart.localFolderUrl))
+    if (localFolderFile == null || file == null) {
+      // Failed
+      Log.e(tag, "Cannot move ${downloadItemPart.filename}: folder found=${localFolderFile != null}, downloaded file found=${file != null}")
+      finishPart(downloadItemPart, true)
+      return
+    }
+
+    // Android can hide an earlier copy from File while the access to the chosen folder still reaches it
+    val replacer =
+            FileReplacer(
+                    downloadItemPart.filename,
+                    find = { name ->
+                      localFolderFile.child(context, "${downloadItemPart.finalDestinationSubfolder}/$name")
+                    },
+                    create = { name ->
+                      localFolderFile
+                              .makeFolder(context, downloadItemPart.finalDestinationSubfolder, CreateMode.REUSE)
+                              ?.createFile(MimeType.BINARY_FILE, name)
+                    }
+            )
+
     val fcb =
             object : FileCallback() {
               override fun onPrepare() {
@@ -398,56 +442,31 @@ class DownloadItemManager(
 
               override fun onFailed(errorCode: ErrorCode) {
                 Log.e(tag, "DOWNLOAD: FAILED TO MOVE FILE $errorCode")
-                attempt("Deleting the downloaded file") { file?.delete() }
+                attempt("Deleting the downloaded file") { file.delete() }
+                attempt("Deleting the incomplete file") { replacer.discard() }
                 finishPart(downloadItemPart, true)
               }
 
               override fun onCompleted(result: Any) {
                 Log.d(tag, "DOWNLOAD: FILE MOVE COMPLETED")
-                attempt("Renaming the moved file") {
-                  val resultDocFile = result as DocumentFile
-                  Log.d(
-                          tag,
-                          "DOWNLOAD: COMPLETED FILE INFO (name=${resultDocFile.name}) ${resultDocFile.getAbsolutePath(context)}"
-                  )
-
-                  // Rename to fix appended .mp3 on m4b/m4a files
-                  //  REF: https://github.com/anggrayudi/SimpleStorage/issues/94
-                  // The scan finds a file by its name. One that still has another name is missing.
-                  if (resultDocFile.name != downloadItemPart.filename) {
-                    resultDocFile.renameTo(downloadItemPart.filename)
-                  }
+                attempt("Naming the moved file") {
+                  downloadItemPart.moved = replacer.replaceWith(result as DocumentFile)
                 }
-
-                downloadItemPart.moved = true
-                finishPart(downloadItemPart)
+                if (!downloadItemPart.moved) Log.e(tag, "DOWNLOAD: ${downloadItemPart.filename} could not get its name")
+                finishPart(downloadItemPart, !downloadItemPart.moved)
               }
             }
 
-    val localFolderFile =
-            DocumentFileCompat.fromUri(context, Uri.parse(downloadItemPart.localFolderUrl))
-    if (localFolderFile == null || file == null) {
-      // Failed
-      Log.e(tag, "Cannot move ${downloadItemPart.filename}: folder found=${localFolderFile != null}, downloaded file found=${file != null}")
-      finishPart(downloadItemPart, true)
-    } else {
-      synchronized(lock) { downloadItemPart.isMoving = true }
-      // Delete an earlier copy, replaced only now. If it stayed, the new file would get another name.
-      // Android can hide it from File while the access to the chosen folder still reaches it.
-      if (!File(downloadItemPart.finalDestinationPath).delete()) {
-        localFolderFile
-                .child(context, "${downloadItemPart.finalDestinationSubfolder}/${downloadItemPart.filename}")
-                ?.delete()
-      }
-      val mimetype = if (downloadItemPart.audioTrack != null) MimeType.AUDIO else MimeType.IMAGE
-      val fileDescription =
-              FileDescription(
-                      downloadItemPart.filename,
-                      downloadItemPart.finalDestinationSubfolder,
-                      mimetype
-              )
-      file.moveFileTo(context, localFolderFile, fileDescription, fcb)
-    }
+    synchronized(lock) { downloadItemPart.isMoving = true }
+    replacer.prepare()
+    // Without a type, the library leaves a name without an ending as it is. With BINARY_FILE it adds ".bin".
+    val fileDescription =
+            FileDescription(
+                    replacer.partName,
+                    downloadItemPart.finalDestinationSubfolder,
+                    null
+            )
+    file.moveFileTo(context, localFolderFile, fileDescription, fcb)
   }
 
   /**
@@ -519,7 +538,10 @@ class DownloadItemManager(
                 synchronized(lock) {
                   downloadItemQueue.remove(downloadItem) && isIdle
                 }
-        if (wasLast) MainActivity.onDownloadsFinished(context)
+        if (wasLast) {
+          DownloadService.update(context)
+          MainActivity.onDownloadsFinished(context)
+        }
       }
     }
   }

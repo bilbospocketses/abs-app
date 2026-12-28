@@ -1,5 +1,8 @@
+import { endWhenStalled } from '@/utils/endWhenStalled'
+
 export default function ({ $axios, store }) {
   $axios.onRequest((config) => {
+    if ((config.method || 'get').toLowerCase() === 'get') config.stopStallTimer = endWhenStalled(config)
     console.log('[Axios] Making request to ' + config.url)
     if (config.url.startsWith('http:') || config.url.startsWith('https:') || config.url.startsWith('capacitor:')) {
       return
@@ -21,8 +24,13 @@ export default function ({ $axios, store }) {
     console.log('[Axios] Request out', config.url)
   })
 
+  $axios.onResponse((response) => {
+    response.config.stopStallTimer?.()
+  })
+
   $axios.onError(async (error) => {
     const originalRequest = error.config
+    originalRequest?.stopStallTimer?.()
     const code = parseInt(error.response && error.response.status)
     const message = error.response ? error.response.data || 'Unknown Error' : 'Unknown Error'
 

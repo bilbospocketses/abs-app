@@ -22,6 +22,7 @@ import com.anggrayudi.storage.SimpleStorageHelper
 import com.audiobookshelf.app.device.DeviceManager
 import com.audiobookshelf.app.managers.DbManager
 import com.audiobookshelf.app.managers.DownloadItemManager
+import com.audiobookshelf.app.managers.DownloadService
 import com.audiobookshelf.app.player.PlayerListener
 import com.audiobookshelf.app.player.PlayerNotificationService
 import com.audiobookshelf.app.plugins.AbsAudioPlayer
@@ -185,6 +186,7 @@ class MainActivity : BridgeActivity() {
   override fun onResume() {
     super.onResume()
     isWaitingOnOpenedActivity = false
+    if (DownloadItemManager.hasPendingDownloads) DownloadService.update(this)
   }
 
   // startActivity, Capacitor's Browser and the folder picker all come through here. Permission

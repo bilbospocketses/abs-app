@@ -49,13 +49,33 @@ function getBookAddress(link) {
  * @param {Element} element
  * @returns {string} empty if there is none
  */
-export function findBookLink(element) {
+function findBookLink(element) {
   const link = element.closest?.(BOOK_LINKS)
   return link ? getBookAddress(link).trim() : ''
 }
 
+/**
+ * A book's page is sandboxed and cannot open a web link itself, so the app opens it in the browser.
+ *
+ * @param {Document} doc
+ */
+export function openWebLinks(doc) {
+  doc.addEventListener('click', (event) => {
+    const href = findBookLink(event.target)
+    if (!/^https?:/i.test(href)) return
+    event.preventDefault()
+    try {
+      // The address as the book's page reads it, not as the app would. What is opened is what is checked
+      const address = new URL(href, event.target.baseURI).href
+      if (isOutsideLink(address)) window.open(address, '_blank')
+    } catch (error) {
+      console.log('[openWebLinks] Not an address', href)
+    }
+  })
+}
+
 // Without an address a link is no longer one for Tab, Enter and a screen reader
-function keepReachable(link) {
+export function keepReachable(link) {
   if (!link.hasAttribute('tabindex')) link.setAttribute('tabindex', '0')
   if (!link.hasAttribute('role')) link.setAttribute('role', 'link')
   link.addEventListener('keydown', (event) => {

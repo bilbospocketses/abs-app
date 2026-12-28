@@ -199,7 +199,8 @@ class ApiHandler(var ctx:Context) {
       jsobj.put("error", "Connection lost")
       jsobj
     } catch (je: JSONException) {
-      Log.e(tag, "Invalid JSON response ${je.localizedMessage} from body $bodyString")
+      // Not the answer itself, nor the message, which holds it too: there can be a login in it
+      Log.e(tag, "Invalid JSON response of ${bodyString.length} characters")
       val jsobj = JSObject()
       jsobj.put("error", "Invalid response body")
       jsobj
@@ -640,12 +641,18 @@ class ApiHandler(var ctx:Context) {
     }
   }
 
-  fun updateMediaProgress(libraryItemId:String,episodeId:String?,updatePayload:JSObject, cb: () -> Unit) {
+  /** Answers with whether the server took the change. */
+  fun updateMediaProgress(libraryItemId:String,episodeId:String?,updatePayload:JSObject, cb: (Boolean) -> Unit) {
     Log.d(tag, "updateMediaProgress $libraryItemId $episodeId $updatePayload")
     val endpoint = if(episodeId.isNullOrEmpty()) "/api/me/progress/$libraryItemId" else "/api/me/progress/$libraryItemId/$episodeId"
     patchRequest(endpoint,updatePayload) {
-      Log.d(tag, "updateMediaProgress patched progress")
-      cb()
+      val error = it.getString("error")
+      if (error.isNullOrEmpty()) {
+        Log.d(tag, "updateMediaProgress patched progress")
+      } else {
+        AbsLogger.error(tag, "updateMediaProgress: The server did not take the change of $libraryItemId $episodeId ($error)")
+      }
+      cb(error.isNullOrEmpty())
     }
   }
 

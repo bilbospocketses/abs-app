@@ -14,7 +14,7 @@
     <div class="h-full flex items-center justify-center">
       <div :style="{ width: pdfWidth + 'px', height: pdfHeight + 'px' }" class="w-full h-full overflow-auto">
         <div v-if="loadedRatio > 0 && loadedRatio < 1" style="background-color: green; color: white; text-align: center" :style="{ width: loadedRatio * 100 + '%' }">{{ Math.floor(loadedRatio * 100) }}%</div>
-        <pdf v-if="pdfDocInitParams" ref="pdf" class="m-auto z-10 border border-black border-opacity-20 shadow-md bg-white" :src="pdfDocInitParams" :page="page" :rotate="rotate" @progress="loadedRatio = $event" @error="error" @num-pages="numPagesLoaded" @link-clicked="page = $event" @loaded="loadedEvt" @click.native.capture="stopInsideLink" @auxclick.native.capture="stopInsideLink"></pdf>
+        <pdf v-if="isLoaded" ref="pdf" class="m-auto z-10 border border-black border-opacity-20 shadow-md bg-white" :src="loading.task" :page="page" :rotate="rotate" @error="error" @num-pages="numPagesLoaded" @link-clicked="page = $event" @loaded="loadedEvt" @page-size="placeLinks"></pdf>
       </div>
     </div>
 
@@ -27,7 +27,13 @@
 
 <script>
 import pdf from '@teckel/vue-pdf'
-import { isOutsideLink } from '@/plugins/cleanHtml'
+import { RenderingCancelledException } from 'pdfjs-dist/es5/build/pdf' // spelling: allow, the library's own name
+import { isOutsideLink, keepReachable } from '@/plugins/cleanHtml'
+import { NO_PROGRESS_LIMIT } from '@/utils/endWhenStalled'
+
+// The PDF library reads all books in one worker, and closing a book takes the worker away from the others.
+// So a book is only loaded when the one before it is closed.
+let lastBookClosed = Promise.resolve()
 
 export default {
   components: {
@@ -50,7 +56,7 @@ export default {
       numPages: 0,
       windowWidth: 0,
       windowHeight: 0,
-      pdfDocInitParams: null,
+      isLoaded: false,
       isRefreshing: false
     }
   },
@@ -118,11 +124,27 @@ export default {
     }
   },
   methods: {
-    // The PDF library makes plain links, and the browser follows them itself. A link within the book goes on working:
-    // the library turns the page for it
-    stopInsideLink(event) {
-      const link = event.target.closest('a[href]')
-      if (link && !isOutsideLink(link.href)) event.preventDefault()
+    // The PDF library places the links in the pixels of the page's picture, which has more of them than the screen's layout
+    placeLinks(pictureWidth) {
+      if (!pictureWidth) return
+      const { canvas, annotationLayer } = this.$refs.pdf.$refs
+      annotationLayer.style.transform = `scale(${canvas.offsetWidth / pictureWidth})`
+    },
+    // The PDF library makes plain links, and the browser follows them itself, also when they are dragged. A link within
+    // the book needs no address: the library turns the page for it
+    disableInsideLinks() {
+      const annotationLayer = this.$refs.pdf?.$refs.annotationLayer
+      if (!annotationLayer) return
+      annotationLayer.querySelectorAll('a[href]').forEach((link) => {
+        if (isOutsideLink(link.href)) return
+        // Of a link over several lines, the library makes only the first line work
+        const { annotationId } = link.parentElement.dataset
+        const firstLine = annotationLayer.querySelector(`[data-annotation-id="${annotationId}"] > a`)
+        if (firstLine !== link) link.onclick = () => firstLine.onclick?.()
+        link.removeAttribute('href')
+        link.style.cursor = 'pointer'
+        if (link.onclick) keepReachable(link)
+      })
     },
     async updateProgress() {
       if (!this.keepProgress) return
@@ -156,7 +178,65 @@ export default {
         })
       }
     },
+    // The PDF component gets a book only when it is loaded. It would wait forever for one that was given up,
+    // and every later book would wait behind it
+    async loadBook(token) {
+      this.closeBook()
+      const loading = { task: null }
+      this.loading = loading // not in data: Vue would make the library's own objects reactive
+      this.waitForProgress()
+      await lastBookClosed
+      if (this.loading !== loading) return // closed or given up in the meantime
+
+      try {
+        const params = {
+          isEvalSupported: false, // never turn font data from the file into code
+          url: this.ebookUrl,
+          httpHeaders: {
+            Authorization: `Bearer ${token}`
+          }
+        }
+        loading.task = pdf.createLoadingTask(params, {
+          onProgress: (status) => this.loading === loading && this.progressEvt(status)
+        })
+        await loading.task.promise
+      } catch (error) {
+        if (this.loading === loading) this.error(error)
+        return
+      }
+      if (this.loading !== loading) return
+
+      this.isLoaded = true
+      // The library does not say when it has made the links of a page
+      this.$nextTick(() => {
+        const annotationLayer = this.$refs.pdf?.$refs.annotationLayer
+        if (annotationLayer) this.linkObserver.observe(annotationLayer, { childList: true })
+      })
+    },
+    // Also ends the requests of a book that is still loading
+    closeBook() {
+      clearTimeout(this.stallTimer)
+      const task = this.loading?.task
+      this.loading = null
+      this.isLoaded = false
+      if (task) lastBookClosed = task.destroy().catch((error) => console.error('[PdfReader] Failed to close the book', error))
+    },
+    // The PDF library loads the file itself and would wait forever for a server that stops half way
+    waitForProgress() {
+      clearTimeout(this.stallTimer)
+      this.stallTimer = setTimeout(() => {
+        console.error('[PdfReader] Nothing arrived for', NO_PROGRESS_LIMIT, 'ms')
+        this.closeBook()
+        this.$toast.error(this.$strings.MessageEbookLoadFailed)
+      }, NO_PROGRESS_LIMIT)
+    },
+    progressEvt({ loaded, total }) {
+      this.loadedRatio = Math.min(loaded / total, 1)
+      // The rest of an open book may go on loading
+      if (!this.isLoaded) this.waitForProgress()
+    },
     loadedEvt() {
+      clearTimeout(this.stallTimer)
       if (this.savedPage && this.savedPage > 0 && this.savedPage <= this.numPages) {
         this.page = this.savedPage
       }
@@ -183,42 +263,38 @@ export default {
       // Should work on migrating to a different pdf reader in the future
       const serverConnectionConfigId = this.$store.getters['user/getServerConnectionConfigId']
       const newAccessToken = await this.$store.dispatch('user/refreshToken')
+      this.isRefreshing = false
+      if (this._isDestroyed) return // The book was closed in the meantime
       // The user may have switched servers in the meantime
-      if (!newAccessToken || this.$store.getters['user/getServerConnectionConfigId'] !== serverConnectionConfigId) {
-        this.isRefreshing = false
+      if (this.$store.getters['user/getServerConnectionConfigId'] !== serverConnectionConfigId) return
+      if (!newAccessToken) {
+        this.$toast.error(this.$strings.MessageEbookLoadFailed)
         return
       }
 
-      // Force Vue to re-render the PDF component by creating a new object
-      this.pdfDocInitParams = {
-        isEvalSupported: false, // never turn font data from the file into code
-        url: this.ebookUrl,
-        httpHeaders: {
-          Authorization: `Bearer ${newAccessToken}`
-        }
-      }
-      this.isRefreshing = false
+      this.loadBook(newAccessToken)
     },
     async error(err) {
+      if (!this.loading) return // A book that is closed has nothing more to say
+      // The library draws a page again when its size is not right yet, and reports the drawing it gave up
+      if (err instanceof RenderingCancelledException) return // spelling: allow
+      clearTimeout(this.stallTimer)
       if (err && err.status === 401) {
         console.log('Received 401 error, refreshing token')
         await this.refreshToken()
         return
       }
       console.error(err)
+      this.$toast.error(this.$strings.MessageEbookLoadFailed)
     },
     screenOrientationChange() {
       this.windowWidth = window.innerWidth
       this.windowHeight = window.innerHeight
-    },
-    init() {
-      this.pdfDocInitParams = {
-        isEvalSupported: false, // never turn font data from the file into code
-        url: this.ebookUrl,
-        httpHeaders: {
-          Authorization: `Bearer ${this.userToken}`
-        }
-      }
+      // The library draws the page again only when its size changes a lot
+      this.$nextTick(() => {
+        const canvas = this.$refs.pdf?.$refs.canvas
+        if (canvas) this.placeLinks(canvas.width)
+      })
     }
   },
   mounted() {
@@ -233,9 +309,12 @@ export default {
     }
     window.addEventListener('resize', this.screenOrientationChange)
 
-    this.init()
+    this.linkObserver = new MutationObserver(this.disableInsideLinks)
+    this.loadBook(this.userToken)
   },
   beforeDestroy() {
+    this.linkObserver.disconnect()
+    this.closeBook()
     if (screen.orientation) {
       // Not available on ios
       screen.orientation.removeEventListener('change', this.screenOrientationChange)

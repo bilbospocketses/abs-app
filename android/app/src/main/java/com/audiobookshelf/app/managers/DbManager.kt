@@ -24,20 +24,17 @@ class DbManager {
   }
 
   fun getDeviceData(): DeviceData {
-    return Paper.book("device").read("data")
+    return LocalStore.read("device", "data")
             ?: DeviceData(mutableListOf(), null, DeviceSettings.default(), null)
   }
   fun saveDeviceData(deviceData: DeviceData) {
-    Paper.book("device").write("data", deviceData)
+    LocalStore.writeIfPossible("device", "data", deviceData)
   }
 
   fun getLocalLibraryItems(mediaType: String? = null): MutableList<LocalLibraryItem> {
     val localLibraryItems: MutableList<LocalLibraryItem> = mutableListOf()
-    Paper.book("localLibraryItems").allKeys.forEach {
-      val localLibraryItem: LocalLibraryItem? = Paper.book("localLibraryItems").read(it)
-      if (localLibraryItem != null &&
-                      (mediaType.isNullOrEmpty() || mediaType == localLibraryItem.mediaType)
-      ) {
+    LocalStore.readAll<LocalLibraryItem>("localLibraryItems").forEach { localLibraryItem ->
+      if (mediaType.isNullOrEmpty() || mediaType == localLibraryItem.mediaType) {
         localLibraryItems.add(localLibraryItem)
       }
     }
@@ -54,7 +51,7 @@ class DbManager {
   }
 
   fun getLocalLibraryItem(localLibraryItemId: String): LocalLibraryItem? {
-    return Paper.book("localLibraryItems").read(localLibraryItemId)
+    return LocalStore.read("localLibraryItems", localLibraryItemId)
   }
 
   fun getLocalLibraryItemWithEpisode(podcastEpisodeId: String): LibraryItemWithEpisode? {
@@ -73,78 +70,69 @@ class DbManager {
   }
 
   fun removeLocalLibraryItem(localLibraryItemId: String) {
-    Paper.book("localLibraryItems").delete(localLibraryItemId)
+    LocalStore.delete("localLibraryItems", localLibraryItemId)
   }
 
   fun saveLocalLibraryItems(localLibraryItems: List<LocalLibraryItem>) {
-    localLibraryItems.map { Paper.book("localLibraryItems").write(it.id, it) }
+    localLibraryItems.map { LocalStore.write("localLibraryItems", it.id, it) }
   }
 
   fun saveLocalLibraryItem(localLibraryItem: LocalLibraryItem) {
-    Paper.book("localLibraryItems").write(localLibraryItem.id, localLibraryItem)
+    LocalStore.write("localLibraryItems", localLibraryItem.id, localLibraryItem)
+  }
+
+  /** For a change to an item that is already saved: the app goes on when it cannot be saved. */
+  fun updateLocalLibraryItem(localLibraryItem: LocalLibraryItem) {
+    LocalStore.writeIfPossible("localLibraryItems", localLibraryItem.id, localLibraryItem)
   }
 
   fun saveLocalFolder(localFolder: LocalFolder) {
-    Paper.book("localFolders").write(localFolder.id, localFolder)
+    LocalStore.write("localFolders", localFolder.id, localFolder)
   }
 
   fun getLocalFolder(folderId: String): LocalFolder? {
-    return Paper.book("localFolders").read(folderId)
+    return LocalStore.read("localFolders", folderId)
   }
 
   fun getAllLocalFolders(): List<LocalFolder> {
-    val localFolders: MutableList<LocalFolder> = mutableListOf()
-    Paper.book("localFolders").allKeys.forEach { localFolderId ->
-      Paper.book("localFolders").read<LocalFolder>(localFolderId)?.let { localFolders.add(it) }
-    }
-    return localFolders
+    return LocalStore.readAll("localFolders")
   }
 
   fun removeLocalFolder(folderId: String) {
     val localLibraryItems = getLocalLibraryItemsInFolder(folderId)
-    localLibraryItems.forEach { Paper.book("localLibraryItems").delete(it.id) }
-    Paper.book("localFolders").delete(folderId)
+    localLibraryItems.forEach { LocalStore.delete("localLibraryItems", it.id) }
+    LocalStore.delete("localFolders", folderId)
   }
 
   fun saveDownloadItem(downloadItem: DownloadItem) {
-    Paper.book("downloadItems").write(downloadItem.id, downloadItem)
+    LocalStore.write("downloadItems", downloadItem.id, downloadItem)
   }
 
   fun removeDownloadItem(downloadItemId: String) {
-    Paper.book("downloadItems").delete(downloadItemId)
+    LocalStore.delete("downloadItems", downloadItemId)
   }
 
   fun getDownloadItems(): List<DownloadItem> {
-    val downloadItems: MutableList<DownloadItem> = mutableListOf()
-    Paper.book("downloadItems").allKeys.forEach { downloadItemId ->
-      Paper.book("downloadItems").read<DownloadItem>(downloadItemId)?.let { downloadItems.add(it) }
-    }
-    return downloadItems
+    return LocalStore.readAll("downloadItems")
   }
 
   fun saveLocalMediaProgress(mediaProgress: LocalMediaProgress) {
-    Paper.book("localMediaProgress").write(mediaProgress.id, mediaProgress)
+    LocalStore.writeIfPossible("localMediaProgress", mediaProgress.id, mediaProgress)
   }
   // For books this will just be the localLibraryItemId for podcast episodes this will be
   // "{localLibraryItemId}-{episodeId}"
   fun getLocalMediaProgress(localMediaProgressId: String): LocalMediaProgress? {
-    return Paper.book("localMediaProgress").read(localMediaProgressId)
+    return LocalStore.read("localMediaProgress", localMediaProgressId)
   }
   fun getAllLocalMediaProgress(): List<LocalMediaProgress> {
-    val mediaProgress: MutableList<LocalMediaProgress> = mutableListOf()
-    Paper.book("localMediaProgress").allKeys.forEach { localMediaProgressId ->
-      Paper.book("localMediaProgress").read<LocalMediaProgress>(localMediaProgressId)?.let {
-        mediaProgress.add(it)
-      }
-    }
-    return mediaProgress
+    return LocalStore.readAll("localMediaProgress")
   }
   fun removeLocalMediaProgress(localMediaProgressId: String) {
-    Paper.book("localMediaProgress").delete(localMediaProgressId)
+    LocalStore.delete("localMediaProgress", localMediaProgressId)
   }
 
   fun removeAllLocalMediaProgress() {
-    Paper.book("localMediaProgress").destroy()
+    LocalStore.deleteAll("localMediaProgress")
   }
 
   // Make sure all local file ids still exist
@@ -220,15 +208,16 @@ class DbManager {
         // Local-only item support was removed in app version 0.9.67, remove any remaining local
         // only items beginning in 0.9.80
         Log.d(tag, "cleanLocalLibraryItems: Local only item ${lli.id} - removing from ABS")
-        Paper.book("localLibraryItems").delete(lli.id)
+        LocalStore.delete("localLibraryItems", lli.id)
       } else if (hasUpdates) {
         Log.d(tag, "cleanLocalLibraryItems: Saving local library item ${lli.id}")
-        Paper.book("localLibraryItems").write(lli.id, lli)
+        LocalStore.writeIfPossible("localLibraryItems", lli.id, lli)
       }
     }
   }
 
-  // Remove any local media progress where the local media item is not found
+  // Remove any local media progress where the local media item is not found. If the entry of the item
+  // was damaged, its progress is kept for the time when it is downloaded again.
   fun cleanLocalMediaProgress() {
     val localMediaProgress = getAllLocalMediaProgress()
     val localLibraryItems = getLocalLibraryItems()
@@ -241,26 +230,28 @@ class DbManager {
                 tag,
                 "cleanLocalMediaProgress: Invalid local media progress does not start with 'local' (fixed on server 2.0.24)"
         )
-        Paper.book("localMediaProgress").delete(it.id)
+        LocalStore.delete("localMediaProgress", it.id)
+      } else if (matchingLLI == null && LocalStore.isPutAside("localLibraryItems", it.localLibraryItemId)) {
+        Log.d(tag, "cleanLocalMediaProgress: Local library item of ${it.id} was damaged - keeping")
       } else if (matchingLLI == null) {
         Log.d(
                 tag,
                 "cleanLocalMediaProgress: No matching local library item for local media progress ${it.id} - removing"
         )
-        Paper.book("localMediaProgress").delete(it.id)
+        LocalStore.delete("localMediaProgress", it.id)
       } else if (matchingLLI.isPodcast) {
         if (it.localEpisodeId.isNullOrEmpty()) {
           Log.d(tag, "cleanLocalMediaProgress: Podcast media progress has no episode id - removing")
-          Paper.book("localMediaProgress").delete(it.id)
+          LocalStore.delete("localMediaProgress", it.id)
         } else {
           val podcast = matchingLLI.media as Podcast
           val matchingLEp = podcast.episodes?.find { ep -> ep.id == it.localEpisodeId }
-          if (matchingLEp == null) {
+          if (matchingLEp == null && !LocalStore.isPutAside("localLibraryItems", it.localLibraryItemId)) {
             Log.d(
                     tag,
                     "cleanLocalMediaProgress: Podcast media progress for episode ${it.localEpisodeId} not found - removing"
             )
-            Paper.book("localMediaProgress").delete(it.id)
+            LocalStore.delete("localMediaProgress", it.id)
           }
         }
       }
@@ -268,10 +259,10 @@ class DbManager {
   }
 
   fun saveMediaItemHistory(mediaItemHistory: MediaItemHistory) {
-    Paper.book("mediaItemHistory").write(mediaItemHistory.id, mediaItemHistory)
+    LocalStore.writeIfPossible("mediaItemHistory", mediaItemHistory.id, mediaItemHistory)
   }
   fun getMediaItemHistory(id: String): MediaItemHistory? {
-    return Paper.book("mediaItemHistory").read(id)
+    return LocalStore.read("mediaItemHistory", id)
   }
 
   // Every save of a playback session gets the next number. A session saved by an earlier run of the
@@ -284,7 +275,7 @@ class DbManager {
   /** Returns the number of this save, for [removePlaybackSession]. */
   @Synchronized
   fun savePlaybackSession(playbackSession: PlaybackSession): Long {
-    Paper.book("playbackSession").write(playbackSession.id, playbackSession)
+    LocalStore.writeIfPossible("playbackSession", playbackSession.id, playbackSession)
     lastPlaybackSessionSave++
     playbackSessionSaves[playbackSession.id] = lastPlaybackSessionSave
     return lastPlaybackSessionSave
@@ -297,33 +288,21 @@ class DbManager {
   @Synchronized
   fun removePlaybackSession(playbackSessionId: String, savedAs: Long) {
     if ((playbackSessionSaves[playbackSessionId] ?: 0L) > savedAs) return
-    Paper.book("playbackSession").delete(playbackSessionId)
+    LocalStore.delete("playbackSession", playbackSessionId)
     playbackSessionSaves.remove(playbackSessionId)
   }
   fun getPlaybackSessions(): List<PlaybackSession> {
-    val sessions: MutableList<PlaybackSession> = mutableListOf()
-    Paper.book("playbackSession").allKeys.forEach { playbackSessionId ->
-      Paper.book("playbackSession").read<PlaybackSession>(playbackSessionId)?.let {
-        sessions.add(it)
-      }
-    }
-    return sessions
+    return LocalStore.readAll("playbackSession")
   }
 
   fun saveLog(log:AbsLog) {
-    Paper.book("log").write(log.id, log)
+    LocalStore.writeIfPossible("log", log.id, log)
   }
   fun getAllLogs() : List<AbsLog> {
-    val logs:MutableList<AbsLog> = mutableListOf()
-    Paper.book("log").allKeys.forEach { logId ->
-      Paper.book("log").read<AbsLog>(logId)?.let {
-        logs.add(it)
-      }
-    }
-    return logs.sortedBy { it.timestamp }
+    return LocalStore.readAll<AbsLog>("log").sortedBy { it.timestamp }
   }
   fun removeAllLogs() {
-    Paper.book("log").destroy()
+    LocalStore.deleteAll("log")
   }
   fun cleanLogs() {
     val numberOfHoursToKeep = 48
@@ -332,7 +311,7 @@ class DbManager {
     var logsRemoved = 0
     allLogs.forEach {
       if (it.timestamp < keepLogCutoff) {
-        Paper.book("log").delete(it.id)
+        LocalStore.delete("log", it.id)
         logsRemoved++
       }
     }

@@ -1,4 +1,8 @@
-import { CapacitorHttp } from '@capacitor/core'
+import { Capacitor, CapacitorHttp } from '@capacitor/core'
+
+// Android waits forever without a limit. It counts for each wait, so a long answer that goes on is not cut off.
+// iOS would take it for the whole request, and has a limit of its own.
+const READ_TIMEOUT = 60000
 
 export default function ({ store, $db, $socket }, inject) {
   const nativeHttp = {
@@ -43,6 +47,9 @@ export default function ({ store, $db, $socket }, inject) {
       if (options.headers) {
         headers = { ...headers, ...options.headers }
         delete options.headers
+      }
+      if (method === 'GET' && Capacitor.getPlatform() === 'android') {
+        options = { readTimeout: READ_TIMEOUT, ...options }
       }
       console.log(`[nativeHttp] Making ${method} request to ${url}`)
 

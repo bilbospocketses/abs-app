@@ -36,6 +36,7 @@
 import Path from 'path'
 import { Archive } from 'libarchive.js/main.js'
 import { CompressedFile } from 'libarchive.js/src/compressed-file'
+import { orderComicPages } from '@/utils/comicPages'
 
 Archive.init({
   workerUrl: '/libarchive/worker-bundle.js'
@@ -245,7 +246,15 @@ export default {
       // TODO: Handle JWT auth refresh
       const buff = await this.$axios.$get(this.url, {
         responseType: 'blob'
+      }).catch((error) => {
+        console.error('ComicReader.extract failed:', error)
+        return null
       })
+      if (!buff) {
+        if (!this._isDestroyed) this.$toast.error(this.$strings.MessageEbookLoadFailed)
+        this.loading = false
+        return
+      }
 
       const archive = await Archive.open(buff)
       const originalFilesObject = await archive.getFilesObject()
@@ -254,7 +263,7 @@ export default {
       this.filesObject = this.flattenFilesObject(originalFilesObject)
       console.log('Extracted files object', this.filesObject)
       var filenames = Object.keys(this.filesObject)
-      this.parseFilenames(filenames)
+      this.pages = orderComicPages(filenames)
 
       var xmlFile = filenames.find((f) => (Path.extname(f) || '').toLowerCase() === '.xml')
       if (xmlFile) await this.extractXmlFile(xmlFile)
@@ -328,37 +337,6 @@ export default {
       } catch (error) {
         console.error(error)
       }
-    },
-    parseImageFilename(filename) {
-      var basename = Path.basename(filename, Path.extname(filename))
-      var numbersinpath = basename.match(/\d+/g)
-      if (!numbersinpath?.length) {
-        return {
-          index: -1,
-          filename
-        }
-      } else {
-        return {
-          index: Number(numbersinpath[numbersinpath.length - 1]),
-          filename
-        }
-      }
-    },
-    parseFilenames(filenames) {
-      const acceptableImages = ['.jpeg', '.jpg', '.png', '.webp']
-      var imageFiles = filenames.filter((f) => {
-        return acceptableImages.includes((Path.extname(f) || '').toLowerCase())
-      })
-      var imageFileObjs = imageFiles.map((img) => {
-        return this.parseImageFilename(img)
-      })
-
-      var imagesWithNum = imageFileObjs.filter((i) => i.index >= 0)
-      var orderedImages = imagesWithNum.sort((a, b) => a.index - b.index).map((i) => i.filename)
-      var noNumImages = imageFileObjs.filter((i) => i.index < 0)
-      orderedImages = orderedImages.concat(noNumImages.map((i) => i.filename))
-
-      this.pages = orderedImages
     }
   },
   mounted() {},
