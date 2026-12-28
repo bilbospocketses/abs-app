@@ -56,9 +56,10 @@ class DownloadService : Service() {
     return START_NOT_STICKY
   }
 
-  // Android 15 allows six hours a day, and closes an app whose service goes on
+  // Android 15 allows six hours a day, and closes an app whose service goes on. Once the service has
+  // ended, Android cuts the connections of an app that is not in front, so its downloads fail
   override fun onTimeout(startId: Int, fgsType: Int) {
-    Log.w(TAG, "Time limit reached, type=$fgsType. The downloads go on without the service")
+    Log.w(TAG, "Time limit reached, type=$fgsType. The service ends, downloads only go on with the app in front")
     stopSelf()
   }
 
