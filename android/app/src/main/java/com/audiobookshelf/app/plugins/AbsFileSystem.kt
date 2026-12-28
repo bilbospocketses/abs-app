@@ -13,6 +13,7 @@ import com.anggrayudi.storage.callback.StorageAccessCallback
 import com.anggrayudi.storage.file.*
 import com.audiobookshelf.app.MainActivity
 import com.audiobookshelf.app.data.LocalFolder
+import com.audiobookshelf.app.data.LocalLibraryItem
 import com.audiobookshelf.app.device.DeviceManager
 import com.fasterxml.jackson.core.json.JsonReadFeature
 import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
@@ -231,8 +232,8 @@ class AbsFileSystem : Plugin() {
       if (docfile?.exists() == true) {
         success = docfile.delete() == true
       } else {
-        Log.d(tag, "Folder $contentUrl doesn't exist")
-        success = true
+        success = isSurelyGone(Uri.parse(contentUrl), localLibraryItem)
+        Log.d(tag, "Folder $contentUrl ${if (success) "doesn't exist" else "is not answered for"}")
       }
 
       if (success && subfolderPathToDelete != "") {
@@ -276,19 +277,58 @@ class AbsFileSystem : Plugin() {
     return isSurelyEmpty(folder) && folder.delete()
   }
 
-  // Asks the provider itself, because listFiles() and isEmpty() also answer "empty" when the query failed
-  private fun isSurelyEmpty(folder: DocumentFile): Boolean {
+  private fun isSurelyEmpty(folder: DocumentFile) = getChildren(folder.uri, folder.id)?.isEmpty() == true
+
+  /**
+   * For a missing item the provider answers with null or an exception, as it does when it has no answer. So the
+   * listing of the folder above has to show it, or, if that one is gone too, the listing of a folder further up.
+   */
+  private fun isSurelyGone(uri: Uri, item: LocalLibraryItem?): Boolean {
+    if (!DocumentsContract.isTreeUri(uri)) return true // A path, which the file system itself has answered for
+    val chosenId = DocumentsContract.getTreeDocumentId(uri)
+    var id = DocumentsContract.getDocumentId(uri)
+    // In Downloads, the ID of a folder can be a number, which does not tell the folder above
+    if (!id.startsWith(if (chosenId.endsWith(":")) chosenId else "$chosenId/")) return isSurelyGoneByName(uri, chosenId, item)
+    while (id != chosenId) {
+      val parentId = id.substringBeforeLast('/', chosenId)
+      getChildren(uri, parentId)?.let { return id !in it }
+      id = parentId
+    }
+    return false
+  }
+
+  // Goes down from the chosen folder. Each listing has to answer, up to the one in which the next name is missing
+  private fun isSurelyGoneByName(treeUri: Uri, chosenId: String, item: LocalLibraryItem?): Boolean {
+    var folderId = chosenId
+    for (name in getNamesBelowChosen(item) ?: return false) {
+      val children = getChildren(treeUri, folderId) ?: return false
+      folderId = children.entries.find { it.value.equals(name, ignoreCase = true) }?.key ?: return true
+    }
+    return false
+  }
+
+  /** The names of the folders from the chosen one down to the item, or null if its path does not lead through the chosen one. */
+  private fun getNamesBelowChosen(item: LocalLibraryItem?): List<String>? {
+    val folder = DeviceManager.dbManager.getLocalFolder(item?.folderId ?: return null) ?: return null
+    // On Android 10, the paths in Downloads itself have the name that the user sees, and not that of the folder
+    val shownPath = folder.absolutePath.substringBeforeLast('/') + "/" + folder.name
+    val start = listOf(folder.absolutePath, shownPath).map { it.trimEnd('/') + "/" }.find { item.absolutePath.startsWith(it) }
+    return if (folder.name == "" || start == null) null else item.absolutePath.removePrefix(start).split('/')
+  }
+
+  // Asks the provider itself, because listFiles() and isEmpty() also answer "empty" when the query failed.
+  // The names by their IDs, or null if there is no answer, or not a whole one
+  private fun getChildren(treeUri: Uri, folderId: String): Map<String, String?>? {
     return try {
-      val childrenUri = DocumentsContract.buildChildDocumentsUriUsingTree(folder.uri, folder.id)
-      val columns = arrayOf(DocumentsContract.Document.COLUMN_DOCUMENT_ID)
+      val childrenUri = DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, folderId)
+      val columns = arrayOf(DocumentsContract.Document.COLUMN_DOCUMENT_ID, DocumentsContract.Document.COLUMN_DISPLAY_NAME)
       mainActivity.contentResolver.query(childrenUri, columns, null, null, null)?.use {
-        it.count == 0 &&
-          !it.extras.getBoolean(DocumentsContract.EXTRA_LOADING) &&
-          !it.extras.containsKey(DocumentsContract.EXTRA_ERROR)
-      } ?: false
+        if (it.extras.getBoolean(DocumentsContract.EXTRA_LOADING) || it.extras.containsKey(DocumentsContract.EXTRA_ERROR)) return null
+        generateSequence { if (it.moveToNext()) it.getString(0) to it.getString(1) else null }.toMap()
+      }
     } catch (e: Exception) {
-      Log.e(tag, "Folder ${folder.uri} cannot be listed", e)
-      false
+      Log.e(tag, "Folder $folderId cannot be listed", e)
+      null
     }
   }
 

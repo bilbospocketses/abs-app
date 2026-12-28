@@ -20,6 +20,14 @@ export function handleEpisodeRow(event, key, activeEl, episodeRow) {
     if (playBtn) {
       event.preventDefault()
       playBtn.focus({ preventScroll: true })
+      // The first row can end below the screen: bring it into view, and the title below it, which the next Down needs.
+      // No further, so that its own title stays
+      const scrollContainer = findPageScrollContainer(playBtn)
+      if (scrollContainer) {
+        const nextTitle = episodeRow.nextElementSibling?.querySelector('p[id^="episode-"]')
+        const below = (nextTitle || episodeRow).getBoundingClientRect().bottom - scrollContainer.getBoundingClientRect().bottom
+        if (below > 0) scrollContainer.scrollBy({ top: below, behavior: getScrollBehavior() })
+      }
       return true
     }
   }

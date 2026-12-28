@@ -757,7 +757,7 @@ export default {
       this.showMoreMenuDialog = false
       this.$nextTick(() => {
         if (action === 'history') {
-          this.$router.push(`/media/${this.mediaId}/history?title=${this.title}`)
+          this.$router.push(`/media/${this.mediaId}/history?title=${encodeURIComponent(this.title)}`)
           this.showFullscreen = false
         } else if (action === 'scale_elapsed_time') {
           this.playerSettings.scaleElapsedTimeBySpeed = !this.playerSettings.scaleElapsedTimeBySpeed

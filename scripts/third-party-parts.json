@@ -679,16 +679,6 @@
       "source": "https://www.zondicons.com"
     },
     {
-      "name": "bell.mp3",
-      "where": "android/app/src/main/res/raw",
-      "license": "terms of use of SoundJay.com",
-      "copyright": [
-        "SoundJay.com Sound Effects"
-      ],
-      "terms": "https://www.soundjay.com/tos.html",
-      "text": []
-    },
-    {
       "name": "Chromium support library boundary",
       "where": "inside androidx.webkit:webkit",
       "license": "BSD-3-Clause",

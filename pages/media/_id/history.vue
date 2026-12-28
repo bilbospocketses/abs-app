@@ -88,14 +88,17 @@ export default {
 
         // Collapse saves
         if (evt.name === 'Save') {
+          // An event can stand for several saves in a row (MediaItemHistory.kt)
+          const saveCount = evt.saveCount || 1
           let saveName = evt.name + '-' + evt.serverSyncAttempted + '-' + evt.serverSyncSuccess
           if (lastSaveName === saveName && numSaves > 0 && !keyUpdated) {
             include = false
+            numSaves += saveCount
             const totalInGroup = groups[key].length
-            groups[key][totalInGroup - 1].num = numSaves
-            numSaves++
+            groups[key][totalInGroup - 1].num = numSaves - 1
           } else {
-            numSaves = 1
+            numSaves = saveCount
+            evt.num = numSaves - 1
           }
           lastSaveName = saveName
         } else {

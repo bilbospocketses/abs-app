@@ -146,7 +146,7 @@
       <p class="pl-4">{{ $strings.LabelAutoSleepTimerAutoRewind }}</p>
       <span tabindex="0" class="material-symbols text-xl ml-2 cursor-pointer" @click.stop="showInfo('autoSleepTimerAutoRewind')" @keydown.enter.prevent.stop="showInfo('autoSleepTimerAutoRewind')">info</span>
     </div>
-    <div v-if="settings.autoSleepTimerAutoRewind" class="py-3 flex items-center">
+    <div v-if="settings.autoSleepTimer && settings.autoSleepTimerAutoRewind" class="py-3 flex items-center">
       <p class="pr-4 w-36">{{ $strings.LabelAutoRewindTime }}</p>
       <div tabindex="0" class="settings-dropdown" @click.stop="showAutoSleepTimerRewindOptions" @keydown.enter.prevent.stop="showAutoSleepTimerRewindOptions">
         <ui-text-input :value="autoSleepTimerRewindLengthOption" readonly append-icon="expand_more" style="width: 145px; max-width: 145px" />
@@ -652,7 +652,13 @@ export default {
     },
     async saveSettings() {
       await this.$hapticsImpact()
-      const updatedDeviceData = await this.$db.updateDeviceSettings({ ...this.settings })
+      // An emptied time is never saved, the last valid one stays
+      const saved = this.deviceData?.deviceSettings
+      const updatedDeviceData = await this.$db.updateDeviceSettings({
+        ...this.settings,
+        autoSleepTimerStartTime: this.settings.autoSleepTimerStartTime || saved?.autoSleepTimerStartTime || '22:00',
+        autoSleepTimerEndTime: this.settings.autoSleepTimerEndTime || saved?.autoSleepTimerEndTime || '06:00'
+      })
       if (updatedDeviceData) {
         this.$store.commit('setDeviceData', updatedDeviceData)
         this.deviceData = updatedDeviceData

@@ -82,6 +82,7 @@ export default {
       type: Object,
       default: () => {}
     },
+    itemProgress: Object, // The user's progress in this episode, if any
     localLibraryItemId: String,
     localEpisode: {
       type: Object,
@@ -145,10 +146,6 @@ export default {
       if (!mediaId) return false
 
       return mediaId === this.episode?.id
-    },
-    itemProgress() {
-      if (this.isLocal) return this.$store.getters['globals/getLocalMediaProgressById'](this.libraryItemId, this.episode.id)
-      return this.$store.getters['user/getUserMediaProgress'](this.libraryItemId, this.episode.id)
     },
     localMediaProgress() {
       if (this.isLocal) return this.$store.getters['globals/getLocalMediaProgressById'](this.libraryItemId, this.episode.id)

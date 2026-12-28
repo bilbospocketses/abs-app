@@ -282,7 +282,7 @@ export default {
         if (this.episode) this.toggleEpisodeFinished()
         else this.toggleFinished()
       } else if (action === 'history') {
-        this.$router.push(`/media/${this.mediaId}/history?title=${this.title}`)
+        this.$router.push(`/media/${this.mediaId}/history?title=${encodeURIComponent(this.title)}`)
       } else if (action === 'discardProgress') {
         this.clearProgressClick()
       } else if (action === 'deleteLocal') {

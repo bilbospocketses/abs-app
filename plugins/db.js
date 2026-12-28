@@ -146,6 +146,11 @@ export default ({ app, store }, inject) => {
   AbsDatabase.addListener('onTokenRefresh', (data) => {
     if (!isForCurrentServer(data)) return
     store.commit('user/setAccessToken', data.accessToken)
+
+    // Re-authenticate socket if necessary, as nativeHttp.js does after its own renewal
+    if (store.$socket.connected && !store.$socket.isAuthenticated) {
+      store.$socket.sendAuthenticate()
+    }
   })
 
   // Listen for token refresh failure events from native app
