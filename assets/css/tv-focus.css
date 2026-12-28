@@ -4,6 +4,10 @@
    document.documentElement.style.setProperty('--tv-focus-color', value). */
 :root.android-tv {
   --tv-focus-color: #1ad691;
+  --tv-focus-tint: rgba(255, 255, 255, 0.08);
+}
+:root.android-tv[data-theme='light'] {
+  --tv-focus-tint: rgba(0, 0, 0, 0.08);
 }
 
 /* Default: no focus ring (overridden below for specific elements) */
@@ -34,7 +38,7 @@
 .android-tv [data-tv-overlay="dropdown"] li[role="option"]:focus,
 .android-tv .modal li[role="option"]:focus,
 .android-tv .modal li[tabindex="0"]:focus {
-  background-color: rgba(255, 255, 255, 0.08) !important;
+  background-color: var(--tv-focus-tint) !important;
   border-left: 3px solid var(--tv-focus-color) !important;
   outline: none !important;
 }
@@ -42,7 +46,7 @@
 /* Side drawer items: green left accent on focus */
 .android-tv .bg-bg.transition-transform button:focus,
 .android-tv .bg-bg.transition-transform a:focus {
-  background-color: rgba(255, 255, 255, 0.08) !important;
+  background-color: var(--tv-focus-tint) !important;
   border-left: 3px solid var(--tv-focus-color) !important;
   outline: none !important;
 }
@@ -139,6 +143,51 @@
   outline: 2px solid var(--tv-focus-color) !important;
   outline-offset: -2px;
   border-radius: 50%;
+}
+
+/* ── Light theme: a thin dark line beside the ring, so that a white or yellow ring can be seen
+   on a white page. The dark themes do not need it. The swatches of the color picker draw their own. ── */
+html.android-tv[data-theme='light'] button:focus:not(.swatch),
+html.android-tv[data-theme='light'] a:focus,
+html.android-tv[data-theme='light'] input:focus,
+html.android-tv[data-theme='light'] select:focus,
+html.android-tv[data-theme='light'] span[tabindex="0"]:focus,
+html.android-tv[data-theme='light'] svg[tabindex="0"]:focus,
+html.android-tv[data-theme='light'] p[tabindex="0"]:focus,
+html.android-tv[data-theme='light'] div[tabindex="0"]:focus:not([id^="book-card-"]):not([id^="series-card-"]):not([id^="collection-card-"]):not([id^="playlist-card-"]):not([id^="author-book-"]):not(.author-card-wrapper) {
+  box-shadow: 0 0 0 1px rgb(var(--color-fg)), inset 0 0 0 3px rgb(var(--color-fg));
+}
+/* The ring is a border here, so the inner line starts at its inner edge */
+html.android-tv[data-theme='light'] [id^="book-card-"]:focus::after,
+html.android-tv[data-theme='light'] [id^="series-card-"]:focus::after,
+html.android-tv[data-theme='light'] [id^="collection-card-"]:focus::after,
+html.android-tv[data-theme='light'] [id^="playlist-card-"]:focus::after,
+html.android-tv[data-theme='light'] [id^="author-book-"]:focus::after,
+html.android-tv[data-theme='light'] #item-cover:focus::after,
+html.android-tv[data-theme='light'] .author-card-wrapper:focus .author-card-inner,
+html.android-tv[data-theme='light'] .settings-dropdown:focus input {
+  box-shadow: 0 0 0 1px rgb(var(--color-fg)), inset 0 0 0 1px rgb(var(--color-fg));
+}
+/* The ring stands 2px away from the box: the line fills that gap */
+html.android-tv[data-theme='light'] [data-tv-target="checkbox"]:focus-within {
+  box-shadow: 0 0 0 2px rgb(var(--color-fg));
+}
+/* Rows with the bar at their left: the line is beside the bar */
+html.android-tv[data-theme='light'] [data-tv-overlay="dropdown"] li[role="option"]:focus,
+html.android-tv[data-theme='light'] .modal li[role="option"]:focus,
+html.android-tv[data-theme='light'] .modal li[tabindex="0"]:focus,
+html.android-tv[data-theme='light'] .bg-bg.transition-transform button:focus,
+html.android-tv[data-theme='light'] .bg-bg.transition-transform a:focus {
+  box-shadow: inset 1px 0 0 rgb(var(--color-fg));
+}
+/* The reader's toolbar has the button's ring, not the bar */
+html.android-tv[data-theme='light'] [data-tv-overlay="reader"] [data-tv-overlay="reader-toolbar"] button:focus {
+  box-shadow: 0 0 0 1px rgb(var(--color-fg)), inset 0 0 0 3px rgb(var(--color-fg));
+}
+/* No ring, so no line */
+html.android-tv[data-theme='light'] .episode-subtitle a:focus,
+html.android-tv[data-theme='light'] .description-container a:focus {
+  box-shadow: none;
 }
 
 /* ── Loading-overlay dots follow the chosen focus color (TV only, #20) ── */
