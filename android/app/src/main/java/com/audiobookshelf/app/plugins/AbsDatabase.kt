@@ -402,6 +402,16 @@ class AbsDatabase : Plugin() {
     }
   }
 
+  /**
+   * Whether these ids surely belong to different users. Server 2.3.0 gave every user a UUID, so the old id of a download
+   * does not tell whether the user with a UUID is the same one.
+   */
+  private fun areDifferentUsers(userId:String?, otherUserId:String?):Boolean {
+    if (userId.isNullOrEmpty() || otherUserId.isNullOrEmpty()) return false
+    val uuid = Regex("[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}")
+    return userId != otherUserId && uuid.matches(userId) == uuid.matches(otherUserId)
+  }
+
   @PluginMethod
   fun updateLocalMediaProgressFinished(call:PluginCall) {
     val localLibraryItemId = call.getString("localLibraryItemId", "").toString()
@@ -477,8 +487,9 @@ class AbsDatabase : Plugin() {
     val lmpstring = jacksonMapper.writeValueAsString(localMediaProgress)
     Log.d(tag, "updateLocalMediaProgressFinished: Local Media Progress String $lmpstring")
 
-    // Send update to server media progress is linked to a server and user is logged into that server
-    if (isLinked && connection != null && connection.id == localMediaProgress.serverConnectionConfigId) {
+    // Send update to server media progress is linked to a server and user is logged into that server. Another user can have
+    // signed in with the same entry since the download
+    if (isLinked && connection != null && connection.id == localMediaProgress.serverConnectionConfigId && !areDifferentUsers(localMediaProgress.serverUserId, connection.userId)) {
       val updatePayload = JSObject()
       updatePayload.put("isFinished", isFinished)
       apiHandler.sendFinishedMark(localMediaProgress, updatePayload, connection) { serverTookIt ->

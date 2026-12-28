@@ -683,8 +683,9 @@ class ApiHandler(var ctx:Context) {
     val sendOthers = { sendWaitingMarks(marks.drop(1), serverProgress, config, cb) }
 
     val isWaiting = try {
-      // With the same time the server has the mark already, and only its answer got lost
-      if (serverProgress.any { mark.isMatch(it) && it.lastUpdate == mark.lastUpdate }) DeviceManager.dbManager.endWaitingOfMark(mark)
+      // With the same time and the same isFinished the server has the mark already, and only its answer got lost. The same
+      // time alone can come from the place in an ebook, which is sent with it
+      if (serverProgress.any { mark.isMatch(it) && it.lastUpdate == mark.lastUpdate && it.isFinished == mark.isFinished }) DeviceManager.dbManager.endWaitingOfMark(mark)
       // Asked now, because the user may have changed it while the others were sent
       DeviceManager.dbManager.isMarkWaiting(mark)
     } catch (e: Exception) {
