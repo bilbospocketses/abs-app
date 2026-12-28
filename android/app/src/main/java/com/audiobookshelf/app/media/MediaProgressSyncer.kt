@@ -300,17 +300,17 @@ class MediaProgressSyncer(
   }
 
   /**
-   * Saves the current position on the device only, before the process is killed. A saved session is
-   * sent to the server the next time the app connects.
+   * Saves the current position on the device only, before the process is killed or after an error of
+   * the player. A saved session is sent to the server the next time the app connects.
    */
-  fun saveBeforeExit() {
+  fun saveOnDevice() {
     val session = currentPlaybackSession ?: return
     val currentTime = playerNotificationService.getCurrentTimeSeconds()
 
     if (listeningTimerRunning && currentTime > 0) {
       session.syncData(MediaProgressSyncData(takeUncountedSeconds(), currentPlaybackDuration, currentTime))
     } else if (unsavedSeekTime > 0) {
-      // The time of the seek, not of the exit, so newer progress from another device still wins
+      // The time of the seek, not of this save, so newer progress from another device still wins
       session.updatedAt = unsavedSeekTime
     } else {
       return
@@ -320,7 +320,7 @@ class MediaProgressSyncer(
     DeviceManager.dbManager.savePlaybackSession(session)
     unsavedSeekTime = 0L
     if (currentIsLocal) saveLocalProgress(session)
-    Log.i(tag, "saveBeforeExit: Saved $currentDisplayTitle at ${session.currentTime}")
+    Log.i(tag, "saveOnDevice: Saved $currentDisplayTitle at ${session.currentTime}")
   }
 
   // Currently unused
