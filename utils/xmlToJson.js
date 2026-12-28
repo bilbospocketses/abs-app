@@ -7,7 +7,7 @@
  */
 export function xmlToJson(xml) {
   const json = {}
-  // No repeat inside a repeat for the blanks: that made the search endless on a badly formed text
+  // No repeat inside a repeat for the blanks: that made the search endless when a tag held many of them
   for (const res of xml.matchAll(/(?:<(\w*)(?:\s[^>]*)?>)((?:(?!<\1).)*)(?:<\/\1>)|<(\w*)\s*\/>/gm)) {
     const key = res[1] || res[3]
     const value = res[2] && xmlToJson(res[2])
