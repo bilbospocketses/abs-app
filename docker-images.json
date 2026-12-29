@@ -1,0 +1,10 @@
+{
+  "schema": 1,
+  "images": [
+    {
+      "ref": "mcr.microsoft.com/playwright:v1.65.0-noble@sha256:9beb546099e11f52d62e505537914870e01a67e0e6b00ae41da4775324e73dbe",
+      "kind": "pin",
+      "purpose": "the browser the web app is tested in on GitHub (.github/workflows/browser-tests.yml)"
+    }
+  ]
+}
