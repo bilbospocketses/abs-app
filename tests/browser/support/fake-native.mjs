@@ -186,7 +186,7 @@ export class FakeNative {
         return saved
       }
       case 'AbsDatabase.updateServerConnectionTokens': {
-        // PR 107: saves a renewed login for its own server
+        // Saves a renewed login for its own server
         const saved = this.deviceData.serverConnectionConfigs.find((c) => c.id === options.serverConnectionConfigId)
         if (saved && options.accessToken) saved.token = options.accessToken
         return

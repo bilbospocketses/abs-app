@@ -43,7 +43,7 @@ export const BREAKS = {
   'tv-code-on-phones': {
     what: 'the TV code starts without checking that this is a TV',
     phone: true,
-    edits: [[/document\.documentElement\.classList\.contains\("android-tv"\)(\)\{|&&\()(\w+=!0,document\.addEventListener\("keydown")/, '!0$1$2']],
+    edits: [[/document\.documentElement\.classList\.contains\("android-tv"\)(\)\{|&&\()(\w+=!0,function\(\w+\)\{document\.addEventListener\("keydown")/, '!0$1$2']],
     tests: ['arrow keys do nothing on a phone'],
     because: /arrow keys moved the focus/
   },
@@ -62,7 +62,7 @@ export const BREAKS = {
   'web-links-in-books-do-nothing': {
     what: 'the app does not open a web link of a book',
     phone: true,
-    edits: [[/\/i\.test\((\w+)\)&&\((\w+)\.preventDefault\(\),window\.open\(\1,"_blank"\)\)/, '/i.test($1)&&$2.preventDefault()']],
+    edits: [[/\w+\((\w+)\)&&window\.open\(\1,"_blank"\)/, 'void 0']],
     tests: ['a tap on a web link in an EPUB opens that address, and a script in the book opens nothing'],
     because: /what a tap on the link opened/
   },
@@ -76,7 +76,7 @@ export const BREAKS = {
   'column-fix-undone': {
     what: 'the v1.0.11 fix for column drift is gone: no intended column, no correction after focus lands elsewhere',
     edits: [
-      [/return (\w+)\?\{card:\1,index:/, 'return !1?{card:$1,index:'],
+      [/return(\{card:\w+,index:\w+,col:\w+,prefix:\w+\})/, 'return!1?$1:null'],
       [/if\(null!=(\w+)\.gridIntendedCol&&(\w+\.gridItemsPerRow&&!\(Date\.now\(\)-)/, 'if(!1&&null!=$1.gridIntendedCol&&$2']
     ],
     tests: onEveryShelf('a short last row does not change the column', 'the column survives a TV that moves the focus itself'),
@@ -106,7 +106,6 @@ export const BREAKS = {
     tests: onEveryShelf('Enter right after a fast scroll down opens the card with the ring', 'Enter right after a fast scroll up opens the card with the ring'),
     because: /Enter opened something else/
   },
-  // These two need the TV engine of PR 112
   'held-ok-acts-on-every-repeat': {
     what: 'a held OK acts again with every repeat, on every control',
     edits: [[/"Enter"===(\w+)\.key&&\1\.repeat&&(?=\(?!)/, '!1&&']],

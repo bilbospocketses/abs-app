@@ -38,7 +38,7 @@ test('Back from a book returns to the card it was opened from', async ({ app }) 
 
 test.describe(() => {
   test.use({ nativeTvClass: false })
-  // Needs PR 94. MainActivity.kt puts the android-tv class on the page, and on a bad cold start it gets lost.
+  // MainActivity.kt puts the android-tv class on the page, and on a bad cold start it gets lost.
   test('the remote works when the native TV class never arrives', async ({ app }) => {
     await app.start()
     await app.untilFocused('book-card-0')

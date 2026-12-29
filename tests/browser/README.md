@@ -38,13 +38,13 @@ node tests/browser/run.mjs -- -g "EPUB"  # one test; never counts as a green run
 
 ## The tests
 
-| Tests | They need |
-|---|---|
-| Back returns to the card a book was opened from; arrow keys do nothing on a phone; a book that is not downloaded is streamed and can be downloaded | |
-| The remote works when the native TV class never arrives | PR 94 |
-| An EPUB opens, shows its text and turns pages; a tap on a web link in it opens that address, and a script in it opens nothing | |
-| Fast scrolling, on each of books, series, collections and playlists: a held button, bursts of presses, Enter right after a scroll, one row per key event and none after release, a short last row. The held button also on wooden shelves | PR 112 |
-| A held OK acts once, and goes on only on plus and minus | PR 112 |
-| The column survives a TV that moves the focus itself, on each of the four | |
+| Tests |
+|---|
+| Back returns to the card a book was opened from; arrow keys do nothing on a phone; a book that is not downloaded is streamed and can be downloaded |
+| The remote works when the native TV class never arrives |
+| An EPUB opens, shows its text and turns pages; a tap on a web link in it opens that address, and a script in it opens nothing |
+| Fast scrolling, on each of books, series, collections and playlists: a held button, bursts of presses, Enter right after a scroll, one row per key event and none after release, a short last row. The held button also on wooden shelves |
+| A held OK acts once, and goes on only on plus and minus |
+| The column survives a TV that moves the focus itself, on each of the four |
 
 The last one uses a model of a TV (`support/focus-engine.mjs`), because Chromium on a computer never moves the focus by itself. The model follows the description in `docs/TV_FOCUS_SYSTEM.md`; it was not measured on a TV.
