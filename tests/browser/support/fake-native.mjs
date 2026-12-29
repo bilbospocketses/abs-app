@@ -33,6 +33,7 @@ export const HEADERS = [
   plugin('Preferences', ...promises('configure', 'get', 'set', 'remove', 'keys', 'clear', 'migrate', 'removeOld')),
   plugin('StatusBar', ...promises('setStyle', 'setBackgroundColor', 'hide', 'show', 'getInfo', 'setOverlaysWebView')),
   plugin('VolumeButtons', ...promises('isWatching', 'clearWatch'), { name: 'watchVolume', rtype: 'callback' }),
+  plugin('AbsDialog', ...promises('confirm')),
   plugin('AbsLogger', ...promises('info', 'error', 'getAllLogs', 'clearLogs')),
   plugin('AbsFileSystem', ...promises('selectFolder', 'requestStoragePermission', 'checkStoragePermission', 'checkFolderPermissions', 'getSDKVersion', 'removeFolder', 'removeLocalLibraryItem', 'deleteItem', 'deleteTrackFromItem')),
   plugin('AbsDownloader', ...promises('downloadLibraryItem')),
