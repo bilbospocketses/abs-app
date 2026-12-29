@@ -219,6 +219,10 @@ export default {
       } else if (userDefaultLibraryId) {
         this.$store.commit('libraries/setCurrentLibrary', userDefaultLibraryId)
       }
+      // Two saved entries can have the same id, so the login can belong to another user than this entry names. The native
+      // app must know who signed in, or it holds back what this user listened to and sends what waits for the other one
+      serverConfig.userId = user.id
+      serverConfig.username = user.username
       serverConfig.version = serverSettings.version
       const serverConnectionConfig = await this.$db.setServerConnectionConfig(serverConfig)
       if (this.$nativeHttp.signingInTo !== serverConfig) return

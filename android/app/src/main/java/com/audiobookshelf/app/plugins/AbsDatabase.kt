@@ -128,20 +128,22 @@ class AbsDatabase : Plugin() {
   fun setCurrentServerConnectionConfig(call:PluginCall) {
     Log.d(tag, "setCurrentServerConnectionConfig called")
     val serverConfigPayload = jacksonMapper.readValue<ServerConnConfigPayload>(call.data.toString())
-    var serverConnectionConfig = DeviceManager.deviceData.serverConnectionConfigs.find { it.id == serverConfigPayload.id }
-
     val userId =  serverConfigPayload.userId
     val username = serverConfigPayload.username
     val serverVersion = serverConfigPayload.version
     val accessToken = serverConfigPayload.token
     val refreshToken = serverConfigPayload.refreshToken // Refresh only sent after login or refresh
+    val serverAddress = call.getString("address", "").toString()
+    val sscId = DeviceManager.getBase64Id("$serverAddress@$username")
+
+    // The page sends no id for a server that the user adds. There can be an entry with its id already, if another user has
+    // signed in there since. It is taken over, because two entries with one id cannot be told apart
+    val isAdded = serverConfigPayload.id == null
+    var serverConnectionConfig = DeviceManager.deviceData.serverConnectionConfigs.find { it.id == (serverConfigPayload.id ?: sscId) }
 
     GlobalScope.launch(Dispatchers.IO) {
       if (serverConnectionConfig == null) { // New Server Connection
-        val serverAddress = call.getString("address", "").toString()
-
         // Create new server connection config
-        val sscId = DeviceManager.getBase64Id("$serverAddress@$username")
         val sscIndex = DeviceManager.deviceData.serverConnectionConfigs.size
 
         // Store refresh token securely if provided
@@ -160,12 +162,13 @@ class AbsDatabase : Plugin() {
         DeviceManager.dbManager.saveDeviceData(DeviceManager.deviceData)
       } else {
         var shouldSave = false
-        if (serverConnectionConfig?.username != username || serverConnectionConfig?.token != accessToken || serverConnectionConfig?.version != serverVersion) {
+        if (isAdded || serverConnectionConfig?.username != username || serverConnectionConfig?.token != accessToken || serverConnectionConfig?.version != serverVersion) {
           serverConnectionConfig?.userId = userId
           serverConnectionConfig?.username = username
           serverConnectionConfig?.name = "${serverConnectionConfig?.address} (${serverConnectionConfig?.username})"
           serverConnectionConfig?.version = serverVersion
           serverConnectionConfig?.token = accessToken
+          if (isAdded) serverConnectionConfig?.customHeaders = serverConfigPayload.customHeaders
           shouldSave = true
         }
 
@@ -176,8 +179,8 @@ class AbsDatabase : Plugin() {
         }
 
         // Set last connection config
-        if (DeviceManager.deviceData.lastServerConnectionConfigId != serverConfigPayload.id) {
-          DeviceManager.deviceData.lastServerConnectionConfigId = serverConfigPayload.id
+        if (DeviceManager.deviceData.lastServerConnectionConfigId != serverConnectionConfig?.id) {
+          DeviceManager.deviceData.lastServerConnectionConfigId = serverConnectionConfig?.id
           shouldSave = true
         }
 
