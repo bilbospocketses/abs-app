@@ -239,7 +239,7 @@ export const test = base.extend({
     if (tv && nativeTvClass) {
       await page.addInitScript(() => {
         if (window !== window.top) return
-        // MainActivity.kt does this in onPageStarted, before the page's own scripts
+        // MainActivity.kt does this with a script that runs at the start of every document, before the page's own
         const add = () => document.documentElement && (document.documentElement.classList.add('android-tv'), true)
         if (!add()) new MutationObserver((_, observer) => add() && observer.disconnect()).observe(document, { childList: true })
       })
