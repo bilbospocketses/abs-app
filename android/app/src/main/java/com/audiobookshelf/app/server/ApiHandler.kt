@@ -351,7 +351,8 @@ class ApiHandler(var ctx:Context) {
               .post(EMPTY_REQUEST)
               .build()
     } catch (e: Exception) {
-      AbsLogger.error(tag, "Could not create refresh request for ${config.name}: ${e.message}")
+      // Not the message: it can hold the refresh token
+      AbsLogger.error(tag, "Could not create refresh request for ${config.name}: ${e.javaClass.simpleName}")
       answer(onResult, RefreshResult.Transient)
       return
     }
@@ -389,8 +390,11 @@ class ApiHandler(var ctx:Context) {
             answer(onResult, RefreshResult.Rejected)
             return
           }
+          var answerLength = 0
           val result = try {
-            val user = JSONObject(it.body!!.string()).optJSONObject("user")
+            val bodyString = it.body!!.string()
+            answerLength = bodyString.length
+            val user = JSONObject(bodyString).optJSONObject("user")
             val accessToken = user?.optString("accessToken").orEmpty()
             if (accessToken.isEmpty()) {
               AbsLogger.error(tag, "Refresh response had no access token for ${config.name}")
@@ -400,7 +404,8 @@ class ApiHandler(var ctx:Context) {
               RefreshResult.Success(accessToken)
             }
           } catch (e: Exception) {
-            AbsLogger.error(tag, "Could not parse refresh response for ${config.name}: ${e.message}")
+            // Not the message: it holds the whole answer, and the logins in it
+            AbsLogger.error(tag, "Could not parse refresh response for ${config.name}: ${e.javaClass.simpleName}, $answerLength characters")
             RefreshResult.Transient
           }
           answer(onResult, result)
