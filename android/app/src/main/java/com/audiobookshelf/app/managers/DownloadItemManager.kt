@@ -288,11 +288,14 @@ class DownloadItemManager(
       if (!renewingLogins.add(serverConnectionConfigId)) return // Wait for the one that runs
     }
     try {
+      val usedToken = downloadItemPart.usedToken
       // If the login is really over, the next request of the page signs out, not a download
       apiHandler.refreshAuthTokens(serverConnectionConfigId, signOutIfRefused = false) { result ->
-        if (result is ApiHandler.RefreshResult.Rejected) {
+        val isOldLogin = result is ApiHandler.RefreshResult.Success && result.accessToken == usedToken
+        if (result is ApiHandler.RefreshResult.Rejected || isOldLogin) {
           // The page may have renewed the login at the same moment. A server can take a refresh token
-          // only once, so it refuses this one, and the page is about to save the new login.
+          // only once, so it refuses this one, and the page is about to save the new login. It saves
+          // the refresh token first. If only that is there yet, the result is the old login.
           GlobalScope.launch(Dispatchers.IO) {
             delay(LOGIN_WAIT_MS)
             endRenewal(serverConnectionConfigId, true)
