@@ -3,7 +3,7 @@ import { makeEpub, paragraphsOnScreen } from '../support/epub.mjs'
 
 const LINK = 'https://books.test/page?a=1&b=2#part'
 const book = makeEpub({
-  opening: `<p>More of this is <a href="${LINK.replace('&', '&amp;')}">on the web</a>.</p>`,
+  opening: `<p>More of this is <a href="${LINK.replaceAll('&', '&amp;')}">on the web</a>.</p>`,
   script: `window.open('https://script.test/')`
 })
 const plainBook = makeEpub()
