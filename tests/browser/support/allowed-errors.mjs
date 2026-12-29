@@ -6,7 +6,7 @@
 // happen in it fails it. So the list cannot go stale, and a run of one test checks it as well as a run of all.
 //
 // An error of the app itself does not belong here. Fix it, or tell someone who can.
-const EPUB_TESTS = ['an EPUB opens, shows its text and turns pages', 'a tap on a web link in an EPUB opens that address, and a script in the book opens nothing']
+const EPUB_TESTS = ['an EPUB opens, shows its text and turns pages', 'the volume keys turn the pages of an EPUB', 'a tap on a web link in an EPUB opens that address, and a script in the book opens nothing']
 
 export const ALLOWED_ERRORS = [
   {

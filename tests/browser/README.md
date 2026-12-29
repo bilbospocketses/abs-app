@@ -42,7 +42,7 @@ node tests/browser/run.mjs -- -g "EPUB"  # one test; never counts as a green run
 |---|
 | Back returns to the card a book was opened from; arrow keys do nothing on a phone; a book that is not downloaded is streamed and can be downloaded |
 | The remote works when the native TV class never arrives |
-| An EPUB opens, shows its text and turns pages; a tap on a web link in it opens that address, and a script in it opens nothing |
+| An EPUB opens, shows its text and turns pages with Right and Left, and the volume keys are left alone on a TV; on a phone the volume keys turn the pages; a tap on a web link in it opens that address, and a script in it opens nothing |
 | Fast scrolling, on each of books, series, collections and playlists: a held button, bursts of presses, Enter right after a scroll, one row per key event and none after release, a short last row. The held button also on wooden shelves |
 | A held OK acts once, and goes on only on plus and minus |
 | The column survives a TV that moves the focus itself, on each of the four |

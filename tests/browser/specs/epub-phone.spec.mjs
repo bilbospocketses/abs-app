@@ -1,11 +1,12 @@
 import { test, expect } from '../support/app.mjs'
-import { makeEpub } from '../support/epub.mjs'
+import { makeEpub, paragraphsOnScreen } from '../support/epub.mjs'
 
 const LINK = 'https://books.test/page?a=1&b=2#part'
 const book = makeEpub({
   opening: `<p>More of this is <a href="${LINK.replace('&', '&amp;')}">on the web</a>.</p>`,
   script: `window.open('https://script.test/')`
 })
+const plainBook = makeEpub()
 
 test.use({ hasTouch: true })
 test.describe(() => {
@@ -41,5 +42,37 @@ test.describe(() => {
     await page.touchscreen.tap(link.x, link.y)
     await app.settle(1000)
     expect(app.takeOpened(), 'what a tap on the link opened').toEqual([LINK])
+  })
+})
+
+test.describe(() => {
+  test.use({ epub: plainBook.file })
+  test('the volume keys turn the pages of an EPUB', async ({ app }) => {
+    const { page, server, native } = app
+    const { id } = server.books[0]
+    await app.start()
+    await app.untilVisible('#book-card-0')
+    await app.settle(1000)
+    await app.tap('#book-card-0')
+    await app.until('the book page opens', () => app.path() === `/item/${id}`)
+    await app.untilVisible('button:has-text("auto_stories")')
+    await app.settle(1000)
+    await app.tap('button:has-text("auto_stories")')
+
+    const onScreen = () => paragraphsOnScreen(page)
+    await app.until('the first page of the book is on screen', async () => (await onScreen())[0] === 1)
+    await app.settle(3000) // the reader lays the page out twice
+    const first = await onScreen()
+    expect(first[0], 'the first paragraph on the first page').toBe(1)
+    expect(first.at(-1), 'the book is longer than one page').toBeLessThan(plainBook.paragraphs)
+
+    await native.volumeKey('down')
+    await app.until('the next page is on screen', async () => (await onScreen())[0] >= first.at(-1))
+    expect((await onScreen()).at(-1)).toBeGreaterThan(first.at(-1))
+    await app.until('the server is told the new place', () => server.requests.some((r) => r.method === 'PATCH' && r.path === `/api/me/progress/${id}` && r.data.ebookLocation.startsWith('epubcfi(')))
+
+    await native.volumeKey('up')
+    await app.until('the first page is back', async () => (await onScreen())[0] === 1)
+    expect(await onScreen()).toEqual(first)
   })
 })

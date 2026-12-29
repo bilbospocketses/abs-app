@@ -54,9 +54,22 @@ export const BREAKS = {
     because: /never happened: the first page of the book is on screen/
   },
   'epub-page-never-turns': {
-    what: 'the volume keys no longer turn the page',
-    edits: [[/"up"==\w+\.direction\?this\.prev\(\):this\.next\(\)/, 'void 0']],
+    what: 'Right on the remote no longer turns the page',
+    edits: [[/"next"===(\w+)\?this\.next\(\)/, '"next"===$1?void 0']],
     tests: ['an EPUB opens, shows its text and turns pages'],
+    because: /never happened: the next page is on screen/
+  },
+  'volume-keys-taken-on-a-tv': {
+    what: 'the app takes the volume keys while an EPUB is open on a TV too',
+    edits: [[/\w+\.isAndroidTv\|\|("none"===\w+\.ereaderSettings\.navigateWithVolume)/, '$1']],
+    tests: ['an EPUB opens, shows its text and turns pages'],
+    because: /times the app took the volume keys on a TV/
+  },
+  'volume-keys-do-not-turn': {
+    what: 'the volume keys no longer turn the page on a phone',
+    phone: true,
+    edits: [[/"up"==\w+\.direction\?this\.prev\(\):this\.next\(\)/, 'void 0']],
+    tests: ['the volume keys turn the pages of an EPUB'],
     because: /never happened: the next page is on screen/
   },
   'web-links-in-books-do-nothing': {

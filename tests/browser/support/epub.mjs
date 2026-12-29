@@ -66,3 +66,16 @@ export function makeEpub({ opening = '', script = '' } = {}) {
   ])
   return { file, paragraphs: CHAPTERS * PER_CHAPTER }
 }
+
+// The numbers of the paragraphs a reader can see now, in order
+export async function paragraphsOnScreen(page) {
+  const seen = []
+  for (const frame of page.frames().filter((f) => f !== page.mainFrame())) {
+    const outer = await (await frame.frameElement()).boundingBox()
+    if (!outer) continue
+    const inner = await frame.evaluate(() => [...document.querySelectorAll('p')].flatMap((p) => [...p.getClientRects()].map((r) => ({ text: p.textContent, x: r.x + r.width / 2, y: r.y + r.height / 2 }))))
+    const { width, height } = page.viewportSize()
+    for (const p of inner) if (outer.x + p.x > 0 && outer.x + p.x < width && outer.y + p.y > 0 && outer.y + p.y < height) seen.push(p.text)
+  }
+  return [...new Set(seen.map((text) => Number(text.match(/^Paragraph (\d+)\b/)?.[1])))].sort((a, b) => a - b)
+}
