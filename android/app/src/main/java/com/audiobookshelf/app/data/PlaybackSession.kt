@@ -48,6 +48,9 @@ class PlaybackSession(
         var serverAddress: String?,
         var mediaPlayer: String?
 ) {
+  // Who was signed in at the server while this was played. Not userId: for a local item that is who downloaded it. Null if
+  // nobody was, and in a session saved by an older version
+  var listenerId: String? = null
 
   @get:JsonIgnore
   val isHLS
@@ -383,7 +386,7 @@ class PlaybackSession(
             serverConnectionConfigId,
             serverAddress,
             mediaPlayer
-    )
+    ).also { it.listenerId = listenerId }
   }
 
   @JsonIgnore
