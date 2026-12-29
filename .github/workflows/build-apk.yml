@@ -17,6 +17,22 @@ jobs:
       - name: checkout sources
         uses: actions/checkout@v3
 
+      # Docker images. The cross-repo checker from bilbospocketses/docker-keeps reads the commit under test and fails on
+      # an image the code names that docker-images.json does not declare, or a declared one nothing names any more. Steps
+      # inside this job because this job is a required check; one of its own would not block a merge.
+      - name: Check out the docker-keeps checker
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: bilbospocketses/docker-keeps
+          ref: 034462d0b093b2e916984cdec88a6e3653807944 # v1.0.0
+          path: .docker-keeps
+          persist-credentials: false
+      - name: Check the Docker images this repo keeps
+        # The runner's own Python 3; the checker is stdlib-only.
+        run: python3 .docker-keeps/docker_keeps.py check --repo . --ref HEAD --name abs-app
+      - name: Remove the checker checkout
+        run: rm -rf .docker-keeps
+
       - name: use Node.js 20.x
         uses: actions/setup-node@v3
         with:

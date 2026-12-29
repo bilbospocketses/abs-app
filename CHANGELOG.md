@@ -11,6 +11,7 @@ Entries below are quoted from `docs/PR_DESCRIPTION.md` where that file has a per
 ### Added
 
 - **feat(licenses): the app carries its license and the licenses of the parts by others** — one file names every library, font, drawing and copied file in the app with its version, license and copyright line, holds each license text once, and says where the source is. A build fails when a part is not named in it, or when the APK lacks one of the two files. (`THIRD-PARTY-NOTICES.md`, `third-party-notices.mjs`, `check-apk-licenses.sh`)
+- **test: the app is now tested in a browser on every pull request** — nothing changes in the app itself. A new check, `browser-tests`, builds the web app and uses it with arrow keys, Enter and Back: does Back return to the book you came from, does the remote work after a bad start, does an EPUB open and turn pages, does fast scrolling keep the focus ring in its column, one row per key press, and stop when you let go. This is meant to catch bugs like the EPUB one before they reach a release. Each test is also run against an app broken on purpose, to prove it notices. The APK build now also checks that every Docker image the repo uses is listed in `docker-images.json`. (`tests/browser/`, `.github/workflows/browser-tests.yml`, `.github/workflows/build-apk.yml`)
 
 ### Fixed
 

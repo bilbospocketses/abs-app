@@ -1,0 +1,12 @@
+{
+  "name": "abs-app-browser-tests",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node run.mjs",
+    "test:breaks": "node run.mjs --breaks"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.65.0"
+  }
+}
