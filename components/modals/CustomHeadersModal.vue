@@ -21,8 +21,8 @@
         <div class="w-full h-full p-4" v-else>
           <template v-for="[key, value] in Object.entries(headersCopy)">
             <div :key="key" class="w-full rounded-lg bg-white bg-opacity-5 py-2 pl-4 pr-12 relative mb-2">
-              <p class="text-base font-semibold text-gray-200 leading-5">{{ key }}</p>
-              <p class="text-sm text-gray-400">{{ value }}</p>
+              <p class="text-base font-semibold text-gray-200 light:text-fg leading-5">{{ key }}</p>
+              <p class="text-sm text-gray-400 light:text-fg">{{ value }}</p>
 
               <div class="absolute top-0 bottom-0 right-0 h-full p-4 flex items-center justify-center text-error">
                 <button @click="removeHeader(key)"><span class="material-symbols text-lg">delete</span></button>

@@ -612,6 +612,10 @@ class PlayerNotificationService : MediaBrowserServiceCompat() {
   }
 
   fun handlePlayerPlaybackError(errorMessage: String) {
+    // Before anything is stopped: the server may only know an older place, and nothing is saved below
+    val placeOfError = getCurrentTimeSeconds()
+    mediaProgressSyncer.saveOnDevice()
+
     // On error and was attempting to direct play - fallback to transcode
     currentPlaybackSession?.let { playbackSession ->
       if (playbackSession.isDirectPlay) {
@@ -624,8 +628,10 @@ class PlayerNotificationService : MediaBrowserServiceCompat() {
           apiHandler.playLibraryItem(libraryItemId, episodeId, playItemRequestPayload) {
             if (it == null) { // Play request failed
               clientEventEmitter?.onPlaybackFailed(errorMessage)
-              closePlayback(true)
+              Handler(Looper.getMainLooper()).post { closePlayback(true) }
             } else {
+              // Not if the new session ends before that place. In its last 5s preparePlayer would start the book again
+              if (placeOfError > 0 && it.duration - placeOfError >= 5) it.currentTime = placeOfError
               Handler(Looper.getMainLooper()).post { preparePlayer(it, true, null) }
             }
           }

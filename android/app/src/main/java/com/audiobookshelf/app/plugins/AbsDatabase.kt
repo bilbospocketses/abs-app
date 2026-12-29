@@ -128,20 +128,22 @@ class AbsDatabase : Plugin() {
   fun setCurrentServerConnectionConfig(call:PluginCall) {
     Log.d(tag, "setCurrentServerConnectionConfig called")
     val serverConfigPayload = jacksonMapper.readValue<ServerConnConfigPayload>(call.data.toString())
-    var serverConnectionConfig = DeviceManager.deviceData.serverConnectionConfigs.find { it.id == serverConfigPayload.id }
-
     val userId =  serverConfigPayload.userId
     val username = serverConfigPayload.username
     val serverVersion = serverConfigPayload.version
     val accessToken = serverConfigPayload.token
     val refreshToken = serverConfigPayload.refreshToken // Refresh only sent after login or refresh
+    val serverAddress = call.getString("address", "").toString()
+    val sscId = DeviceManager.getBase64Id("$serverAddress@$username")
+
+    // The page sends no id for a server that the user adds. There can be an entry with its id already, if another user has
+    // signed in there since. It is taken over, because two entries with one id cannot be told apart
+    val isAdded = serverConfigPayload.id == null
+    var serverConnectionConfig = DeviceManager.deviceData.serverConnectionConfigs.find { it.id == (serverConfigPayload.id ?: sscId) }
 
     GlobalScope.launch(Dispatchers.IO) {
       if (serverConnectionConfig == null) { // New Server Connection
-        val serverAddress = call.getString("address", "").toString()
-
         // Create new server connection config
-        val sscId = DeviceManager.getBase64Id("$serverAddress@$username")
         val sscIndex = DeviceManager.deviceData.serverConnectionConfigs.size
 
         // Store refresh token securely if provided
@@ -160,12 +162,13 @@ class AbsDatabase : Plugin() {
         DeviceManager.dbManager.saveDeviceData(DeviceManager.deviceData)
       } else {
         var shouldSave = false
-        if (serverConnectionConfig?.username != username || serverConnectionConfig?.token != accessToken || serverConnectionConfig?.version != serverVersion) {
+        if (isAdded || serverConnectionConfig?.username != username || serverConnectionConfig?.token != accessToken || serverConnectionConfig?.version != serverVersion) {
           serverConnectionConfig?.userId = userId
           serverConnectionConfig?.username = username
           serverConnectionConfig?.name = "${serverConnectionConfig?.address} (${serverConnectionConfig?.username})"
           serverConnectionConfig?.version = serverVersion
           serverConnectionConfig?.token = accessToken
+          if (isAdded) serverConnectionConfig?.customHeaders = serverConfigPayload.customHeaders
           shouldSave = true
         }
 
@@ -176,8 +179,8 @@ class AbsDatabase : Plugin() {
         }
 
         // Set last connection config
-        if (DeviceManager.deviceData.lastServerConnectionConfigId != serverConfigPayload.id) {
-          DeviceManager.deviceData.lastServerConnectionConfigId = serverConfigPayload.id
+        if (DeviceManager.deviceData.lastServerConnectionConfigId != serverConnectionConfig?.id) {
+          DeviceManager.deviceData.lastServerConnectionConfigId = serverConnectionConfig?.id
           shouldSave = true
         }
 
@@ -234,13 +237,16 @@ class AbsDatabase : Plugin() {
     val serverConnectionConfigId = call.getString("serverConnectionConfigId", "").toString()
 
     GlobalScope.launch(Dispatchers.IO) {
-      val refreshToken = secureStorage.getRefreshToken(serverConnectionConfigId)
-      if (refreshToken != null) {
-        val result = JSObject()
-        result.put("refreshToken", refreshToken)
-        call.resolve(result)
-      } else {
-        call.resolve()
+      // The page renews the login with it. A server may accept it only once, so not while it is being replaced
+      ApiHandler.afterRenewal(serverConnectionConfigId) {
+        val refreshToken = secureStorage.getRefreshToken(serverConnectionConfigId)
+        if (refreshToken != null) {
+          val result = JSObject()
+          result.put("refreshToken", refreshToken)
+          call.resolve(result)
+        } else {
+          call.resolve()
+        }
       }
     }
   }
@@ -318,7 +324,10 @@ class AbsDatabase : Plugin() {
     apiHandler.syncLocalMediaProgressForUser {
       // Read before the sessions, so that whatever is saved from here on is not removed below
       val savedAs = DeviceManager.dbManager.lastPlaybackSessionSave
-      val savedSessions = DeviceManager.dbManager.getPlaybackSessions().filter { it.serverConnectionConfigId == DeviceManager.serverConnectionConfigId }
+      // Another user can have signed in with the same entry since then. What the first one listened to waits for them
+      val savedSessions = DeviceManager.dbManager.getPlaybackSessions().filter {
+        it.serverConnectionConfigId == DeviceManager.serverConnectionConfigId && !DeviceManager.areDifferentUsers(it.listenerId, DeviceManager.serverUserId)
+      }
 
       if (savedSessions.isNotEmpty()) {
         apiHandler.sendSyncLocalSessions(savedSessions) { success, errorMsg ->
@@ -464,31 +473,34 @@ class AbsDatabase : Plugin() {
       localMediaProgress.updateIsFinished(isFinished)
     }
 
+    // The mark waits until the server has taken it, also if the app ends before the answer. Not if another user is signed
+    // in to that server: then it is no mark of the account that the item belongs to
+    val connection = DeviceManager.serverConnectionConfig
+    val isLinked = localMediaProgress.serverConnectionConfigId != null
+    val isOtherUser = connection != null && connection.address == localMediaProgress.serverAddress && connection.userId != localMediaProgress.serverUserId
+    localMediaProgress.finishedNotSent = isLinked && !isOtherUser
+
     // Save local media progress locally
     DeviceManager.dbManager.saveLocalMediaProgress(localMediaProgress)
 
     val lmpstring = jacksonMapper.writeValueAsString(localMediaProgress)
     Log.d(tag, "updateLocalMediaProgressFinished: Local Media Progress String $lmpstring")
 
-    // Send update to server media progress is linked to a server and user is logged into that server
-    localMediaProgress.serverConnectionConfigId?.let { configId ->
-      if (DeviceManager.serverConnectionConfigId == configId) {
-        val libraryItemId = localMediaProgress.libraryItemId ?: ""
-        val episodeId = localMediaProgress.episodeId ?: ""
-        val updatePayload = JSObject()
-        updatePayload.put("isFinished", isFinished)
-        apiHandler.updateMediaProgress(libraryItemId,episodeId,updatePayload) { serverTookIt ->
-          Log.d(tag, "updateLocalMediaProgressFinished: Updated media progress isFinished on server: $serverTookIt")
-          val jsobj = JSObject()
-          jsobj.put("local", true)
-          jsobj.put("server", serverTookIt)
-          if (!serverTookIt) jsobj.put("serverFailed", true)
-          jsobj.put("localMediaProgress", JSObject(lmpstring))
-          call.resolve(jsobj)
-        }
+    // Send update to server media progress is linked to a server and user is logged into that server. Another user can have
+    // signed in with the same entry since the download
+    if (isLinked && connection != null && connection.id == localMediaProgress.serverConnectionConfigId && !DeviceManager.areDifferentUsers(localMediaProgress.serverUserId, connection.userId)) {
+      val updatePayload = JSObject()
+      updatePayload.put("isFinished", isFinished)
+      apiHandler.sendFinishedMark(localMediaProgress, updatePayload, connection) { serverTookIt, _ ->
+        Log.d(tag, "updateLocalMediaProgressFinished: Updated media progress isFinished on server: $serverTookIt")
+        val jsobj = JSObject()
+        jsobj.put("local", true)
+        jsobj.put("server", serverTookIt)
+        if (!serverTookIt) jsobj.put("serverFailed", true)
+        jsobj.put("localMediaProgress", JSObject(lmpstring))
+        call.resolve(jsobj)
       }
-    }
-    if (localMediaProgress.serverConnectionConfigId == null || DeviceManager.serverConnectionConfigId != localMediaProgress.serverConnectionConfigId) {
+    } else {
       val jsobj = JSObject()
       jsobj.put("local", true)
       jsobj.put("server", false)

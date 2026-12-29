@@ -113,6 +113,26 @@ object DeviceManager {
   }
 
   /**
+   * The user who is signed in at this saved server, also while there is no connection.
+   * @return The user id, or null if nobody is signed in or the user is at another server.
+   */
+  fun getSignedInUserId(serverConnectionConfigId: String?): String? {
+    // Only a connection sets the current one, but the last one stays until the user signs out
+    val config = serverConnectionConfig ?: deviceData.getLastServerConnectionConfig()
+    return config?.takeIf { it.id == serverConnectionConfigId }?.userId
+  }
+
+  /**
+   * Whether these ids surely belong to different users. Server 2.3.0 gave every user a UUID, so the old id of a download
+   * does not tell whether the user with a UUID is the same one.
+   */
+  fun areDifferentUsers(userId: String?, otherUserId: String?): Boolean {
+    if (userId.isNullOrEmpty() || otherUserId.isNullOrEmpty()) return false
+    val uuid = Regex("[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}")
+    return userId != otherUserId && uuid.matches(userId) == uuid.matches(otherUserId)
+  }
+
+  /**
    * Check if the currently connected server version is >= compareVersion
    * Abs server only uses major.minor.patch
    * Note: Version is returned in Abs auth payloads starting v2.6.0

@@ -1,4 +1,5 @@
 const defaultTheme = require('tailwindcss/defaultTheme')
+const plugin = require('tailwindcss/plugin')
 
 module.exports = {
   content: ['components/**/*.vue', 'layouts/**/*.vue', 'pages/**/*.vue', 'mixins/**/*.js', 'plugins/**/*.js'],
@@ -59,5 +60,8 @@ module.exports = {
       }
     }
   },
-  plugins: []
+  plugins: [
+    // light:... holds in the app's light theme only
+    plugin(({ addVariant }) => addVariant('light', "html[data-theme='light'] &"))
+  ]
 }

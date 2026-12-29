@@ -300,17 +300,40 @@ class MediaProgressSyncer(
   }
 
   /**
-   * Saves the current position on the device only, before the process is killed. A saved session is
-   * sent to the server the next time the app connects.
+   * Notes who listens, before the session is saved. If another user has signed in at the same server
+   * since the last save, the listening from there on becomes a session of its own. The one before
+   * stays on the device as it was saved.
    */
-  fun saveBeforeExit() {
+  private fun noteListener() {
+    val session = currentPlaybackSession ?: return
+    val userId = DeviceManager.getSignedInUserId(session.serverConnectionConfigId) ?: return
+    if (DeviceManager.areDifferentUsers(session.listenerId, userId)) {
+      if (!session.isLocal) return // The server keeps it for the user who opened it
+      val newId = UUID.randomUUID().toString()
+      // The book may be played on from the service's own session, see reset()
+      listOfNotNull(playerNotificationService.currentPlaybackSession?.takeIf { it.id == session.id }, session).forEach {
+        it.id = newId
+        it.startedAt = System.currentTimeMillis()
+        it.timeListening = 0L
+      }
+      countedSessionId = newId
+    }
+    session.listenerId = userId
+  }
+
+  /**
+   * Saves the current position on the device only, before the process is killed or after an error of
+   * the player. A saved session is sent to the server the next time the app connects.
+   */
+  fun saveOnDevice() {
     val session = currentPlaybackSession ?: return
     val currentTime = playerNotificationService.getCurrentTimeSeconds()
 
     if (listeningTimerRunning && currentTime > 0) {
+      noteListener()
       session.syncData(MediaProgressSyncData(takeUncountedSeconds(), currentPlaybackDuration, currentTime))
     } else if (unsavedSeekTime > 0) {
-      // The time of the seek, not of the exit, so newer progress from another device still wins
+      // The time of the seek, not of this save, so newer progress from another device still wins
       session.updatedAt = unsavedSeekTime
     } else {
       return
@@ -320,7 +343,7 @@ class MediaProgressSyncer(
     DeviceManager.dbManager.savePlaybackSession(session)
     unsavedSeekTime = 0L
     if (currentIsLocal) saveLocalProgress(session)
-    Log.i(tag, "saveBeforeExit: Saved $currentDisplayTitle at ${session.currentTime}")
+    Log.i(tag, "saveOnDevice: Saved $currentDisplayTitle at ${session.currentTime}")
   }
 
   // Currently unused
@@ -348,6 +371,7 @@ class MediaProgressSyncer(
       return cb(null)
     }
 
+    noteListener()
     val syncData = MediaProgressSyncData(takeUncountedSeconds(), currentPlaybackDuration, currentTime)
     currentPlaybackSession?.syncData(syncData)
 
@@ -493,6 +517,7 @@ class MediaProgressSyncer(
       playerNotificationService.currentPlaybackSession?.takeIf { it.id == session.id }?.let {
         it.currentTime = session.currentTime
         it.timeListening = session.timeListening
+        it.listenerId = session.listenerId
       }
     }
     unsavedSeekTime = 0L

@@ -773,10 +773,12 @@ export default {
           libraryItem.localLibraryItem = localLibraryItem
         }
         this.libraryItem = libraryItem
-      } else if (this.$route.query.localLibraryItemId) {
-        // Failed to get server library item but is local library item so redirect
-        return this.$router.replace(`/item/${this.$route.query.localLibraryItemId}?noredirect=1`)
       } else {
+        // Failed to get server library item, a downloaded copy still opens. Only some links to this page name it
+        const localLibraryItemId = this.$route.query.localLibraryItemId || (await this.$db.getLocalLibraryItemByLId(this.libraryItemId))?.id
+        if (localLibraryItemId) {
+          return this.$router.replace(`/item/${localLibraryItemId}?noredirect=1`)
+        }
         this.$toast.error('Failed to get library item from server')
         return this.$router.replace('/bookshelf')
       }
@@ -786,7 +788,7 @@ export default {
     if (!this.libraryItem) {
       await this.loadServerLibraryItem()
     }
-    this.init()
+    if (this.libraryItem) this.init()
   },
   beforeDestroy() {
     window.removeEventListener('resize', this.windowResized)

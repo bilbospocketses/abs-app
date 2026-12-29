@@ -74,7 +74,7 @@ export default {
       libraryItem = await app.$db.getLocalLibraryItem(libraryItemId)
       console.log('Got lli', libraryItemId)
     } else if (store.state.user.serverConnectionConfig) {
-      libraryItem = await app.$nativeHttp.get(`/api/items/${libraryItemId}?expanded=1`).catch((error) => {
+      libraryItem = await app.$nativeHttp.get(`/api/items/${libraryItemId}?expanded=1`, { connectTimeout: 5000 }).catch((error) => {
         console.error('Failed', error)
         return false
       })
@@ -87,6 +87,11 @@ export default {
 
           localEpisode = localLibraryItem.media.episodes.find((ep) => ep.serverEpisodeId === episodeId)
         }
+      } else {
+        // Failed to get server library item, a downloaded episode still opens
+        const localLibraryItem = await app.$db.getLocalLibraryItemByLId(libraryItemId)
+        const downloadedEpisode = localLibraryItem?.media.episodes?.find((ep) => ep.serverEpisodeId === episodeId)
+        if (downloadedEpisode) return redirect(`/item/${localLibraryItem.id}/${downloadedEpisode.id}`)
       }
     }
 
@@ -96,14 +101,14 @@ export default {
     }
 
     episode = libraryItem.media.episodes.find((ep) => ep.id === episodeId)
-    if (localEpisode) {
-      // For server episodes that have a matching local episode
-      episode.localEpisode = localEpisode
-    }
-
     if (!episode) {
       console.error('No episode...', params.episode)
       return redirect(`/item/${libraryItemId}`)
+    }
+
+    if (localEpisode) {
+      // For server episodes that have a matching local episode
+      episode.localEpisode = localEpisode
     }
 
     return {

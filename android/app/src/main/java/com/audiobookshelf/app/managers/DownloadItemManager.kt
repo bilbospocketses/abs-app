@@ -16,10 +16,12 @@ import com.anggrayudi.storage.file.makeFolder
 import com.anggrayudi.storage.file.moveFileTo
 import com.anggrayudi.storage.media.FileDescription
 import com.audiobookshelf.app.MainActivity
+import com.audiobookshelf.app.data.ServerConnectionConfig
 import com.audiobookshelf.app.device.DeviceManager
 import com.audiobookshelf.app.device.FolderScanner
 import com.audiobookshelf.app.models.DownloadItem
 import com.audiobookshelf.app.models.DownloadItemPart
+import com.audiobookshelf.app.server.ApiHandler
 import com.fasterxml.jackson.core.json.JsonReadFeature
 import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
 import com.getcapacitor.JSObject
@@ -64,6 +66,10 @@ class DownloadItemManager(
   private val requests = mutableMapOf<String, Job>()
   private val isIdle
     get() = downloadItemQueue.isEmpty() && requests.isEmpty()
+  private val renewingLogins = mutableSetOf<String>() // Servers whose login is being renewed
+  private val refusedLogins = mutableMapOf<String, String>() // Server to the login it does not renew
+
+  private val apiHandler by lazy { ApiHandler(context) }
 
   /** Set by the activity in use, null while there is none. */
   @Volatile var clientEventEmitter: DownloadEventEmitter? = null
@@ -77,10 +83,13 @@ class DownloadItemManager(
   interface InternalProgressCallback {
     fun onProgress(totalBytesWritten: Long, progress: Long)
     fun onComplete(failed: Boolean)
+    /** The server refused the login. Called instead of onComplete. */
+    fun onAuthError()
   }
 
   companion object {
     private const val REQUEST_LIMIT_MS = 120_000L
+    private const val LOGIN_WAIT_MS = 10_000L
 
     // One for the whole process, because a download can outlive the activity that started it. It
     // holds the application context only, never an activity.
@@ -209,30 +218,108 @@ class DownloadItemManager(
   /** Processes the download item parts. */
   private fun processDownloadItemParts(nextDownloadItemParts: List<DownloadItemPart>) {
     nextDownloadItemParts.forEach {
-      orFailPart(it) {
-        if (it.isInternalStorage) {
-          startInternalDownload(it)
-        } else {
-          startExternalDownload(it)
-        }
-      }
+      orFailPart(it) { startDownload(it) }
     }
   }
 
-  /**
-   * The address of a part with the login saved for its own server, whichever server the app is
-   * connected to. Made when the part starts, because a login lasts an hour and is then replaced.
-   */
-  private fun getServerUrl(downloadItemPart: DownloadItemPart): String {
+  private fun startDownload(downloadItemPart: DownloadItemPart) {
+    if (downloadItemPart.isInternalStorage) {
+      startInternalDownload(downloadItemPart)
+    } else {
+      startExternalDownload(downloadItemPart)
+    }
+  }
+
+  /** The login saved for the server of a part, whichever server the app is connected to. */
+  private fun getServerConfig(downloadItemPart: DownloadItemPart): ServerConnectionConfig {
     val downloadItem =
             synchronized(lock) {
               downloadItemQueue.first { it.id == downloadItemPart.downloadItemId }
             }
-    val serverConfig =
-            DeviceManager.getServerConnectionConfig(downloadItem.serverConnectionConfigId)
-                    ?.takeIf { it.address == downloadItem.serverAddress }
-                    ?: throw IOException("No saved login for the server of this download")
+    return DeviceManager.getServerConnectionConfig(downloadItem.serverConnectionConfigId)
+            ?.takeIf { it.address == downloadItem.serverAddress }
+            ?: throw IOException("No saved login for the server of this download")
+  }
+
+  /**
+   * The address of a part with the login of its server. Made when the part starts, because a login
+   * lasts an hour and is then replaced.
+   */
+  private fun getServerUrl(downloadItemPart: DownloadItemPart): String {
+    val serverConfig = getServerConfig(downloadItemPart)
+    downloadItemPart.usedToken = serverConfig.token
     return downloadItemPart.getServerUrl(serverConfig)
+  }
+
+  /**
+   * A part whose login the server refused starts again once, as soon as a newer login is saved.
+   * Until then it stays a current part, so the watcher comes back to it.
+   */
+  private fun handleRefusedPart(downloadItemPart: DownloadItemPart) {
+    if (!downloadItemPart.canStartAgain) {
+      Log.e(tag, "Download of ${downloadItemPart.filename} failed, the server refuses the login")
+      return finishPart(downloadItemPart, true)
+    }
+
+    val serverConfig = getServerConfig(downloadItemPart)
+    if (serverConfig.token == downloadItemPart.usedToken) return renewLogin(serverConfig, downloadItemPart)
+
+    Log.i(tag, "Starting ${downloadItemPart.filename} again with a newer login")
+    downloadItemPart.canStartAgain = false
+    downloadItemPart.isRefused = false
+    if (!downloadItemPart.isInternalStorage) {
+      attempt("Removing the refused download") {
+        downloadItemPart.downloadId?.let { downloadManager.remove(it) }
+      }
+    }
+    startDownload(downloadItemPart)
+  }
+
+  /** Renews the login of a server once for all parts that wait for it. */
+  private fun renewLogin(serverConfig: ServerConnectionConfig, downloadItemPart: DownloadItemPart) {
+    val serverConnectionConfigId = serverConfig.id
+    synchronized(lock) {
+      // A renewal that ended just now has already decided about this part
+      if (!downloadItemPart.canStartAgain || serverConfig.token != downloadItemPart.usedToken) return
+      if (refusedLogins[serverConnectionConfigId] == serverConfig.token) {
+        downloadItemPart.canStartAgain = false
+        return
+      }
+      if (!renewingLogins.add(serverConnectionConfigId)) return // Wait for the one that runs
+    }
+    try {
+      val usedToken = downloadItemPart.usedToken
+      // If the login is really over, the next request of the page signs out, not a download
+      apiHandler.refreshAuthTokens(serverConnectionConfigId, signOutIfRefused = false) { result ->
+        val isOldLogin = result is ApiHandler.RefreshResult.Success && result.accessToken == usedToken
+        if (result is ApiHandler.RefreshResult.Rejected || isOldLogin) {
+          // The page may have renewed the login at the same moment. A server can take a refresh token
+          // only once, so it refuses this one, and the page is about to save the new login. It saves
+          // the refresh token first. If only that is there yet, the result is the old login.
+          GlobalScope.launch(Dispatchers.IO) {
+            delay(LOGIN_WAIT_MS)
+            endRenewal(serverConnectionConfigId, true)
+          }
+        } else {
+          endRenewal(serverConnectionConfigId, false)
+        }
+      }
+    } catch (e: Exception) {
+      synchronized(lock) { renewingLogins.remove(serverConnectionConfigId) }
+      throw e
+    }
+  }
+
+  /** Without a newer login by now, the parts that were refused with the saved one fail. */
+  private fun endRenewal(serverConnectionConfigId: String, isRefused: Boolean) {
+    synchronized(lock) {
+      renewingLogins.remove(serverConnectionConfigId)
+      val token = DeviceManager.getServerConnectionConfig(serverConnectionConfigId)?.token ?: return
+      val refusedParts = currentDownloadItemParts.filter { it.isRefused && it.usedToken == token }
+      refusedParts.forEach { it.canStartAgain = false }
+      // Later parts with this login then fail at once
+      if (isRefused && refusedParts.isNotEmpty()) refusedLogins[serverConnectionConfigId] = token
+    }
   }
 
   /** Starts an internal download. */
@@ -259,6 +346,11 @@ class DownloadItemManager(
                   downloadItemPart.failed = !saved
                   downloadItemPart.completed = true
                 }
+              }
+
+              override fun onAuthError() {
+                file.delete()
+                synchronized(lock) { downloadItemPart.isRefused = true }
               }
             }
 
@@ -291,7 +383,9 @@ class DownloadItemManager(
         val itemParts = synchronized(lock) { currentDownloadItemParts.filter { !it.isMoving } }
         for (downloadItemPart in itemParts) {
           orFailPart(downloadItemPart) {
-            if (downloadItemPart.isInternalStorage) {
+            if (downloadItemPart.isRefused) {
+              handleRefusedPart(downloadItemPart)
+            } else if (downloadItemPart.isInternalStorage) {
               handleInternalDownloadPart(downloadItemPart)
             } else {
               handleExternalDownloadPart(downloadItemPart)
@@ -368,7 +462,13 @@ class DownloadItemManager(
             DownloadCheckStatus.Successful
           }
           DownloadManager.STATUS_FAILED -> {
-            Log.d(tag, "checkDownloads Download ${downloadItemPart.filename} Failed")
+            val reasonColumnIndex = it.getColumnIndex(DownloadManager.COLUMN_REASON)
+            val reason = if (reasonColumnIndex >= 0) it.getInt(reasonColumnIndex) else 0
+            Log.d(tag, "checkDownloads Download ${downloadItemPart.filename} Failed, reason $reason")
+            if (reason == 401) { // The HTTP status: the server refused the login
+              downloadItemPart.isRefused = true
+              return DownloadCheckStatus.InProgress
+            }
             downloadItemPart.completed = true
             downloadItemPart.failed = true
 

@@ -69,6 +69,18 @@ data class DownloadItemPart(
     }
   }
 
+  /** The access token the part started with. Contains the login, so do not log it. */
+  @get:JsonIgnore
+  var usedToken: String? = null
+
+  /** True from when the server refuses that token until the part starts again or fails. */
+  @get:JsonIgnore
+  var isRefused: Boolean = false
+
+  /** A refused part starts again once, with a newer token. */
+  @get:JsonIgnore
+  var canStartAgain: Boolean = true
+
   @get:JsonIgnore
   val isInternalStorage get() = localFolderId.startsWith("internal-")
 

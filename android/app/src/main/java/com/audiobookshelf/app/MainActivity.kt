@@ -212,7 +212,7 @@ class MainActivity : BridgeActivity() {
           // This activity may be gone by the time the app closes, so save now. Before the pause,
           // because that saves nothing if the last sync was less than a second ago.
           val syncer = foregroundService.mediaProgressSyncer
-          syncer.saveBeforeExit()
+          syncer.saveOnDevice()
           foregroundService.pause()
           if (syncer.listeningTimerRunning) PlayerListener.onPausedWhileBuffering(foregroundService)
         }
@@ -224,7 +224,7 @@ class MainActivity : BridgeActivity() {
 
   private fun closeApp() {
     if (isPlayerNotificationServiceInitialized()) {
-      foregroundService.mediaProgressSyncer.saveBeforeExit()
+      foregroundService.mediaProgressSyncer.saveOnDevice()
     }
     finishAndRemoveTask()
     android.os.Process.killProcess(android.os.Process.myPid())

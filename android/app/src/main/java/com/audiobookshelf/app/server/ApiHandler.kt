@@ -29,6 +29,7 @@ import org.json.JSONException
 import org.json.JSONObject
 import java.io.IOException
 import java.net.URLEncoder
+import java.util.Collections
 import java.util.concurrent.TimeUnit
 
 class ApiHandler(var ctx:Context) {
@@ -40,6 +41,23 @@ class ApiHandler(var ctx:Context) {
 
     fun checkAbsDatabaseNotifyListenersInitted():Boolean {
       return ::absDatabaseNotifyListeners.isInitialized
+    }
+
+    /** A renewal that is running, and who waits for it */
+    private class Renewal(var signOutIfRefused: Boolean, val waiting: MutableList<(RefreshResult) -> Unit>)
+
+    // By server connection config id, for every ApiHandler of the app. Only touch it while holding its lock
+    private val renewals = mutableMapOf<String, Renewal>()
+
+    /** Runs [action] now, or as soon as the renewal for that server has ended */
+    fun afterRenewal(serverConnectionConfigId: String, action: () -> Unit) {
+      synchronized(renewals) {
+        renewals[serverConnectionConfigId]?.let {
+          it.waiting.add { action() }
+          return
+        }
+      }
+      action()
     }
   }
 
@@ -110,10 +128,10 @@ class ApiHandler(var ctx:Context) {
     }
   }
 
-  private fun patchRequest(endpoint:String, payload: JSObject, cb: (JSObject) -> Unit) {
+  private fun patchRequest(endpoint:String, payload: JSObject, config:ServerConnectionConfig? = null, cb: (JSObject) -> Unit) {
     val mediaType = "application/json; charset=utf-8".toMediaType()
     val requestBody = payload.toString().toRequestBody(mediaType)
-    val server = DeviceManager.serverConnectionConfig
+    val server = config ?: DeviceManager.serverConnectionConfig
     val serverId = server?.id ?: ""
     try {
       val request = Request.Builder().patch(requestBody)
@@ -129,7 +147,8 @@ class ApiHandler(var ctx:Context) {
   }
 
   /**
-   * An error has "notReceived" only if the server surely did not act on the request
+   * An error has "notReceived" only if the server surely did not act on the request, and "status" only if the server
+   * answered with an error status. A 401 has none if the login could not be renewed
    * @param serverId The server connection config the request was made for
    */
   private fun makeRequest(request:Request, serverId:String, httpClient:OkHttpClient?, cb: (JSObject) -> Unit) {
@@ -159,6 +178,7 @@ class ApiHandler(var ctx:Context) {
           if (!it.isSuccessful) {
             val jsobj = JSObject()
             if (it.code < 500) jsobj.put("notReceived", true) // from 500 on it can come from a proxy, or after the server has counted it
+            jsobj.put("status", it.code)
             jsobj.put("error", "Unexpected code $response")
             answer(cb, jsobj)
             return
@@ -268,24 +288,60 @@ class ApiHandler(var ctx:Context) {
   sealed interface RefreshResult {
     data class Success(val accessToken: String) : RefreshResult
 
-    /** The server rejected the refresh token, so the session has already been cleared. */
+    /** The server rejected the refresh token. The session has already been cleared, unless the caller did not want that. */
     data object Rejected : RefreshResult
 
     /** The refresh could not be completed. Credentials are untouched and the caller may retry. */
     data object Transient : RefreshResult
   }
 
-  /** Refreshes tokens for a specific saved server, including downloads queued while another server is active. */
+  /**
+   * Refreshes tokens for a specific saved server, including downloads queued while another server is active.
+   * Callers at the same time share one renewal, a server may accept a refresh token only once.
+   *
+   * @param signOutIfRefused Whether to sign out from that server if it refuses the refresh token. One of the callers is enough
+   */
   fun refreshAuthTokens(
           serverConnectionConfigId: String,
           httpClient: OkHttpClient? = null,
+          signOutIfRefused: Boolean = true,
           onResult: (RefreshResult) -> Unit
   ) {
+    synchronized(renewals) {
+      val running = renewals[serverConnectionConfigId]
+      if (running != null) {
+        running.signOutIfRefused = running.signOutIfRefused || signOutIfRefused
+        running.waiting.add(onResult)
+        return
+      }
+      renewals[serverConnectionConfigId] = Renewal(signOutIfRefused, mutableListOf(onResult))
+    }
+    try {
+      renewSharedLogin(serverConnectionConfigId, httpClient) { endRenewal(serverConnectionConfigId, it) }
+    } catch (e: Exception) {
+      AbsLogger.error(tag, "Could not renew the login for $serverConnectionConfigId: ${e.message}")
+      endRenewal(serverConnectionConfigId, RefreshResult.Transient)
+    }
+  }
+
+  /** Signs out if the server refused and a caller wants that, then tells all callers. Only the first call for a renewal counts. */
+  private fun endRenewal(serverConnectionConfigId: String, result: RefreshResult) {
+    val renewal = synchronized(renewals) { renewals.remove(serverConnectionConfigId) } ?: return
+    if (result is RefreshResult.Rejected && renewal.signOutIfRefused) handleRefreshRejected(serverConnectionConfigId)
+    renewal.waiting.forEach {
+      try {
+        it(result)
+      } catch (e: Exception) {
+        AbsLogger.error(tag, "A caller failed after the renewal for $serverConnectionConfigId: ${e.message}")
+      }
+    }
+  }
+
+  private fun renewSharedLogin(serverConnectionConfigId: String, httpClient: OkHttpClient?, onResult: (RefreshResult) -> Unit) {
     val config = DeviceManager.getServerConnectionConfig(serverConnectionConfigId)
     val refreshToken = secureStorage.getRefreshToken(serverConnectionConfigId)
     if (config == null || refreshToken.isNullOrEmpty()) {
       AbsLogger.error(tag, "No refresh token or server configuration for $serverConnectionConfigId")
-      handleRefreshRejected(serverConnectionConfigId)
       answer(onResult, RefreshResult.Rejected)
       return
     }
@@ -297,12 +353,16 @@ class ApiHandler(var ctx:Context) {
               .post(EMPTY_REQUEST)
               .build()
     } catch (e: Exception) {
-      AbsLogger.error(tag, "Could not create refresh request for ${config.name}: ${e.message}")
+      // Not the message: it can hold the refresh token
+      AbsLogger.error(tag, "Could not create refresh request for ${config.name}: ${e.javaClass.simpleName}")
       answer(onResult, RefreshResult.Transient)
       return
     }
     // The renewal stays on the saved host, and on https if the server is saved with https
-    val clientBuilder = (httpClient ?: defaultClient).newBuilder()
+    val client = httpClient ?: defaultClient
+    val clientBuilder = client.newBuilder()
+    // Others wait for it, so it has to end
+    if (client.callTimeoutMillis == 0) clientBuilder.callTimeout(60, TimeUnit.SECONDS)
     clientBuilder.addNetworkInterceptor { chain ->
       if (chain.request().url.host != request.url.host) throw IOException("The server redirected to another host")
       chain.proceed(chain.request())
@@ -329,12 +389,14 @@ class ApiHandler(var ctx:Context) {
               answer(onResult, if (savedToken.isNullOrEmpty()) RefreshResult.Transient else RefreshResult.Success(savedToken))
               return
             }
-            handleRefreshRejected(serverConnectionConfigId)
             answer(onResult, RefreshResult.Rejected)
             return
           }
+          var answerLength = 0
           val result = try {
-            val user = JSONObject(it.body!!.string()).optJSONObject("user")
+            val bodyString = it.body!!.string()
+            answerLength = bodyString.length
+            val user = JSONObject(bodyString).optJSONObject("user")
             val accessToken = user?.optString("accessToken").orEmpty()
             if (accessToken.isEmpty()) {
               AbsLogger.error(tag, "Refresh response had no access token for ${config.name}")
@@ -344,7 +406,8 @@ class ApiHandler(var ctx:Context) {
               RefreshResult.Success(accessToken)
             }
           } catch (e: Exception) {
-            AbsLogger.error(tag, "Could not parse refresh response for ${config.name}: ${e.message}")
+            // Not the message: it holds the whole answer, and the logins in it
+            AbsLogger.error(tag, "Could not parse refresh response for ${config.name}: ${e.javaClass.simpleName}, $answerLength characters")
             RefreshResult.Transient
           }
           answer(onResult, result)
@@ -461,6 +524,7 @@ class ApiHandler(var ctx:Context) {
               AbsLogger.error(tag, "retryOriginalRequest: Retry request failed with status ${it.code} for server ${DeviceManager.serverConnectionConfigString}")
               val errorObj = JSObject()
               if (it.code < 500) errorObj.put("notReceived", true)
+              errorObj.put("status", it.code)
               errorObj.put("error", "Retry request failed with status ${it.code}")
               answer(callback, errorObj)
               return
@@ -642,19 +706,70 @@ class ApiHandler(var ctx:Context) {
     }
   }
 
-  /** Answers with whether the server took the change. */
-  fun updateMediaProgress(libraryItemId:String,episodeId:String?,updatePayload:JSObject, cb: (Boolean) -> Unit) {
+  /**
+   * [cb] gets: whether the server took the change, and whether it neither took nor refused it, because no whole answer
+   * came or the login could not be renewed
+   */
+  fun updateMediaProgress(libraryItemId:String,episodeId:String?,updatePayload:JSObject, config:ServerConnectionConfig? = null, cb: (Boolean, Boolean) -> Unit) {
     Log.d(tag, "updateMediaProgress $libraryItemId $episodeId $updatePayload")
     val endpoint = if(episodeId.isNullOrEmpty()) "/api/me/progress/$libraryItemId" else "/api/me/progress/$libraryItemId/$episodeId"
-    patchRequest(endpoint,updatePayload) {
+    patchRequest(endpoint,updatePayload,config) {
       val error = it.getString("error")
       if (error.isNullOrEmpty()) {
         Log.d(tag, "updateMediaProgress patched progress")
       } else {
         AbsLogger.error(tag, "updateMediaProgress: The server did not take the change of $libraryItemId $episodeId ($error)")
       }
-      cb(error.isNullOrEmpty())
+      cb(error.isNullOrEmpty(), !error.isNullOrEmpty() && !it.has("status"))
     }
+  }
+
+  private val marksOnTheWay = Collections.synchronizedSet(mutableSetOf<String>())
+
+  /**
+   * Sends the finished mark of a downloaded item, which waits on the device until the server has taken it. [cb] gets:
+   * whether the server took it, false if the same mark is on its way already, and the second value of [updateMediaProgress]
+   */
+  fun sendFinishedMark(mark:LocalMediaProgress, updatePayload:JSObject, config:ServerConnectionConfig, cb: (Boolean, Boolean) -> Unit) {
+    val key = "${mark.id} ${mark.lastUpdate}"
+    if (!marksOnTheWay.add(key)) return cb(false, false)
+    updateMediaProgress(mark.libraryItemId ?: "", mark.episodeId, updatePayload, config) { serverTookIt, noAnswer ->
+      try {
+        if (serverTookIt) DeviceManager.dbManager.endWaitingOfMark(mark)
+      } finally {
+        marksOnTheWay.remove(key)
+        cb(serverTookIt, noAnswer)
+      }
+    }
+  }
+
+  /**
+   * Sends the waiting marks one after the other, each with the time when it was set. A refused one stays waiting. One
+   * without an answer ends the sending, because the start of the app would wait as long for each of the others
+   */
+  private fun sendWaitingMarks(marks:List<LocalMediaProgress>, serverProgress:List<MediaProgress>, config:ServerConnectionConfig, cb: () -> Unit) {
+    val mark = marks.firstOrNull() ?: return cb()
+    val sendOthers = { sendWaitingMarks(marks.drop(1), serverProgress, config, cb) }
+
+    val isWaiting = try {
+      // With the same time and the same isFinished the server has the mark already, and only its answer got lost. The same
+      // time alone can come from the place in an ebook, which is sent with it
+      if (serverProgress.any { mark.isMatch(it) && it.lastUpdate == mark.lastUpdate && it.isFinished == mark.isFinished }) DeviceManager.dbManager.endWaitingOfMark(mark)
+      // Asked now, because the user may have changed it while the others were sent
+      DeviceManager.dbManager.isMarkWaiting(mark)
+    } catch (e: Exception) {
+      Log.e(tag, "sendWaitingMarks: ${mark.id} cannot be read", e)
+      false
+    }
+    if (!isWaiting) return sendOthers()
+    // Another user can have signed in with this entry while the others were sent
+    if (config.userId != mark.serverUserId) return cb()
+
+    val updatePayload = JSObject()
+    updatePayload.put("isFinished", mark.isFinished)
+    updatePayload.put("lastUpdate", mark.lastUpdate)
+    if (mark.isFinished) mark.finishedAt?.let { updatePayload.put("finishedAt", it) } // else the server takes its own time
+    sendFinishedMark(mark, updatePayload, config) { _, noAnswer -> if (noAnswer) cb() else sendOthers() }
   }
 
   fun getMediaProgress(libraryItemId:String, episodeId:String?, serverConnectionConfig:ServerConnectionConfig?, cb: (MediaProgress?) -> Unit) {
@@ -759,8 +874,9 @@ class ApiHandler(var ctx:Context) {
     AbsLogger.info("ApiHandler", "[ApiHandler] syncLocalMediaProgressForUser: Server connection ${DeviceManager.serverConnectionConfigName}")
 
     // Get all local media progress for this server
-    val allLocalMediaProgress = DeviceManager.dbManager.getAllLocalMediaProgress().filter { it.serverConnectionConfigId == DeviceManager.serverConnectionConfigId }
-    if (allLocalMediaProgress.isEmpty()) {
+    val config = DeviceManager.serverConnectionConfig
+    val allLocalMediaProgress = DeviceManager.dbManager.getAllLocalMediaProgress().filter { it.serverConnectionConfigId == config?.id }
+    if (config == null || allLocalMediaProgress.isEmpty()) {
       AbsLogger.info("ApiHandler", "[ApiHandler] syncLocalMediaProgressForUser: No local media progress to sync")
       return cb()
     }
@@ -770,6 +886,7 @@ class ApiHandler(var ctx:Context) {
     getCurrentUser { user ->
       if (user == null) {
         AbsLogger.error("ApiHandler", "syncLocalMediaProgressForUser: Failed to load user from server (${DeviceManager.serverConnectionConfigName})")
+        cb()
       } else {
         var numLocalMediaProgressUptToDate = 0
         var numLocalMediaProgressUpdated = 0
@@ -822,8 +939,11 @@ class ApiHandler(var ctx:Context) {
         }
 
         AbsLogger.info("ApiHandler", "syncLocalMediaProgressForUser: Finishing syncing local media progress with server. $numLocalMediaProgressUptToDate up-to-date, $numLocalMediaProgressUpdated updated")
+
+        // Where the server was newer, the mark has ended above. A mark belongs to an account and not only to a server
+        val waitingMarks = allLocalMediaProgress.filter { it.finishedNotSent && it.serverUserId == user.id }
+        sendWaitingMarks(waitingMarks, user.mediaProgress, config, cb)
       }
-      cb()
     }
   }
 }

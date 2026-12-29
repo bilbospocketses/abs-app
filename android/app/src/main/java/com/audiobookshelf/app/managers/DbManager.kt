@@ -116,6 +116,7 @@ class DbManager {
     return LocalStore.readAll("downloadItems")
   }
 
+  @Synchronized
   fun saveLocalMediaProgress(mediaProgress: LocalMediaProgress) {
     LocalStore.writeIfPossible("localMediaProgress", mediaProgress.id, mediaProgress)
   }
@@ -127,12 +128,37 @@ class DbManager {
   fun getAllLocalMediaProgress(): List<LocalMediaProgress> {
     return LocalStore.readAll("localMediaProgress")
   }
+  @Synchronized
   fun removeLocalMediaProgress(localMediaProgressId: String) {
     LocalStore.delete("localMediaProgress", localMediaProgressId)
   }
 
+  private fun getWaitingMark(mark: LocalMediaProgress): LocalMediaProgress? {
+    return getLocalMediaProgress(mark.id)?.takeIf { it.finishedNotSent && it.lastUpdate == mark.lastUpdate }
+  }
+
+  /** Whether this finished mark still waits to be sent, and was not changed since it was read. */
+  fun isMarkWaiting(mark: LocalMediaProgress) = getWaitingMark(mark) != null
+
+  /** The server has this finished mark now. One that was set since then goes on waiting. */
+  @Synchronized
+  fun endWaitingOfMark(mark: LocalMediaProgress) {
+    val saved = getWaitingMark(mark) ?: return
+    saved.finishedNotSent = false
+    saveLocalMediaProgress(saved)
+  }
+
   fun removeAllLocalMediaProgress() {
     LocalStore.deleteAll("localMediaProgress")
+  }
+
+  /**
+   * Whether the storage of an item is there: a card or drive can be out, or not ready yet when the app
+   * starts. If the entry of the chosen folder is lost, the item's own folder has to answer for it.
+   */
+  private fun isStorageThere(lli: LocalLibraryItem): Boolean {
+    if (lli.folderId.startsWith("internal-")) return true
+    return File(getLocalFolder(lli.folderId)?.absolutePath ?: lli.absolutePath).exists()
   }
 
   // Make sure all local file ids still exist
@@ -140,6 +166,10 @@ class DbManager {
     val localLibraryItems = getLocalLibraryItems()
 
     localLibraryItems.forEach { lli ->
+      if (!isStorageThere(lli)) {
+        Log.i(tag, "cleanLocalLibraryItems: The storage of library item ${lli.media.metadata.title} is not there - leaving it as it is")
+        return@forEach
+      }
       var hasUpdates = false
 
       // Check local files
@@ -209,7 +239,7 @@ class DbManager {
         // only items beginning in 0.9.80
         Log.d(tag, "cleanLocalLibraryItems: Local only item ${lli.id} - removing from ABS")
         LocalStore.delete("localLibraryItems", lli.id)
-      } else if (hasUpdates) {
+      } else if (hasUpdates && isStorageThere(lli)) { // Asked again, it may have gone during the checks
         Log.d(tag, "cleanLocalLibraryItems: Saving local library item ${lli.id}")
         LocalStore.writeIfPossible("localLibraryItems", lli.id, lli)
       }

@@ -49,6 +49,12 @@ class InternalDownloadManager(
                       }
 
                       override fun onResponse(call: Call, response: Response) {
+                        if (response.code == 401) {
+                          response.close()
+                          Log.e(tag, "Download URL $loggedUrl was refused, the login may have expired")
+                          closeFile()
+                          return progressCallback.onAuthError()
+                        }
                         // OkHttp does not call onFailure once a response has arrived, so a
                         // connection lost or a disk full part-way has to be reported here
                         val failed = try {
@@ -80,14 +86,18 @@ class InternalDownloadManager(
 
   /** Closes the file, then reports the end of the download. A file that fails to close is not complete. */
   private fun finish(failed: Boolean) {
-    val closed = try {
+    val closed = closeFile()
+    progressCallback.onComplete(failed || !closed)
+  }
+
+  private fun closeFile(): Boolean {
+    return try {
       close()
       true
     } catch (e: Exception) {
       Log.e(tag, "Closing the downloaded file failed", e)
       false
     }
-    progressCallback.onComplete(failed || !closed)
   }
 
   /**
