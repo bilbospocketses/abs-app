@@ -96,11 +96,13 @@
 import { Browser } from '@capacitor/browser'
 import { CapacitorHttp } from '@capacitor/core'
 import { Dialog } from '@capacitor/dialog'
+import readMoreMessage from '@/mixins/readMoreMessage'
 
 // TODO: when backend ready. See validateLoginFormResponse()
 //const requiredServerVersion = '2.5.0'
 
 export default {
+  mixins: [readMoreMessage],
   data() {
     return {
       loggedIn: false,
@@ -237,15 +239,12 @@ export default {
         cancelText: this.$strings.ButtonOk
       })
     },
-    async showOldAuthWarningDialog() {
-      const confirmResult = await Dialog.confirm({
+    showOldAuthWarningDialog() {
+      return this.showReadMoreMessage({
         title: 'Old Server Auth Warning',
         message: this.$strings.MessageOldServerAuthWarningHelp,
-        cancelButtonTitle: this.$strings.ButtonReadMore
+        url: 'https://github.com/advplyr/audiobookshelf/discussions/4460'
       })
-      if (!confirmResult.value) {
-        window.open('https://github.com/advplyr/audiobookshelf/discussions/4460', '_blank')
-      }
     },
     checkIdUuid(userId) {
       return /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(userId)
