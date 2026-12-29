@@ -1,6 +1,6 @@
 import { test, expect } from '../support/app.mjs'
 
-test('a book that is not downloaded is streamed and can be downloaded', async ({ app }) => {
+test('a book that is not downloaded offers Stream and Download', async ({ app }) => {
   const { id } = app.server.books[0]
   await app.start()
   await app.untilFocused('book-card-0')

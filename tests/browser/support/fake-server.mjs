@@ -1,7 +1,7 @@
 // A fake Audiobookshelf server, in the test process. Every request the app makes goes through handle(); a request
 // nobody wrote a reply for is recorded and fails the test.
 //
-// The replies have the fields server 3.0.1 sends. Where each one was read, in advplyr/audiobookshelf at v3.0.1:
+// The replies have the fields of server 3.0.1 that the app reads. Where each one was read, in advplyr/audiobookshelf at v3.0.1:
 //   /api/authorize                server/Auth.js getUserLoginResponsePayload, models/User.js toOldJSONForBrowser
 //   /api/libraries[/:id]          controllers/LibraryController.js findAll, findOne, models/Library.js toOldJSON
 //   /api/libraries/:id/personalized  LibraryController.js getUserPersonalizedShelves, LibraryItem.js getPersonalizedShelves

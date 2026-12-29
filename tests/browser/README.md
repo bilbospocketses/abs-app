@@ -9,6 +9,7 @@ They cannot show anything that lives in the Android code: real playback, the on-
 ```
 npm ci && npm run generate               # in the repo: writes the web build to dist
 npm ci --prefix tests/browser
+node tests/browser/node_modules/@playwright/test/cli.js install chromium
 node tests/browser/run.mjs               # every test
 node tests/browser/run.mjs --breaks      # every deliberate break
 node tests/browser/selftest/run-selftest.mjs
@@ -18,7 +19,7 @@ node tests/browser/run.mjs -- -g "EPUB"  # one test; never counts as a green run
 - `ABS_WEB_BUILD=<folder>` tests another web build, such as `assets/public` from an unzipped APK (unzip all of `assets`: Capacitor's `native-bridge.js` lies next to `public`).
 - `ABS_WORKERS=<n>` sets how many browsers run at once (3 by default).
 - The browser must be the one the pinned Playwright version expects. GitHub gets it from the image in `browser-tests.yml`.
-- After a failure, screenshots and traces are in `tests/browser/out/results`, and on GitHub in the artifact `browser-tests-failure`.
+- After a failed test of the app (the step "Test the app" on GitHub), screenshots and traces are in `tests/browser/out/results`, and on GitHub in the artifact `browser-tests-failure`. For a deliberate break the reason is in the log, and `node tests/browser/run.mjs --breaks -- --project <name of the break>` runs one of them.
 
 ## How it works
 
@@ -40,7 +41,7 @@ node tests/browser/run.mjs -- -g "EPUB"  # one test; never counts as a green run
 
 | Tests |
 |---|
-| Back returns to the card a book was opened from; arrow keys do nothing on a phone; a book that is not downloaded is streamed and can be downloaded |
+| Back returns to the card a book was opened from; arrow keys do nothing on a phone; a book that is not downloaded offers Stream and Download |
 | The remote works when the native TV class never arrives |
 | An EPUB opens, shows its text and turns pages with Right and Left, and the volume keys are left alone on a TV; on a phone the volume keys turn the pages; a tap on a web link in it opens that address, and a script in it opens nothing |
 | Fast scrolling, on each of books, series, collections and playlists: a held button, bursts of presses, Enter right after a scroll, one row per key event and none after release, a short last row. The held button also on wooden shelves |

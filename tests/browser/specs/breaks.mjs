@@ -25,7 +25,7 @@ export const BREAKS = {
   'nothing-taken-for-a-download': {
     what: 'the empty answer about a downloaded copy counts as a copy',
     edits: [[/\((\w+)=(\w+)\.sent\)(&&\(console\.log\("Library item has local library item also",\1\.id\),\w+\.localLibraryItem=\1\))/, '($1=$2.sent||{})$3']],
-    tests: ['a book that is not downloaded is streamed and can be downloaded'],
+    tests: ['a book that is not downloaded offers Stream and Download'],
     because: /the play button streams the book/
   },
   'layout-setting-ignored': {
