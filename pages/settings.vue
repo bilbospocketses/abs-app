@@ -197,10 +197,11 @@
 <script>
 import { Dialog } from '@capacitor/dialog'
 import jumpLabelMixin from '@/mixins/jumpLabel'
+import readMoreMessage from '@/mixins/readMoreMessage'
 import TvFocusColorPicker from '@/components/ui/TvFocusColorPicker.vue'
 
 export default {
-  mixins: [jumpLabelMixin],
+  mixins: [jumpLabelMixin, readMoreMessage],
   components: {
     TvFocusColorPicker
   },
@@ -583,15 +584,12 @@ export default {
         })
       }
     },
-    async showConfirmMp3IndexSeeking() {
-      const confirmResult = await Dialog.confirm({
+    showConfirmMp3IndexSeeking() {
+      return this.showReadMoreMessage({
         title: this.settingInfo.enableMp3IndexSeeking.name,
         message: this.settingInfo.enableMp3IndexSeeking.message,
-        cancelButtonTitle: 'View More'
+        url: 'https://exoplayer.dev/troubleshooting.html#why-is-seeking-inaccurate-in-some-mp3-files'
       })
-      if (!confirmResult.value) {
-        window.open('https://exoplayer.dev/troubleshooting.html#why-is-seeking-inaccurate-in-some-mp3-files', '_blank')
-      }
     },
     toggleEnableMp3IndexSeeking() {
       this.settings.enableMp3IndexSeeking = !this.settings.enableMp3IndexSeeking

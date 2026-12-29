@@ -38,9 +38,10 @@
 
 <script>
 import { AbsFileSystem } from '@/plugins/capacitor'
-import { Dialog } from '@capacitor/dialog'
+import readMoreMessage from '@/mixins/readMoreMessage'
 
 export default {
+  mixins: [readMoreMessage],
   data() {
     return {
       localFolders: [],
@@ -93,15 +94,12 @@ export default {
         this.$toast.success('Folder permission success')
       }
     },
-    async showLocalFolderMoreInfo() {
-      const confirmResult = await Dialog.confirm({
+    showLocalFolderMoreInfo() {
+      return this.showReadMoreMessage({
         title: this.$strings.HeaderLocalFolders,
         message: this.$strings.MessageLocalFolderDescription,
-        cancelButtonTitle: 'View More'
+        url: 'https://www.audiobookshelf.org/guides/android_app_shared_storage'
       })
-      if (!confirmResult.value) {
-        window.open('https://www.audiobookshelf.org/guides/android_app_shared_storage', '_blank')
-      }
     },
     async init() {
       const androidSdkVersion = await this.$getAndroidSDKVersion()
