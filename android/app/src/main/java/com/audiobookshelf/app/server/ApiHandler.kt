@@ -147,7 +147,8 @@ class ApiHandler(var ctx:Context) {
   }
 
   /**
-   * An error has "notReceived" only if the server surely did not act on the request
+   * An error has "notReceived" only if the server surely did not act on the request, and "status" only if the server
+   * answered with an error status. A 401 has none if the login could not be renewed
    * @param serverId The server connection config the request was made for
    */
   private fun makeRequest(request:Request, serverId:String, httpClient:OkHttpClient?, cb: (JSObject) -> Unit) {
@@ -177,6 +178,7 @@ class ApiHandler(var ctx:Context) {
           if (!it.isSuccessful) {
             val jsobj = JSObject()
             if (it.code < 500) jsobj.put("notReceived", true) // from 500 on it can come from a proxy, or after the server has counted it
+            jsobj.put("status", it.code)
             jsobj.put("error", "Unexpected code $response")
             answer(cb, jsobj)
             return
@@ -522,6 +524,7 @@ class ApiHandler(var ctx:Context) {
               AbsLogger.error(tag, "retryOriginalRequest: Retry request failed with status ${it.code} for server ${DeviceManager.serverConnectionConfigString}")
               val errorObj = JSObject()
               if (it.code < 500) errorObj.put("notReceived", true)
+              errorObj.put("status", it.code)
               errorObj.put("error", "Retry request failed with status ${it.code}")
               answer(callback, errorObj)
               return
@@ -703,8 +706,11 @@ class ApiHandler(var ctx:Context) {
     }
   }
 
-  /** Answers with whether the server took the change. */
-  fun updateMediaProgress(libraryItemId:String,episodeId:String?,updatePayload:JSObject, config:ServerConnectionConfig? = null, cb: (Boolean) -> Unit) {
+  /**
+   * [cb] gets: whether the server took the change, and whether it neither took nor refused it, because no whole answer
+   * came or the login could not be renewed
+   */
+  fun updateMediaProgress(libraryItemId:String,episodeId:String?,updatePayload:JSObject, config:ServerConnectionConfig? = null, cb: (Boolean, Boolean) -> Unit) {
     Log.d(tag, "updateMediaProgress $libraryItemId $episodeId $updatePayload")
     val endpoint = if(episodeId.isNullOrEmpty()) "/api/me/progress/$libraryItemId" else "/api/me/progress/$libraryItemId/$episodeId"
     patchRequest(endpoint,updatePayload,config) {
@@ -714,30 +720,33 @@ class ApiHandler(var ctx:Context) {
       } else {
         AbsLogger.error(tag, "updateMediaProgress: The server did not take the change of $libraryItemId $episodeId ($error)")
       }
-      cb(error.isNullOrEmpty())
+      cb(error.isNullOrEmpty(), !error.isNullOrEmpty() && !it.has("status"))
     }
   }
 
   private val marksOnTheWay = Collections.synchronizedSet(mutableSetOf<String>())
 
   /**
-   * Sends the finished mark of a downloaded item, which waits on the device until the server has taken it. Answers with
-   * whether the server took it, and with false if the same mark is on its way already.
+   * Sends the finished mark of a downloaded item, which waits on the device until the server has taken it. [cb] gets:
+   * whether the server took it, false if the same mark is on its way already, and the second value of [updateMediaProgress]
    */
-  fun sendFinishedMark(mark:LocalMediaProgress, updatePayload:JSObject, config:ServerConnectionConfig, cb: (Boolean) -> Unit) {
+  fun sendFinishedMark(mark:LocalMediaProgress, updatePayload:JSObject, config:ServerConnectionConfig, cb: (Boolean, Boolean) -> Unit) {
     val key = "${mark.id} ${mark.lastUpdate}"
-    if (!marksOnTheWay.add(key)) return cb(false)
-    updateMediaProgress(mark.libraryItemId ?: "", mark.episodeId, updatePayload, config) { serverTookIt ->
+    if (!marksOnTheWay.add(key)) return cb(false, false)
+    updateMediaProgress(mark.libraryItemId ?: "", mark.episodeId, updatePayload, config) { serverTookIt, noAnswer ->
       try {
         if (serverTookIt) DeviceManager.dbManager.endWaitingOfMark(mark)
       } finally {
         marksOnTheWay.remove(key)
-        cb(serverTookIt)
+        cb(serverTookIt, noAnswer)
       }
     }
   }
 
-  /** Sends the waiting marks one after the other, each with the time when it was set. A refused one stays waiting. */
+  /**
+   * Sends the waiting marks one after the other, each with the time when it was set. A refused one stays waiting. One
+   * without an answer ends the sending, because the start of the app would wait as long for each of the others
+   */
   private fun sendWaitingMarks(marks:List<LocalMediaProgress>, serverProgress:List<MediaProgress>, config:ServerConnectionConfig, cb: () -> Unit) {
     val mark = marks.firstOrNull() ?: return cb()
     val sendOthers = { sendWaitingMarks(marks.drop(1), serverProgress, config, cb) }
@@ -753,11 +762,14 @@ class ApiHandler(var ctx:Context) {
       false
     }
     if (!isWaiting) return sendOthers()
+    // Another user can have signed in with this entry while the others were sent
+    if (config.userId != mark.serverUserId) return cb()
 
     val updatePayload = JSObject()
     updatePayload.put("isFinished", mark.isFinished)
     updatePayload.put("lastUpdate", mark.lastUpdate)
-    sendFinishedMark(mark, updatePayload, config) { sendOthers() }
+    if (mark.isFinished) mark.finishedAt?.let { updatePayload.put("finishedAt", it) } // else the server takes its own time
+    sendFinishedMark(mark, updatePayload, config) { _, noAnswer -> if (noAnswer) cb() else sendOthers() }
   }
 
   fun getMediaProgress(libraryItemId:String, episodeId:String?, serverConnectionConfig:ServerConnectionConfig?, cb: (MediaProgress?) -> Unit) {

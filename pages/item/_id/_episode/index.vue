@@ -74,7 +74,7 @@ export default {
       libraryItem = await app.$db.getLocalLibraryItem(libraryItemId)
       console.log('Got lli', libraryItemId)
     } else if (store.state.user.serverConnectionConfig) {
-      libraryItem = await app.$nativeHttp.get(`/api/items/${libraryItemId}?expanded=1`).catch((error) => {
+      libraryItem = await app.$nativeHttp.get(`/api/items/${libraryItemId}?expanded=1`, { connectTimeout: 5000 }).catch((error) => {
         console.error('Failed', error)
         return false
       })

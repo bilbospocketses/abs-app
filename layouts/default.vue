@@ -43,7 +43,7 @@ export default {
         if (newVal) {
           console.log(`[default] network connected changed ${oldVal} -> ${newVal}`)
           if (!this.user) {
-            this.attemptConnection()
+            this.attemptConnection().then(() => this.syncLocalSessions(false))
           } else if (!this.currentLibraryId) {
             this.initLibraries()
           } else {

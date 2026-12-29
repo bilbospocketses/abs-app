@@ -495,7 +495,7 @@ class AbsDatabase : Plugin() {
     if (isLinked && connection != null && connection.id == localMediaProgress.serverConnectionConfigId && !areDifferentUsers(localMediaProgress.serverUserId, connection.userId)) {
       val updatePayload = JSObject()
       updatePayload.put("isFinished", isFinished)
-      apiHandler.sendFinishedMark(localMediaProgress, updatePayload, connection) { serverTookIt ->
+      apiHandler.sendFinishedMark(localMediaProgress, updatePayload, connection) { serverTookIt, _ ->
         Log.d(tag, "updateLocalMediaProgressFinished: Updated media progress isFinished on server: $serverTookIt")
         val jsobj = JSObject()
         jsobj.put("local", true)
