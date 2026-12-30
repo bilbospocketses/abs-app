@@ -89,7 +89,7 @@ repositories {
 
 configurations.configureEach {
   resolutionStrategy {
-    force("com.google.android.gms:play-services-base:18.0.1")
+    force("com.google.android.gms:play-services-base:18.11.1")
     force("androidx.appcompat:appcompat:$androidxAppCompatVersion")
     force("androidx.core:core-ktx:$androidx_core_ktx_version")
     force("androidx.media:media:$androidx_media_version")
@@ -104,7 +104,7 @@ dependencies {
   implementation "androidx.appcompat:appcompat:$androidxAppCompatVersion"
   implementation project(':capacitor-android')
 
-  implementation 'androidx.constraintlayout:constraintlayout:2.2.1'
+  implementation 'androidx.constraintlayout:constraintlayout:2.2.2'
   implementation "androidx.coordinatorlayout:coordinatorlayout:$androidxCoordinatorLayoutVersion"
 
   implementation project(':capacitor-cordova-android-plugins')
@@ -144,7 +144,7 @@ dependencies {
   implementation 'com.squareup.okhttp3:okhttp:4.9.2'
 
   // Jackson for JSON
-  implementation 'com.fasterxml.jackson.module:jackson-module-kotlin:2.12.2'
+  implementation 'com.fasterxml.jackson.module:jackson-module-kotlin:2.23.1'
 }
 
 apply from: 'capacitor.build.gradle'
