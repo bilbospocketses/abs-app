@@ -14,7 +14,11 @@
 #
 # Every ecosystem targets android-tv-dpad-navigation explicitly so version
 # updates are unambiguous; security updates follow the default branch to the
-# same place. Cadence: weekly Monday 08:00 ET, capped at 5 open PRs/ecosystem.
+# same place.
+#
+# Routine version updates are OFF: open-pull-requests-limit is 0 for every ecosystem.
+# Dependency versions follow upstream, so that this fork stays close to it. Security
+# updates have a limit of their own and are not affected by this setting.
 #
 # Auto-merge: .github/workflows/dependabot-auto-merge.yml merges a PR on green CI when
 # every bump in it is a patch, or a minor of a 1.x or later version. Everything else,
@@ -31,7 +35,7 @@ updates:
       day: "monday"
       time: "08:00"
       timezone: "America/New_York"
-    open-pull-requests-limit: 5
+    open-pull-requests-limit: 0
     labels:
       - "dependencies"
       - "ecosystem/npm"
@@ -71,7 +75,7 @@ updates:
       day: "monday"
       time: "08:00"
       timezone: "America/New_York"
-    open-pull-requests-limit: 5
+    open-pull-requests-limit: 0
     labels:
       - "dependencies"
       - "ecosystem/gradle"
@@ -97,7 +101,7 @@ updates:
       day: "monday"
       time: "08:00"
       timezone: "America/New_York"
-    open-pull-requests-limit: 5
+    open-pull-requests-limit: 0
     labels:
       - "dependencies"
       - "ecosystem/github-actions"
