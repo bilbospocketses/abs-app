@@ -14,7 +14,7 @@ jobs:
 
     steps:
       - name: Check issue headings
-        uses: actions/github-script@v6
+        uses: actions/github-script@v9
         with:
           script: |
             const issueBody = context.payload.issue.body || "";

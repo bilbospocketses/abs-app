@@ -12,11 +12,11 @@ jobs:
     steps:
     # Check out the repository
     - name: Checkout repository
-      uses: actions/checkout@v4
+      uses: actions/checkout@v7
 
     # Set up node to run the javascript
     - name: Set up node
-      uses: actions/setup-node@v4
+      uses: actions/setup-node@v7
       with:
         node-version: '20'
 

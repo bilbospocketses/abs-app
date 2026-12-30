@@ -15,15 +15,15 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: checkout sources
-        uses: actions/checkout@v3
+        uses: actions/checkout@v7
 
       - name: use Node.js 20.x
-        uses: actions/setup-node@v3
+        uses: actions/setup-node@v7
         with:
           node-version: 20
 
       - name: Set up Java
-        uses: actions/setup-java@v2
+        uses: actions/setup-java@v6
         with:
           distribution: 'temurin'
           java-version: 21
@@ -65,7 +65,7 @@ jobs:
           mv -v "$src" "android/app/build/outputs/apk/debug/audiobookshelf-${build}.apk"
 
       - name: upload app
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: audiobookshelf-apk
           path: android/app/build/outputs/apk/debug/*.apk

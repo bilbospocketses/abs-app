@@ -81,7 +81,7 @@ jobs:
         # actions/attest-build-provenance@v2 pinned to commit SHA.
         # Generates a SLSA-v1.0 attestation bundle (.intoto.jsonl) and registers
         # it with the GitHub Attestation API + Sigstore transparency log.
-        uses: actions/attest-build-provenance@e8998f949152b193b063cb0ec769d69d929409be
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8
         id: attest
         with:
           subject-path: ${{ steps.apk.outputs.path }}
@@ -90,7 +90,7 @@ jobs:
         # softprops/action-gh-release@v2 pinned to commit SHA. Adds the
         # attestation bundle file as a release asset alongside the APK so
         # offline verifiers can grab both from the same release page.
-        uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65
+        uses: softprops/action-gh-release@4b16ca36ffa01f3b44351ceb81325d21f48602d5
         with:
           tag_name: ${{ steps.tag.outputs.tag }}
           files: ${{ steps.attest.outputs.bundle-path }}
