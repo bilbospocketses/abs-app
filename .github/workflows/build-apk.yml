@@ -15,7 +15,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: checkout sources
-        uses: actions/checkout@v3
+        uses: actions/checkout@v7
 
       # Docker images. The cross-repo checker from bilbospocketses/docker-keeps reads the commit under test and fails on
       # an image the code names that docker-images.json does not declare, or a declared one nothing names any more. Steps
@@ -34,12 +34,12 @@ jobs:
         run: rm -rf .docker-keeps
 
       - name: use Node.js 20.x
-        uses: actions/setup-node@v3
+        uses: actions/setup-node@v7
         with:
           node-version: 20
 
       - name: Set up Java
-        uses: actions/setup-java@v2
+        uses: actions/setup-java@v6
         with:
           distribution: 'temurin'
           java-version: 21
@@ -77,7 +77,7 @@ jobs:
 
       # Uploaded before the check, because docs/RELEASING.md needs it when the check is red.
       - name: upload the list of Android libraries
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: release-parts
           path: android/app/build/third-party/release-parts.txt
@@ -101,7 +101,7 @@ jobs:
         run: scripts/release/check-apk-licenses.sh android/app/build/outputs/apk/debug/*.apk
 
       - name: upload app
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: audiobookshelf-apk
           path: android/app/build/outputs/apk/debug/*.apk
