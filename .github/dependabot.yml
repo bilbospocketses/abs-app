@@ -20,9 +20,8 @@
 # Dependency versions follow upstream, so that this fork stays close to it. Security
 # updates have a limit of their own and are not affected by this setting.
 #
-# Auto-merge: .github/workflows/dependabot-auto-merge.yml merges a PR on green CI when
-# every bump in it is a patch, or a minor of a 1.x or later version. Everything else,
-# security updates included, is labeled needs-manual-review and left for a human.
+# No Dependabot PR merges itself: .github/workflows/dependabot-auto-merge.yml labels every
+# one needs-manual-review and leaves it for a person.
 
 version: 2
 updates:
@@ -54,6 +53,9 @@ updates:
         update-types: ["version-update:semver-major"]
       - dependency-name: "@nuxtjs/*"
         update-types: ["version-update:semver-major"]
+      # The EPUB reader is written for the version upstream pins. Without versions or
+      # update-types this also holds back security updates; a newer one comes with upstream.
+      - dependency-name: "epubjs"
     # Batch all minor + patch bumps into ONE weekly PR. @capacitor/* core + plugins
     # must share a version and @nuxtjs/* move together; a split bump ERESOLVEs on
     # the peer mismatch. Grouping keeps them in lockstep. Majors still open
