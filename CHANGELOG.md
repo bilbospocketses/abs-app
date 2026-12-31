@@ -10,13 +10,14 @@ Entries below are quoted from `docs/PR_DESCRIPTION.md` where that file has a per
 
 ### Fixed
 
-- **ci: Dependabot auto-merge runs again** — GitHub now blocks the `pull_request_target` trigger on public repositories by default, so every auto-merge run since 2026-12-11 failed at startup and green Dependabot PRs stayed open. The workflow now uses `pull_request` with the same explicit permissions. (`.github/workflows/dependabot-auto-merge.yml`)
-- **ci: auto-merge holds 0.x minor bumps for review** — `epubjs` 0.3 to 0.4 counted as a minor bump and merged on a green build although it broke the EPUB reader. A Dependabot PR now merges itself only when every package in it is a known patch bump, or a known minor bump of a 1.x or later version. Every new commit on a PR calls off an earlier decision to merge and is judged again; when a person pushes to the PR, reopens it or re-runs the check, merging that commit is left to a person. (`.github/workflows/dependabot-auto-merge.yml`)
+- **fix(reader): EPUB books open again** — a dependency update had moved `epubjs` to 0.4.2, which the reader cannot use. It is back at 0.3.88, the version upstream uses and v1.0.11 shipped with. (`package.json`, `package-lock.json`)
 - **ci: every PR gets the required build check** — a PR that touched only `ios/` or `readme.md` skipped the build, so the required check never reported and the merge stayed blocked. (`.github/workflows/build-apk.yml`)
 - **ci: the release tag is no longer pasted into a shell script** — it now reaches the attestation workflow as an environment variable. (`.github/workflows/attest-release-apk.yml`)
 
 ### Changed
 
+- **deps: the same library versions as upstream** — `package.json` and `package-lock.json` are upstream's own again, instead of carrying updates that upstream does not have. Capacitor goes from 7.6.9 back to 7.2.0. (`package.json`, `package-lock.json`)
+- **ci: Dependabot no longer updates or merges by itself** — routine updates are off, because library versions follow upstream. Security updates still open a pull request, except those for `epubjs` itself, and a person decides on each. (`.github/dependabot.yml`, `.github/workflows/dependabot-auto-merge.yml`)
 - **docs: open the whole upstream series instead of gating it in waves** — `docs/PR_DECOMPOSITION_PLAN.md` no longer describes the three sequential waves it was originally planned around. PRs 1-4 opened 2026-06-06 and sat 11 weeks with zero maintainer engagement, so the pacing bought nothing and kept the remaining six PRs invisible. The wave-structure section is replaced by a submission structure describing the series as fully open, with the 1/2/3 layering reframed as a merge-order dependency graph rather than a gate; the table's `Wave` column became `Layer`; the shared-file rebase pairs, the PR5/PR6 stack, and the two companion PRs are documented; the effort estimate became a status table; and a private local filesystem path was dropped from the reference list. (fork PR #66)
 - **docs: mark `docs/PR_DESCRIPTION.md` as a superseded historical draft** — it holds pre-submission draft copy under the retired 9-PR numbering and wave structure. All twelve PR descriptions are now live upstream, so the drafts are no longer the source of truth; a banner points at the live PRs rather than duplicating them into a second file that would drift again.
 
