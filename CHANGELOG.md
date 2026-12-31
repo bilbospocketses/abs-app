@@ -32,6 +32,7 @@ Entries below are quoted from `docs/PR_DESCRIPTION.md` where that file has a per
 
 ### Changed
 
+- **sync: synced with upstream v0.14.3-beta** — brings in upstream's changes from 0.13.0-beta up to 0.14.3-beta.
 - **deps: the same library versions as upstream** — `package.json` and `package-lock.json` are upstream's own again, instead of carrying updates that upstream does not have. Capacitor goes from 7.6.9 back to 7.2.0. (`package.json`, `package-lock.json`)
 - **ci: Dependabot no longer updates or merges by itself** — routine updates are off, because library versions follow upstream. Security updates still open a pull request, except those for `epubjs` itself, and a person decides on each. (`.github/dependabot.yml`, `.github/workflows/dependabot-auto-merge.yml`)
 - **docs: open the whole upstream series instead of gating it in waves** — `docs/PR_DECOMPOSITION_PLAN.md` no longer describes the three sequential waves it was originally planned around. PRs 1-4 opened 2026-06-06 and sat 11 weeks with zero maintainer engagement, so the pacing bought nothing and kept the remaining six PRs invisible. The wave-structure section is replaced by a submission structure describing the series as fully open, with the 1/2/3 layering reframed as a merge-order dependency graph rather than a gate; the table's `Wave` column became `Layer`; the shared-file rebase pairs, the PR5/PR6 stack, and the two companion PRs are documented; the effort estimate became a status table; and a private local filesystem path was dropped from the reference list. (fork PR #66)
