@@ -117,7 +117,7 @@ export function handleGridNav(event, key) {
     // A held Up stops at the first row. Leaving the grid takes a fresh press, so
     // that fast scrolling never runs on into the toolbar and the tab bar.
     if (key === 'ArrowUp' && isInFirstShelfRow()) {
-      if (event.repeat) return true
+      if (tvContext.isKeyRepeat) return true
       // The bars are only a target when the page is at its top, and after quick
       // presses it is still on its way there. Finish that scroll first.
       const container = findPageScrollContainer()

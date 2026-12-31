@@ -40,10 +40,22 @@ export function repeatsWhileHeld(el) {
   return !!el && el === tvContext.enterTarget && (isTextField(el) || isStepControl(el))
 }
 
+// A held key sends keydown again and again. Android's WebView does not mark these repeats:
+// there event.repeat is always false. So a key that has not come up yet repeats as well.
+export function noteKeyDown(event) {
+  tvContext.isKeyRepeat = event.repeat || event.key === tvContext.downKey
+  tvContext.downKey = event.key
+}
+
+// Also when the window loses the focus: then the key comes up somewhere else.
+export function noteKeyUp(event) {
+  if (event.type === 'blur' || event.key === tvContext.downKey) tvContext.downKey = null
+}
+
 export function noteKeyPress(event) {
   // A held Enter keeps repeating after the press that opened a page or a modal.
   // Those repeats are not the user moving on.
-  if (event.key === 'Enter' && event.repeat) return
+  if (event.key === 'Enter' && tvContext.isKeyRepeat) return
   tvContext.keyPressCount++
   if (event.key === 'Enter') {
     tvContext.arrowsSinceAction = 0

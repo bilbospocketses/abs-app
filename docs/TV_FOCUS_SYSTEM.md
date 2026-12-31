@@ -24,14 +24,15 @@ All TV behavior is gated behind the `android-tv` CSS class on `<html>` (injected
 
 The rects are read before any computed style (`getFocusableRects()` in `visibility.js`): on a long page nearly everything is off screen, and the rect rules those elements out without a style read. All lookups made during one key press share one scan (`runWithPageScan()` in `spatialNav.js`). Lookups made from timers scan afresh.
 
-### Two key listeners
+### The key listeners
 
-- `handleKeyDownCapture` runs in the capture phase, before any element's own key handler. With the fullscreen player open and focus outside it, it swallows arrows and Enter and puts focus on the player's `.play-btn`, so the covered page never reacts. While a modal or the drawer is opening and focus is still behind it, Enter does nothing and an arrow goes into it. It drops the repeats of a held Enter (see below), and it counts key presses (see *Who has the focus* below). While an ebook is open (`showReader`) it does nothing at all.
+- `handleKeyDownCapture` runs in the capture phase, before any element's own key handler. With the fullscreen player open and focus outside it, it swallows arrows and Enter and puts focus on the player's `.play-btn`, so the covered page never reacts. While a modal or the drawer is opening and focus is still behind it, Enter does nothing and an arrow goes into it. It drops the repeats of a held Enter (see below), and it counts key presses (see *Who has the focus* below). While an ebook is open (`showReader`) it only notes which key is down.
 - `handleKeyDown` runs in the bubble phase and does the navigation. In a text field Left/Right (the caret) and Enter (submit, keyboard) are left to the browser. On a page, but not in an overlay, Left/Right do nothing with the caret at the edge of the text (`leaveArrowToCaret()` in `userActivity.js`), because there the browser would move the focus. Up/Down leave the field. In an overlay Enter becomes a click, unless the element's own Enter handler has already handled the event (`event.defaultPrevented`).
+- `noteKeyUp` (`userActivity.js`) runs on `keyup` and when the window loses the focus (`blur`). It ends a hold (see below).
 
 ### A held Enter
 
-A held button on a remote sends the key again and again. One press is one action, so every repeated Enter (`event.repeat`) is dropped, with two exceptions: text fields, and the controls that `isStepControl()` (`selectors.js`) knows, which are plus and minus in a window and the jump and chapter buttons of the player. Repeats count only while focus is still where Enter went down (`repeatsWhileHeld()` in `userActivity.js`), so a held OK never presses a control that the ring has just moved to.
+A held button on a remote sends the key again and again. One press is one action, so every repeated Enter is dropped (`tvContext.isKeyRepeat`: a keydown of a key that has not come up yet, because Android's WebView never sets `event.repeat`), with two exceptions: text fields, and the controls that `isStepControl()` (`selectors.js`) knows, which are plus and minus in a window and the jump and chapter buttons of the player. Repeats count only while focus is still where Enter went down (`repeatsWhileHeld()` in `userActivity.js`), so a held OK never presses a control that the ring has just moved to.
 
 ### Who has the focus: checkpoints
 
