@@ -15,8 +15,8 @@ export function handleLogsContainer(event, key, activeEl, logsContainer) {
   const focusOnHeader = activeEl && activeEl !== document.body && logsPage?.contains(activeEl) && !logsContainer.contains(activeEl)
   const focusInAppbar = activeEl && activeEl !== document.body && activeEl.closest('#appbar')
 
-  // Left/Right on header: use generic horizontal nav — fall through
-  if (focusOnHeader && (key === 'ArrowLeft' || key === 'ArrowRight')) {
+  // Left/Right on header or appbar: use generic horizontal nav — fall through
+  if ((focusOnHeader || focusInAppbar) && (key === 'ArrowLeft' || key === 'ArrowRight')) {
     return false
   }
   // Left/Right elsewhere: ignore

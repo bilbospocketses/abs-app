@@ -11,6 +11,22 @@ Entries below are quoted from `docs/PR_DESCRIPTION.md` where that file has a per
 ### Fixed
 
 - **fix(reader): EPUB books open again** — a dependency update had moved `epubjs` to 0.4.2, which the reader cannot use. It is back at 0.3.88, the version upstream uses and v1.0.11 shipped with. (`package.json`, `package-lock.json`)
+- **fix(tv): the TV controls no longer stay off after some starts of the app** — on some starts no focus ring appeared until you started the app again. The app now also asks the device whether it is a TV. Thanks to kynrek, who found and fixed this. (`plugins/tv/index.js`)
+- **fix(tv): the focus stays in the fullscreen player** — for example after you set a sleep timer. (`plugins/tv/`)
+- **fix(tv): the app no longer takes the focus away while you type or move** — by search results, a slow Library or an author the server adds. (`plugins/tv/`)
+- **fix(tv): the focus comes back when playback does not start, and to Connect after a slow start.** (`plugins/tv/listeners.js`)
+- **fix(tv): leaving a page that is still loading no longer disturbs the next page.** (`plugins/tv/focusMemory.js`)
+- **fix(tv): Down goes from the tabs to the toolbar and then to the first row** — it used to jump to the second row. (`plugins/tv/spatialNav.js`)
+- **fix(tv): Back returns to the same book after you change the sort or filter.** (`plugins/tv/focusMemory.js`)
+- **fix(tv): fast scrolling up works like fast scrolling down** — in the Library, Series, Collections and Playlists every step is one row, the ring keeps its column and stops when you let go. Holding Up stops at the first row; press Up again for the toolbar. The books on an author's own page keep the column too. (`plugins/tv/`, `pages/author/_id.vue`)
+- **fix(tv): Up from a short last row, and Down after a new library, sort or filter, go straight.** (`plugins/tv/spatialNav.js`)
+- **fix(tv): one press of OK does one thing** — holding it no longer switches a setting back and forth, and picking a library no longer runs twice. Plus and minus, and the jumps of the player, still go on while you hold OK. (`plugins/tv/`)
+- **fix(tv): text fields get their own keys** — Left and Right move the cursor, and Enter submits a form in a window. (`plugins/tv/`)
+- **fix(tv): closing a window goes straight back to the button that opened it, and quick presses count** — also while a window, a tab or the side menu is just opening or closing. (`plugins/tv/listeners.js`)
+- **fix(tv): the top bar works on the Logs and Stats pages.** (`plugins/tv/pageHandlers/`)
+- **fix(tv): Down from the first episode of a podcast shows its Play button.** (`plugins/tv/pageHandlers/episodeRow.js`)
+- **fix(tv): the focus ring can be seen in the light theme** — a thin dark line now runs beside it. (`tv-focus.css`, `TvFocusColorPicker.vue`)
+- **perf(tv): faster key response on long pages.** (`plugins/tv/visibility.js`, `spatialNav.js`)
 - **ci: every PR gets the required build check** — a PR that touched only `ios/` or `readme.md` skipped the build, so the required check never reported and the merge stayed blocked. (`.github/workflows/build-apk.yml`)
 - **ci: the release tag is no longer pasted into a shell script** — it now reaches the attestation workflow as an environment variable. (`.github/workflows/attest-release-apk.yml`)
 

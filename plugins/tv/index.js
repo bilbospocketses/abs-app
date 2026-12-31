@@ -14,7 +14,10 @@
 import { tvContext } from './context.js'
 import { findPageScrollContainer } from './scrollHelpers.js'
 import { getActiveOverlay, handleOverlayNavigation } from './overlayFocus.js'
-import { focusFirstContentElement } from './focusEntry.js'
+import { focusFirstContentOnLoad, focusFullscreenPlayer } from './focusEntry.js'
+import { findFullscreenPlayer } from './selectors.js'
+import { runWithPageScan } from './spatialNav.js'
+import { isFocusLost, isTextField, leaveArrowToCaret, noteKeyDown, noteKeyPress, noteKeyUp, repeatsWhileHeld } from './userActivity.js'
 
 import { handlePlayerNav } from './pageHandlers/playerNav.js'
 import { handleEpisodeRow } from './pageHandlers/episodeRow.js'
@@ -22,49 +25,79 @@ import { handleLogsContainer } from './pageHandlers/logsContainer.js'
 import { handleNavBarEscape } from './pageHandlers/navBarEscape.js'
 import { handleStatsPage } from './pageHandlers/statsPage.js'
 import { handleItemPage } from './pageHandlers/itemPage.js'
-import { handleAuthorPage } from './pageHandlers/authorPage.js'
 import { handleGridNav } from './pageHandlers/gridNav.js'
 
 import { registerAllTvListeners } from './listeners.js'
+import { AbsDatabase } from '../capacitor/AbsDatabase'
 
 // All shared mutable state lives on tvContext.
 // See plugins/tv/context.js for the full schema.
 
-// ── Event handler ──
+// ── Event handlers ──
+
+const navigationKeys = ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Enter']
+
+// Runs in the capture phase, before any element's own key handler, so that a
+// page hidden behind a modal, the drawer or the fullscreen player never reacts, and
+// a held Enter never acts twice.
+function handleKeyDownCapture(event) {
+  noteKeyDown(event)
+
+  // An open ebook covers the page, and no key is taken away from it
+  if (tvContext.store.state.showReader) return
+
+  // One press of Enter is one action, however long it is held
+  if (event.key === 'Enter' && tvContext.isKeyRepeat && !repeatsWhileHeld(document.activeElement)) {
+    event.preventDefault()
+    event.stopPropagation()
+    return
+  }
+
+  // A modal or the drawer has just opened and focus is still on something behind it
+  const overlay = getActiveOverlay()
+  if (event.key === 'Enter' && overlay && !overlay.contains(document.activeElement)) {
+    event.preventDefault()
+    event.stopPropagation()
+    return
+  }
+
+  noteKeyPress(event)
+
+  // Focus was left behind the fullscreen player: bring it back instead of moving it
+  const player = findFullscreenPlayer()
+  if (player && navigationKeys.includes(event.key) && !player.contains(document.activeElement) && !overlay) {
+    event.preventDefault()
+    event.stopPropagation()
+    focusFullscreenPlayer(player)
+  }
+}
 
 function handleKeyDown(event) {
+  runWithPageScan(() => dispatchKey(event))
+}
+
+function dispatchKey(event) {
   const key = event.key
+  // A window has just closed, and its opener gets the focus back a moment later: an arrow
+  // starts from there. The opener stays in the list, the overlay watcher takes it out.
+  const opener = tvContext.focusHistory[tvContext.focusHistory.length - 1]
+  if (opener && key?.startsWith('Arrow') && isFocusLost() && !getActiveOverlay()) opener.focus({ preventScroll: true })
   const activeEl = document.activeElement
 
   // Modal/drawer is open — trap focus within it + handle Escape/back close
   const overlay = getActiveOverlay()
+
   if (overlay) {
-    if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Enter'].includes(key)) {
+    if (navigationKeys.includes(key)) {
       handleOverlayNavigation(event, overlay)
     }
-    // Close the overlay on Escape/GoBack/Back, then refocus first card
+    // Close the overlay on Escape/GoBack/Back. Its watcher (listeners.js) goes back to
+    // what had focus before.
     if (key === 'Escape' || key === 'GoBack' || event.keyCode === 4) {
       event.preventDefault()
       event.stopImmediatePropagation()
-      const refocusAfterClose = () => setTimeout(() => focusFirstContentElement(), 300)
-      // Close side drawer
-      if (tvContext.store?.state?.showSideDrawer) {
-        tvContext.store.commit('setShowSideDrawer', false)
-        refocusAfterClose()
-        return
-      }
-      // Close any open modal via the event bus (Modal.vue listens for this)
-      if (document.documentElement.classList.contains('modal-open')) {
-        tvContext.store?.app?.$eventBus?.$emit('close-modal')
-        refocusAfterClose()
-        return
-      }
-      // Close library modal (uses Vuex directly, not the modal base)
-      if (tvContext.store?.state?.libraries?.showModal) {
-        tvContext.store.commit('libraries/setShowModal', false)
-        refocusAfterClose()
-        return
-      }
+      if (tvContext.store.state.showSideDrawer) tvContext.store.commit('setShowSideDrawer', false)
+      else tvContext.store.app.$eventBus.$emit('close-modal') // Modal.vue listens for this
     }
     return
   }
@@ -72,6 +105,9 @@ function handleKeyDown(event) {
   // Audio player navigation + close
   const streamContainer = document.getElementById('streamContainer')
   if (streamContainer && handlePlayerNav(event, key, activeEl, streamContainer)) return
+
+  // The text caret moves, not the focus. Up/Down leave the field.
+  if ((key === 'ArrowLeft' || key === 'ArrowRight') && isTextField(activeEl)) return leaveArrowToCaret(event, activeEl)
 
   // Episode row (podcast)
   const episodeRow = activeEl?.closest?.('.border-b')
@@ -96,12 +132,6 @@ function handleKeyDown(event) {
   const itemPage = findPageScrollContainer()
   if (itemPage && handleItemPage(event, key, activeEl, itemPage)) return
 
-  // Author bio page
-  const authorWrapper = document.getElementById('author-page-wrapper')
-  if (authorWrapper && (key === 'ArrowDown' || key === 'ArrowUp')) {
-    if (handleAuthorPage(event, key, activeEl, authorWrapper)) return
-  }
-
   // Generic grid navigation (terminal handler)
   handleGridNav(event, key)
 }
@@ -119,29 +149,51 @@ export default function ({ store }) {
     if (!document.documentElement.classList.contains('android-tv')) return
 
     initialized = true
+    document.addEventListener('keydown', handleKeyDownCapture, true)
+    document.addEventListener('keyup', noteKeyUp, true)
+    window.addEventListener('blur', noteKeyUp)
     document.addEventListener('keydown', handleKeyDown)
 
     // Poll for the first book card
-    let attempts = 0
-    const pollForCards = setInterval(() => {
-      attempts++
-      if (focusFirstContentElement() || attempts > 30) {
-        clearInterval(pollForCards)
-      }
-    }, 500)
+    focusFirstContentOnLoad()
 
     registerAllTvListeners(store)
   }
 
   checkAndInit()
-  // Fallback for the CSS-injection race (I2): if the native android-tv class
-  // lands after this plugin first runs, keep re-checking for up to ~5s.
-  // checkAndInit no-ops once initialized, so this is idempotent.
+  // If the native android-tv class lands after this plugin first runs, keep
+  // re-checking for up to ~5s. It may never land; the device data below covers
+  // that. checkAndInit no-ops once initialized, so this is idempotent.
   if (!initialized) {
     let initAttempts = 0
     const initPoll = setInterval(() => {
       checkAndInit()
       if (initialized || ++initAttempts >= 50) clearInterval(initPoll)
     }, 100)
+  }
+
+  // Authoritative path: the native class injection is timing-dependent
+  // (evaluateJavascript can run against the pre-navigation document, so on
+  // some cold starts the class never reaches the real page and TV mode stayed
+  // off for the whole session: no focus ring, D-pad stuck in the nav tabs).
+  // Device data comes over the Capacitor bridge and does not depend on that
+  // timing, so when it says this is a TV, set the class ourselves and init.
+  const enableTv = () => {
+    document.documentElement.classList.add('android-tv')
+    checkAndInit()
+  }
+  store.watch(
+    (state) => state.isAndroidTv,
+    (isTv) => {
+      if (isTv) enableTv()
+    },
+    { immediate: true }
+  )
+  if (!initialized) {
+    AbsDatabase.getDeviceData()
+      .then((deviceData) => {
+        if (deviceData?.isAndroidTv) enableTv()
+      })
+      .catch(() => {})
   }
 }
