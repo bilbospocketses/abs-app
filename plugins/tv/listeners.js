@@ -404,15 +404,25 @@ function registerOverlayWatchers(store) {
   let topModal = null
   let modalWasOpen = false
   let modalDebounceTimer = null
+  // First modal opening — save focus immediately. The flag is the earliest sign of it:
+  // LibrariesModal focuses its first line before the observer runs.
+  const noteModalOpen = () => {
+    if (!modalWasOpen) saveFocusBeforeOverlay()
+    modalWasOpen = true
+  }
+  store.watch(
+    (state) => state.globals.isModalOpen,
+    (isOpen) => {
+      if (isOpen) noteModalOpen()
+    }
+  )
   new MutationObserver(() => {
     const modal = findTopModal()
     if (modal === topModal) return
     topModal = modal
     clearTimeout(modalDebounceTimer)
     if (modal) {
-      // First modal opening — save focus immediately
-      if (!modalWasOpen) saveFocusBeforeOverlay()
-      modalWasOpen = true
+      noteModalOpen()
       enterOverlay(focusOpenModal, 350)
     } else {
       // Modal closed — wait a beat to see if another opens immediately

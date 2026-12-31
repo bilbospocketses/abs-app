@@ -25,6 +25,14 @@ export function isTextField(el) {
   return el.tagName === 'INPUT' && !nonTextInputTypes.includes(el.type)
 }
 
+// Left/Right in a text field: the browser moves the caret. With the caret at the edge of
+// the text it would move the focus instead, to anything clickable nearby, so there the
+// key does nothing. Number and time fields don't report a caret (null).
+export function leaveArrowToCaret(event, field) {
+  const edge = event.key === 'ArrowLeft' ? 0 : field.value.length
+  if (field.selectionStart === edge && field.selectionEnd === edge) event.preventDefault()
+}
+
 // Whether the repeats of a held Enter count: in a text field, and on a control that goes
 // step by step. Only while focus is still where Enter went down: a control that the ring
 // has moved to since was not pressed.

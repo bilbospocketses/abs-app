@@ -17,7 +17,7 @@ import { getActiveOverlay, handleOverlayNavigation } from './overlayFocus.js'
 import { focusFirstContentOnLoad, focusFullscreenPlayer } from './focusEntry.js'
 import { findFullscreenPlayer } from './selectors.js'
 import { runWithPageScan } from './spatialNav.js'
-import { isFocusLost, isTextField, noteKeyPress, repeatsWhileHeld } from './userActivity.js'
+import { isFocusLost, isTextField, leaveArrowToCaret, noteKeyPress, repeatsWhileHeld } from './userActivity.js'
 
 import { handlePlayerNav } from './pageHandlers/playerNav.js'
 import { handleEpisodeRow } from './pageHandlers/episodeRow.js'
@@ -105,7 +105,7 @@ function dispatchKey(event) {
   if (streamContainer && handlePlayerNav(event, key, activeEl, streamContainer)) return
 
   // The text caret moves, not the focus. Up/Down leave the field.
-  if ((key === 'ArrowLeft' || key === 'ArrowRight') && isTextField(activeEl)) return
+  if ((key === 'ArrowLeft' || key === 'ArrowRight') && isTextField(activeEl)) return leaveArrowToCaret(event, activeEl)
 
   // Episode row (podcast)
   const episodeRow = activeEl?.closest?.('.border-b')

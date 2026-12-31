@@ -27,7 +27,7 @@ The rects are read before any computed style (`getFocusableRects()` in `visibili
 ### Two key listeners
 
 - `handleKeyDownCapture` runs in the capture phase, before any element's own key handler. With the fullscreen player open and focus outside it, it swallows arrows and Enter and puts focus on the player's `.play-btn`, so the covered page never reacts. While a modal or the drawer is opening and focus is still behind it, Enter does nothing and an arrow goes into it. It drops the repeats of a held Enter (see below), and it counts key presses (see *Who has the focus* below). While an ebook is open (`showReader`) it does nothing at all.
-- `handleKeyDown` runs in the bubble phase and does the navigation. In a text field Left/Right (the caret) and Enter (submit, keyboard) are left to the browser. Up/Down leave the field. In an overlay Enter becomes a click, unless the element's own Enter handler has already handled the event (`event.defaultPrevented`).
+- `handleKeyDown` runs in the bubble phase and does the navigation. In a text field Left/Right (the caret) and Enter (submit, keyboard) are left to the browser. On a page, but not in an overlay, Left/Right do nothing with the caret at the edge of the text (`leaveArrowToCaret()` in `userActivity.js`), because there the browser would move the focus. Up/Down leave the field. In an overlay Enter becomes a click, unless the element's own Enter handler has already handled the event (`event.defaultPrevented`).
 
 ### A held Enter
 
@@ -184,7 +184,7 @@ The side drawer only slides out of view when it closes. It gives up the focus at
 
 When one modal closes and another opens in quick succession (e.g., ellipsis → More Info), a debounce timer prevents the focus history from being corrupted. The original pre-modal element is preserved.
 
-`Modal.vue` and `FullscreenModal.vue` move themselves to the end of `<body>` while they are open, so **the modal on top** is the last `.modal` there (`findTopModal()` in `selectors.js`). A `MutationObserver` on `<body>` in `listeners.js` sees every change of it. Do not use the store flag `isModalOpen` or the `modal-open` class for this: when one modal opens in the same tick in which another closes, both can say that none is open. (The Back handler in `init.client.js` uses the flag, so in that case Back leaves the page.)
+`Modal.vue` and `FullscreenModal.vue` move themselves to the end of `<body>` while they are open, so **the modal on top** is the last `.modal` there (`findTopModal()` in `selectors.js`). A `MutationObserver` on `<body>` in `listeners.js` sees every change of it. Do not use the store flag `isModalOpen` or the `modal-open` class for this: when one modal opens in the same tick in which another closes, both can say that none is open. (The Back handler in `init.client.js` uses the flag, so in that case Back leaves the page.) The flag has one use in `listeners.js`: it is the earliest sign that a modal opens, so the focus is saved then. `LibrariesModal.vue` focuses its first line before the observer runs.
 
 ### Focus-out Recovery
 
