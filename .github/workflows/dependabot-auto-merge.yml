@@ -26,7 +26,6 @@ jobs:
     runs-on: ubuntu-latest
     if: ${{ github.event.pull_request.user.login == 'dependabot[bot]' }}
     env:
-      ACTOR: ${{ github.actor }}
       PR_URL: ${{ github.event.pull_request.html_url }}
       HEAD_SHA: ${{ github.event.pull_request.head.sha }}
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -42,10 +41,6 @@ jobs:
           fi
           if jq -e '.autoMergeRequest != null' <<< "$pr" > /dev/null; then
             gh pr merge --disable-auto "$PR_URL"
-          fi
-          if [ "$ACTOR" != "dependabot[bot]" ]; then
-            echo "Started by $ACTOR -- merging is up to them."
-            exit 0
           fi
           # Runs again on every push to the PR; comment only the first time.
           if jq -e 'any(.labels[]; .name == "needs-manual-review")' <<< "$pr" > /dev/null; then
