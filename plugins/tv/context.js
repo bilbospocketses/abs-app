@@ -97,6 +97,11 @@ export const tvContext = {
   // page. Content that arrives late only takes focus while this is 0.
   arrowsSinceAction: 0,
 
+  // The key that is down right now, and whether the key event being handled is a repeat
+  // of a held key (noteKeyDown and noteKeyUp in userActivity.js).
+  downKey: null,
+  isKeyRepeat: false,
+
   // The element that had focus when Enter went down. The repeats of a held Enter
   // only count while focus is still there (repeatsWhileHeld in userActivity.js).
   enterTarget: null,

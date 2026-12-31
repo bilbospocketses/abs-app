@@ -17,7 +17,7 @@ import { getActiveOverlay, handleOverlayNavigation } from './overlayFocus.js'
 import { focusFirstContentOnLoad, focusFullscreenPlayer } from './focusEntry.js'
 import { findFullscreenPlayer } from './selectors.js'
 import { runWithPageScan } from './spatialNav.js'
-import { isFocusLost, isTextField, leaveArrowToCaret, noteKeyPress, repeatsWhileHeld } from './userActivity.js'
+import { isFocusLost, isTextField, leaveArrowToCaret, noteKeyDown, noteKeyPress, noteKeyUp, repeatsWhileHeld } from './userActivity.js'
 
 import { handlePlayerNav } from './pageHandlers/playerNav.js'
 import { handleEpisodeRow } from './pageHandlers/episodeRow.js'
@@ -41,11 +41,13 @@ const navigationKeys = ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Ente
 // page hidden behind a modal, the drawer or the fullscreen player never reacts, and
 // a held Enter never acts twice.
 function handleKeyDownCapture(event) {
+  noteKeyDown(event)
+
   // An open ebook covers the page, and no key is taken away from it
   if (tvContext.store.state.showReader) return
 
   // One press of Enter is one action, however long it is held
-  if (event.key === 'Enter' && event.repeat && !repeatsWhileHeld(document.activeElement)) {
+  if (event.key === 'Enter' && tvContext.isKeyRepeat && !repeatsWhileHeld(document.activeElement)) {
     event.preventDefault()
     event.stopPropagation()
     return
@@ -148,6 +150,8 @@ export default function ({ store }) {
 
     initialized = true
     document.addEventListener('keydown', handleKeyDownCapture, true)
+    document.addEventListener('keyup', noteKeyUp, true)
+    window.addEventListener('blur', noteKeyUp)
     document.addEventListener('keydown', handleKeyDown)
 
     // Poll for the first book card

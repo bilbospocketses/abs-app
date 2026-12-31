@@ -31,7 +31,7 @@ The rects are read before any computed style (`getFocusableRects()` in `visibili
 
 ### A held Enter
 
-A held button on a remote sends the key again and again. One press is one action, so every repeated Enter (`event.repeat`) is dropped, with two exceptions: text fields, and the controls that `isStepControl()` (`selectors.js`) knows, which are plus and minus in a window and the jump and chapter buttons of the player. Repeats count only while focus is still where Enter went down (`repeatsWhileHeld()` in `userActivity.js`), so a held OK never presses a control that the ring has just moved to.
+A held button on a remote sends the key again and again. One press is one action, so every repeated Enter is dropped (`tvContext.isKeyRepeat`: a keydown of a key that has not come up yet, because Android's WebView never sets `event.repeat`), with two exceptions: text fields, and the controls that `isStepControl()` (`selectors.js`) knows, which are plus and minus in a window and the jump and chapter buttons of the player. Repeats count only while focus is still where Enter went down (`repeatsWhileHeld()` in `userActivity.js`), so a held OK never presses a control that the ring has just moved to.
 
 ### Who has the focus: checkpoints
 
