@@ -27,7 +27,7 @@ The rects are read before any computed style (`getFocusableRects()` in `visibili
 ### The key listeners
 
 - `handleKeyDownCapture` runs in the capture phase, before any element's own key handler. With the fullscreen player open and focus outside it, it swallows arrows and Enter and puts focus on the player's `.play-btn`, so the covered page never reacts. While a modal or the drawer is opening and focus is still behind it, Enter does nothing and an arrow goes into it. It drops the repeats of a held Enter (see below), and it counts key presses (see *Who has the focus* below). While an ebook is open (`showReader`) it only notes which key is down.
-- `handleKeyDown` runs in the bubble phase and does the navigation. In a text field Left/Right (the caret) and Enter (submit, keyboard) are left to the browser. On a page, but not in an overlay, Left/Right do nothing with the caret at the edge of the text (`leaveArrowToCaret()` in `userActivity.js`), because there the browser would move the focus. Up/Down leave the field. In an overlay Enter becomes a click, unless the element's own Enter handler has already handled the event (`event.defaultPrevented`).
+- `handleKeyDown` runs in the bubble phase and does the navigation. In a text field Left/Right (the caret) and Enter (submit, keyboard) are left to the browser. On a page, but not in an overlay, Left/Right do nothing with the caret at the edge of the text (`leaveArrowToCaret()` in `userActivity.js`), because there the browser would move the focus. Up/Down leave the field. On a page, Enter on a checkbox or on a time in the listening history becomes a click. In an overlay Enter becomes a click, unless the element's own Enter handler has already handled the event (`event.defaultPrevented`).
 - `noteKeyUp` (`userActivity.js`) runs on `keyup` and when the window loses the focus (`blur`). It ends a hold (see below).
 
 ### A held Enter
@@ -60,6 +60,8 @@ TV overlay/target detection uses dedicated `data-*` attributes rather than Tailw
 | `data-tv-overlay="side-drawer"` | side-drawer panel in `components/app/SideDrawer.vue` (bound to `show` — present only while open) | `findVisibleSideDrawer()` → `getActiveOverlay()` (`overlayFocus.js`) + drawer-open watcher (`listeners.js`) |
 | `data-tv-grid` | the wrapping grid of books in `pages/author/_id.vue`; its children are the cards | `findWrappedCard()` → `findWrappedVerticalTarget()` (`spatialNav.js`) |
 | none: `#bookshelf > .flex-wrap > .author-card-wrapper` | the cards of the Authors page (`pages/bookshelf/authors.vue`), which is upstream's and has no hook of its own | `findWrappedCard()`, as above |
+| none: `#bookshelf-wrapper > div > .overflow-y-auto` with a field in it | the form for a new podcast (`pages/bookshelf/add-podcast.vue`), which is upstream's | `findPodcastForm()` → `findPageScrollContainer()` (`scrollHelpers.js`) |
+| none: `input[type="checkbox"]` and `label > div:first-child` | the real checkbox in `components/ui/Checkbox.vue`, and the box drawn for it | `isCheckbox()` → `isStyleVisible()` (`visibility.js`) and the Enter handler (`index.js`); `tv-focus.css` |
 | `data-tv-target="play-button"` | primary Play `<ui-btn>` on item / episode / playlist / collection detail pages | `findPlayButton()` → `focusFirstContentElement()` (`focusEntry.js`) + redirect handler (`listeners.js`) |
 | `data-tv-target="history-time"` | the times in the listening history, set while the page is open by `markHistoryTimes()` (`selectors.js`), not in the Vue page | `isHistoryTime()`, `isFirstHistoryTime()`, `tv-focus.css` |
 
@@ -69,7 +71,7 @@ When adding a new overlay or primary action that TV nav must find, add the docum
 
 ## Focus Ring Color (User-Customizable)
 
-The focus ring color is exposed as the `--tv-focus-color` CSS custom property defined on `:root.android-tv` in `assets/css/tv-focus.css`. All eight focus-ring presentations (border overlays, modal left-accents, drawer accents, generic outlines, settings dropdowns, player controls, etc.) reference `var(--tv-focus-color)` so a single property write retints every surface.
+The focus ring color is exposed as the `--tv-focus-color` CSS custom property defined on `:root.android-tv` in `assets/css/tv-focus.css`. All nine focus-ring presentations (border overlays, modal left-accents, drawer accents, generic outlines, checkboxes, settings dropdowns, player controls, etc.) reference `var(--tv-focus-color)` so a single property write retints every surface.
 
 In the light theme each ring also gets a thin dark line beside it (`box-shadow`, at the end of `tv-focus.css`), because a white or yellow ring cannot be seen on a white page. A new kind of ring needs its own line there. The dark themes have no such line.
 
@@ -169,6 +171,8 @@ The Authors page is a grid page, so `gridNav.js` handles its keys. On an author'
 ### Pages whose scroll container has no id
 
 `findPageScrollContainer()` (`scrollHelpers.js`) knows a page's scroll container by its id. Four pages have none: the listening history (`/media/:id/history`), the running downloads (`/downloading`), a playlist and a collection. There `findContainerByRoute()` takes the element with `overflow-y-auto` directly below `#content`, or one level deeper on the last two. Other pages, such as Downloads, have the same shape and keep what they do, so the route decides. This hangs on the markup of those four pages: if it changes, they no longer scroll. Once the container is known, `handleItemPage()` scrolls them like a book page.
+
+The form for a new podcast (`/bookshelf/add-podcast`) scrolls inside `#bookshelf-wrapper`, which has an id but does not scroll there. `findPodcastForm()` returns the inner element while the form is open. The search results before it are in an element of the same shape, but without a field, and nothing changes for them.
 
 - **The listening history.** A click on a time plays from there, but the times have no `tabindex`. `markHistoryTimes()` gives them one, before every key press and before the first focus, because the page adds lines while it is open. OK clicks the time, and the page does the rest. The ring starts on the newest entry each time the page is opened, so its remembered focus is dropped on leaving. It also goes to the newest entry when the player closes: playing adds a line, so a remembered place would lead to another line or to none.
 - **The running downloads** have nothing to focus. Up/Down scroll the page, and Up at its top goes to the appbar.
@@ -309,7 +313,9 @@ backButton handler:
 
 1. Bounding rect width and height > 0
 2. Element is within the viewport bounds (not off-screen)
-3. `display !== 'none'`, `visibility !== 'hidden'`, `opacity !== '0'`
+3. `display !== 'none'`, `visibility !== 'hidden'`, `opacity !== '0'`, the last one not for a checkbox
+
+`Checkbox.vue` draws a box and lays the real checkbox over it with an opacity of 0. The real one takes the focus, and `tv-focus.css` draws the ring on the box (`:focus-within`). On a TV the box is also `position: relative`, because otherwise the real one, which is `absolute`, stays behind when the page scrolls.
 
 The viewport check (step 2) is critical for preventing the side drawer's Disconnect button (translated off-screen via CSS transform) from being included in D-pad navigation targets. This check must NOT be weakened — instead, fix timing issues that cause legitimate elements to be temporarily off-screen (see Scroll Restore Timing above).
 

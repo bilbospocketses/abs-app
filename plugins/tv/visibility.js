@@ -5,6 +5,8 @@
  * Extracted from plugins/tv-navigation.js during v1.0.10 refactor.
  */
 
+import { isCheckbox } from './selectors.js'
+
 const FOCUSABLE_SELECTOR = '[tabindex="0"], button:not([tabindex="-1"]), a[href]:not([tabindex="-1"]):not([aria-hidden="true"]), input, select, textarea, li[tabindex="0"], li[role="option"][tabindex="0"]'
 
 export function centerOf(rect) {
@@ -24,9 +26,11 @@ function isRectVisible(rect, options) {
   return true
 }
 
+// The real checkbox (Checkbox.vue) lies invisible over the box that is drawn for it, and the
+// ring is drawn on that box, so an opacity of 0 does not hide it from the user.
 function isStyleVisible(el) {
   const style = window.getComputedStyle(el)
-  return style.display !== 'none' && style.visibility !== 'hidden' && style.opacity !== '0'
+  return style.display !== 'none' && style.visibility !== 'hidden' && (style.opacity !== '0' || isCheckbox(el))
 }
 
 // The rectangle is tested first: on a long page it rules out nearly every

@@ -89,6 +89,7 @@
 .android-tv button:focus,
 .android-tv a:focus,
 .android-tv input:focus,
+.android-tv textarea:focus,
 .android-tv select:focus,
 .android-tv span[tabindex="0"]:focus,
 .android-tv svg[tabindex="0"]:focus,
@@ -127,6 +128,21 @@
   outline-offset: 2px;
 }
 
+/* ── Checkboxes: the real one is invisible and lies over the box that is drawn for it, so the
+   ring is on the box. Without a position the box would let the real one (position: absolute)
+   stay behind when the page scrolls. Checkbox.vue has the only <label> in the app. ── */
+html.android-tv label > div:first-child {
+  position: relative;
+}
+/* The real one is smaller than the box, and scrolling to it has to show all of the box */
+html.android-tv label > div:first-child > input {
+  scroll-margin: 8px;
+}
+html.android-tv label > div:first-child:focus-within {
+  outline: 2px solid var(--tv-focus-color);
+  outline-offset: -2px;
+}
+
 /* ── Player controls: round focus ring ── */
 .android-tv .play-btn:focus,
 .android-tv .jump-icon:focus {
@@ -140,6 +156,7 @@
 html.android-tv[data-theme='light'] button:focus:not(.swatch),
 html.android-tv[data-theme='light'] a:focus,
 html.android-tv[data-theme='light'] input:focus,
+html.android-tv[data-theme='light'] textarea:focus,
 html.android-tv[data-theme='light'] select:focus,
 html.android-tv[data-theme='light'] span[tabindex="0"]:focus,
 html.android-tv[data-theme='light'] svg[tabindex="0"]:focus,
@@ -159,6 +176,7 @@ html.android-tv[data-theme='light'] [id^="playlist-card-"]:focus::after,
 html.android-tv[data-theme='light'] [id^="author-book-"]:focus::after,
 html.android-tv[data-theme='light'] #item-cover:focus::after,
 html.android-tv[data-theme='light'] .author-card-wrapper:focus .author-card-inner,
+html.android-tv[data-theme='light'] label > div:first-child:focus-within,
 html.android-tv[data-theme='light'] .settings-dropdown:focus input {
   box-shadow: 0 0 0 1px rgb(var(--color-fg)), inset 0 0 0 1px rgb(var(--color-fg));
 }

@@ -38,7 +38,17 @@ export function isGroupPage() {
   return /^\/(playlist|collection)\/[^/]+\/?$/.test(window.location.pathname)
 }
 
+// The form for a new podcast scrolls inside #bookshelf-wrapper, which does not scroll there.
+// The search results before it are in an area of the same shape, but without a field.
+function findPodcastForm() {
+  if (!/^\/bookshelf\/add-podcast\/?$/.test(window.location.pathname)) return null
+  const area = document.querySelector('#bookshelf-wrapper > div > .overflow-y-auto')
+  return area?.querySelector('input') ? area : null
+}
+
 export function findPageScrollContainer(fallbackEl) {
+  const podcastForm = findPodcastForm()
+  if (podcastForm) return podcastForm
   for (const id of pageScrollContainerIds) {
     const el = document.getElementById(id)
     if (el) return el
