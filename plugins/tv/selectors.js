@@ -91,6 +91,11 @@ export function findPodcastSearchField() {
   return isPodcastSearchPath() ? document.querySelector('#bookshelf-wrapper > div > div > form input') : null
 }
 
+// The form for a podcast has come in the place of the field and the results
+export function isPodcastFormOpen() {
+  return isPodcastSearchPath() && !findPodcastSearchField()
+}
+
 // The podcasts that were found. The form for one of them comes in the same place, and has fields.
 export function findPodcastResults() {
   if (!isPodcastSearchPath()) return []

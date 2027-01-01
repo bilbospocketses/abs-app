@@ -20,7 +20,7 @@ import { isVisible, getAllFocusable } from './visibility.js'
 import { scrollParentToReveal } from './scrollHelpers.js'
 import { getElementFingerprint, restoreFromFingerprint, getPageKey, forgetPageFocus } from './focusMemory.js'
 import { saveFocusBeforeOverlay, restoreFocusAfterOverlay, focusOpenModal, getActiveOverlay } from './overlayFocus.js'
-import { findFullscreenPlayer, findPlayButton, findPodcastResults, findPodcastSearchField, findTopModal, findVisibleSideDrawer, isHistoryPath, isPodcastSearchBusy } from './selectors.js'
+import { findFullscreenPlayer, findPlayButton, findPodcastResults, findPodcastSearchField, findTopModal, findVisibleSideDrawer, isHistoryPath, isPodcastSearchBusy, isPodcastSearchPath } from './selectors.js'
 import { resetGridMemory } from './spatialNav.js'
 import { isFocusLost, takeCheckpoint, hasNavigatedSince, hasPressedKeySince, hasUserMovedSince, runUnlessUserMoves } from './userActivity.js'
 import {
@@ -369,8 +369,7 @@ function registerFocusOutHandler() {
     }
     // The guard of an Up or Down keeps this recovery out, because a card can come back. In the
     // search for a new podcast nothing comes back, so look again when the guard is over.
-    const searchField = findPodcastSearchField()
-    if (searchField && isFocusLost() && tvContext.verticalNavInProgress) {
+    if (isPodcastSearchPath() && isFocusLost() && tvContext.verticalNavInProgress) {
       focusLossTimer = setTimeout(recoverFocus, 500)
       return
     }
@@ -380,6 +379,7 @@ function registerFocusOutHandler() {
       focusLossTimer = setTimeout(() => recoverStatsFocus(statsPage, 10), 300)
       return
     }
+    const searchField = findPodcastSearchField()
     if (searchField && (searchField === lostControl || !findPodcastResults().length) && !findFullscreenPlayer()) {
       recoverSearchFocus(searchField)
       return
