@@ -8,8 +8,8 @@
 
 import { tvContext } from './context.js'
 import { getAllFocusable } from './visibility.js'
-import { findTopModal, findVisibleSideDrawer } from './selectors.js'
-import { isTextField, runUnlessUserMoves } from './userActivity.js'
+import { findBookmarkControls, findTopModal, findVisibleSideDrawer } from './selectors.js'
+import { isTextField, leaveArrowToCaret, runUnlessUserMoves } from './userActivity.js'
 
 export function saveFocusBeforeOverlay() {
   const active = document.activeElement
@@ -34,10 +34,12 @@ export function restoreFocusAfterOverlay() {
   return true
 }
 
-// Modal items have no tabindex, so that phones are not affected
+// Modal items have no tabindex, so that phones are not affected. This runs again before every
+// look for something to focus, because a modal can draw its items anew while it is open.
 function makeOptionsFocusable(modal) {
-  modal.querySelectorAll('li[role="option"]:not([tabindex])').forEach((li) => {
-    li.setAttribute('tabindex', '0')
+  const options = [...modal.querySelectorAll('li[role="option"]'), ...findBookmarkControls(modal)]
+  options.forEach((option) => {
+    if (!option.hasAttribute('tabindex')) option.setAttribute('tabindex', '0')
   })
 }
 
@@ -85,7 +87,7 @@ export function handleOverlayNavigation(event, overlay) {
   }
   // The text caret moves, not the focus. Up/Down leave the field. Not when it is behind
   // an overlay that is just opening: then the key goes into the overlay.
-  if ((key === 'ArrowLeft' || key === 'ArrowRight') && isTextField(active) && overlay.contains(active)) return
+  if ((key === 'ArrowLeft' || key === 'ArrowRight') && isTextField(active) && overlay.contains(active)) return leaveArrowToCaret(event, active)
 
   // Inside overlays, include scrolled-off items in the focusable set so long
   // lists (e.g. OrderModal's 13 sort options in a 70vh scroll container) wrap

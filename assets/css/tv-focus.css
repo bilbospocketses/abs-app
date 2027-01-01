@@ -143,6 +143,16 @@ html.android-tv label > div:first-child:focus-within {
   outline-offset: -2px;
 }
 
+/* ── Bookmarks: the green bar (41px) lies over the end of the list, and scrolling to a bookmark has to
+   stop above it. The pencil and the bin have 25px of their bookmark above and below them, and with
+   the ring on one of them all of the bookmark is shown. ── */
+html.android-tv [id^="bookmark-row-"] {
+  scroll-margin-bottom: 41px;
+}
+html.android-tv [id^="bookmark-row-"] > div > span {
+  scroll-margin: 25px 0 66px;
+}
+
 /* ── Player controls: round focus ring ── */
 .android-tv .play-btn:focus,
 .android-tv .jump-icon:focus {
