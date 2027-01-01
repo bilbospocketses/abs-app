@@ -214,7 +214,7 @@ Podcast detail pages show an episode list with playback controls.
 
 ## Listening History
 
-Open it with **History** in the **⋮** menu of a book or an episode.
+Open it with **History** in the **⋮** menu of a book.
 
 - The focus ring starts on the time of the newest entry
 - **Up/Down** goes from entry to entry
@@ -293,7 +293,6 @@ The app remembers where your focus was when you navigate deeper into content. Wh
 | Author detail | Open a book | Back to Author | The same book card |
 | Playlist detail | Ellipsis → History | Back to Playlist | The ellipsis button you opened |
 | Book detail | Ellipsis → History | Back to Book | The ellipsis button you opened |
-| Episode detail | Ellipsis → History | Back to Episode | The ellipsis button you opened |
 
 ### Overlays and Modals
 

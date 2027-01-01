@@ -111,7 +111,6 @@ A page is remembered under the URL the browser shows, query included (`getPageKe
 | Author detail | Click book card | Book detail | Author book card | ID (`#author-book-N`) | Yes | No |
 | Playlist detail | Ellipsis → History | History page | Ellipsis button | Structural path | Yes | No |
 | Item detail | Ellipsis → History | History page | Ellipsis button | Structural path | Yes | No |
-| Episode detail | Ellipsis → History | History page | Ellipsis button | Structural path | Yes | No |
 | Podcast page | Click episode title | Episode detail | Episode row element | Structural path / ID | Yes | No |
 
 ### Back Arrow vs Remote Back Button
@@ -168,7 +167,7 @@ It shows all its books at once in a wrapping flex grid (`data-tv-grid`), with th
 
 `findPageScrollContainer()` (`scrollHelpers.js`) knows a page's scroll container by its id. Four pages have none: the listening history (`/media/:id/history`), the running downloads (`/downloading`), a playlist and a collection. There `findContainerByRoute()` takes the element with `overflow-y-auto` directly below `#content`, or one level deeper on the last two. Other pages, such as Downloads, have the same shape and keep what they do, so the route decides. This hangs on the markup of those four pages: if it changes, they no longer scroll. Once the container is known, `handleItemPage()` scrolls them like a book page.
 
-- **The listening history.** A click on a time plays from there, but the times have no `tabindex`. `markHistoryTimes()` gives them one, before every key press and before the first focus, because the page adds lines while it is open. OK clicks the time, and the page does the rest. The ring starts on the newest entry each time the page is opened, so its remembered focus is dropped on leaving.
+- **The listening history.** A click on a time plays from there, but the times have no `tabindex`. `markHistoryTimes()` gives them one, before every key press and before the first focus, because the page adds lines while it is open. OK clicks the time, and the page does the rest. The ring starts on the newest entry each time the page is opened, so its remembered focus is dropped on leaving. It also goes to the newest entry when the player closes: playing adds a line, so a remembered place would lead to another line or to none.
 - **The running downloads** have nothing to focus. Up/Down scroll the page, and Up at its top goes to the appbar.
 - On both a held Up stops at the top (`navBarEscape.js`), as in the grids, and a fresh press goes on to the appbar. A playlist and a collection do as a book page does: a held Up goes on to the appbar. Without a single control, on the screen or further down, they do as the running downloads, and so does a history without entries.
 

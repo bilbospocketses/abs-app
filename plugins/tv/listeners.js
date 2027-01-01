@@ -223,12 +223,14 @@ function registerPlayerWatchers(store) {
   // to still be the button that was pressed. By contrast, currentPlaybackSession
   // changes later after the native round-trip, when focus may have shifted.
   // Tracked in project_tv_playlist_play_button_regression.md
+  // Not in the listening history: playing adds a line to it, so the place would lead to
+  // another line or to none. There the focus goes to the newest entry.
   store.watch(
     (state) => state.playerStartingPlaybackMediaId,
     (newVal, oldVal) => {
       if (!newVal || newVal === oldVal) return
       const activeEl = document.activeElement
-      if (!activeEl || activeEl === document.body) return
+      if (!activeEl || activeEl === document.body || isHistoryPath(window.location.pathname)) return
       const fp = getElementFingerprint(activeEl)
       if (fp) {
         tvContext.pageFocusMemory[getPageKey(store.app?.router?.currentRoute)] = fp
