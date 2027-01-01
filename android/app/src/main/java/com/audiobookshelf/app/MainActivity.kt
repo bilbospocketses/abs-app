@@ -141,6 +141,22 @@ class MainActivity : BridgeActivity() {
     }
   }
 
+  // True from when the app opens another activity (sign-in browser, folder picker)
+  // until this one is back in front.
+  private var isWaitingOnOpenedActivity = false
+
+  // startActivity, Capacitor's Browser and the folder picker all come through here.
+  // If nothing can be opened, super throws and the flag stays off.
+  override fun startActivityForResult(intent: Intent, requestCode: Int, options: Bundle?) {
+    super.startActivityForResult(intent, requestCode, options)
+    isWaitingOnOpenedActivity = true
+  }
+
+  override fun onResume() {
+    super.onResume()
+    isWaitingOnOpenedActivity = false
+  }
+
   override fun onStop() {
     super.onStop()
     // On Android TV, fully terminate when the user leaves (Home button, etc.)
@@ -149,6 +165,11 @@ class MainActivity : BridgeActivity() {
     // Audio is stopped and the process is killed — tester feedback indicates
     // background audio on TV is not desired and causes confusion.
     if (DeviceManager.isAndroidTV(this) && !isChangingConfigurations) {
+      if (isWaitingOnOpenedActivity) {
+        // Terminating now would lose the sign-in or the chosen folder
+        if (isPlayerNotificationServiceInitialized()) foregroundService.pause()
+        return
+      }
       finishAndRemoveTask()
       android.os.Process.killProcess(android.os.Process.myPid())
     }

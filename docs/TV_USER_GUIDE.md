@@ -333,7 +333,7 @@ The server connection screen has its own focus management for TV:
 - **Escape overlays:** The Back button always closes the topmost modal or drawer
 - **Close player:** Press Back or the collapse button to close the player and stop playback
 - **Nav bar access:** Scroll to the top of any page, then press Up to reach the navigation bar
-- **App exit:** Press **Back twice** from the home screen to bring up the exit confirmation dialog. The app fully terminates on Android TV to prevent stale state on resume.
+- **App exit:** Press **Back twice** from the home screen to bring up the exit confirmation dialog. The app fully terminates on Android TV to prevent stale state on resume. It stays open while you sign in through the browser or choose a folder; playback pauses meanwhile.
 
 ---
 
