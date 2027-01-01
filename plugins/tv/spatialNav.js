@@ -14,7 +14,7 @@
 import { tvContext } from './context.js'
 import { centerOf, isSameRow, getFocusableRects } from './visibility.js'
 import { findPageScrollContainer } from './scrollHelpers.js'
-import { findShelfCard, findWrappedCard } from './selectors.js'
+import { findListRow, findShelfCard, findWrappedCard, markListRows } from './selectors.js'
 import { isFocusLost } from './userActivity.js'
 
 // Several handlers can look for a target during one key press. Scanning a long
@@ -85,6 +85,15 @@ export function findHorizontalTarget(direction) {
   })
 
   return candidates[0]
+}
+
+// Left and Right in the list view: from a row to its Play button, if it has one, and back. The
+// geometry above can't do the way back, because the row reaches beyond the button on both sides.
+export function findListRowTarget(direction) {
+  const current = document.activeElement
+  const row = findListRow(current)
+  if (direction === 'ArrowRight') return current === row ? row.querySelector('button') : null
+  return current === row ? null : row
 }
 
 export function findVerticalTarget(direction) {
@@ -277,6 +286,7 @@ function showShelfRow(row) {
   if (shelfRect.bottom <= containerRect.top) container.scrollTop += shelfRect.bottom - containerRect.top - 1
   else if (shelfRect.top >= containerRect.bottom) container.scrollTop += shelfRect.top - containerRect.bottom + 1
   container.dispatchEvent(new Event('scroll'))
+  markListRows()
 }
 
 function findLastIndexInRow(row, prefix) {

@@ -16,8 +16,8 @@ import { getScrollBehavior, scrollParentToReveal, findPageScrollContainer } from
 import { isVisible } from '../visibility.js'
 import { getActiveOverlay } from '../overlayFocus.js'
 import { focusFirstContentElement } from '../focusEntry.js'
-import { findShelfCard, findWrappedCard, isPodcastFormOpen } from '../selectors.js'
-import { findHorizontalTarget, findVerticalTarget, findShelfVerticalTarget, findWrappedVerticalTarget, findNearestControl, forgetPageScan, isInFirstShelfRow, isInFirstWrappedRow, rememberGridCol, rememberGridRow } from '../spatialNav.js'
+import { findListRow, findShelfCard, findWrappedCard, isPodcastFormOpen, markListRows } from '../selectors.js'
+import { findHorizontalTarget, findListRowTarget, findVerticalTarget, findShelfVerticalTarget, findWrappedVerticalTarget, findNearestControl, forgetPageScan, isInFirstShelfRow, isInFirstWrappedRow, rememberGridCol, rememberGridRow } from '../spatialNav.js'
 import { isFocusLost, takeCheckpoint, hasPressedKeySince } from '../userActivity.js'
 
 // Suppress focusout recovery until callback has run. There is one timer for all
@@ -28,6 +28,7 @@ function holdNavGuard(callback, delay) {
   tvContext.verticalNavInProgress = true
   tvContext.verticalNavTimeoutId = setTimeout(() => {
     tvContext.verticalNavInProgress = false
+    markListRows()
     callback()
   }, delay)
 }
@@ -81,8 +82,10 @@ function moveVertically(key) {
   // and other pages; a not-yet-mounted target row takes the scroll-and-retry path
   // in handleGridNav.
   const shelfHit = findShelfVerticalTarget(key)
-  const next = shelfHit ? shelfHit.card : findWrappedVerticalTarget(key) || findVerticalTarget(key)
-  if (!next) return null
+  const target = shelfHit ? shelfHit.card : findWrappedVerticalTarget(key) || findVerticalTarget(key)
+  if (!target) return null
+  // From the toolbar into the list view: the row, not the Play button below the toolbar's icons
+  const next = findListRow(target) || target
 
   if (shelfHit) {
     tvContext.lastGridIndex = shelfHit.index
@@ -107,7 +110,7 @@ function moveVertically(key) {
 
 export function handleGridNav(event, key) {
   if (key === 'ArrowLeft' || key === 'ArrowRight') {
-    const next = findHorizontalTarget(key)
+    const next = findListRow(document.activeElement) ? findListRowTarget(key) : findHorizontalTarget(key)
     if (next) {
       event.preventDefault()
       rememberGridCol(next)

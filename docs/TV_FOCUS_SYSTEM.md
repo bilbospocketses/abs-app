@@ -26,8 +26,8 @@ The rects are read before any computed style (`getFocusableRects()` in `visibili
 
 ### The key listeners
 
-- `handleKeyDownCapture` runs in the capture phase, before any element's own key handler. With the fullscreen player open and focus outside it, it swallows arrows and Enter and puts focus on the player's `.play-btn`, so the covered page never reacts. While a modal or the drawer is opening and focus is still behind it, Enter does nothing and an arrow goes into it. It drops the repeats of a held Enter (see below), and it counts key presses (see *Who has the focus* below). While an ebook is open (`showReader`) it only notes which key is down.
-- `handleKeyDown` runs in the bubble phase and does the navigation. In a text field Left/Right (the caret) and Enter (submit, keyboard) are left to the browser. With the caret at the edge of the text Left/Right do nothing (`leaveArrowToCaret()` in `userActivity.js`), because there the browser would move the focus. Up/Down leave the field. On a page, Enter on a checkbox or on a time in the listening history becomes a click. In an overlay Enter becomes a click, unless the element's own Enter handler has already handled the event (`event.defaultPrevented`).
+- `handleKeyDownCapture` runs in the capture phase, before any element's own key handler. With the fullscreen player open and focus outside it, it swallows arrows and Enter and puts focus on the player's `.play-btn`, so the covered page never reacts. While a modal or the drawer is opening and focus is still behind it, Enter does nothing and an arrow goes into it. It drops the repeats of a held Enter (see below), and an Enter on a book of the Library or of a series that the server has not sent yet (`isBookUnsent()` in `selectors.js`), whose click would open a page without a book. It also counts key presses (see *Who has the focus* below). While an ebook is open (`showReader`) it only notes which key is down.
+- `handleKeyDown` runs in the bubble phase and does the navigation. In a text field Left/Right (the caret) and Enter (submit, keyboard) are left to the browser. With the caret at the edge of the text Left/Right do nothing (`leaveArrowToCaret()` in `userActivity.js`), because there the browser would move the focus. Up/Down leave the field. On a page, Enter on a checkbox, on a time in the listening history or on a row of the list view becomes a click. In an overlay Enter becomes a click, unless the element's own Enter handler has already handled the event (`event.defaultPrevented`).
 - `noteKeyUp` (`userActivity.js`) runs on `keyup` and when the window loses the focus (`blur`). It ends a hold (see below).
 
 ### A held Enter
@@ -67,6 +67,8 @@ TV overlay/target detection uses dedicated `data-*` attributes rather than Tailw
 | `data-tv-target="play-button"` | primary Play `<ui-btn>` on item / episode / playlist / collection detail pages | `findPlayButton()` → `focusFirstContentElement()` (`focusEntry.js`) + redirect handler (`listeners.js`) |
 | `data-tv-target="history-time"` | the times in the listening history, set while the page is open by `markPageStops()` (`selectors.js`), not in the Vue page | `isHistoryTime()`, `isFirstHistoryTime()`, `tv-focus.css` |
 | `data-tv-target="podcast-result"` and `"podcast-back"` | the podcasts that the search for a new one has found, and the row that leads from the form back to them, set in the same way | `isPodcastSearchStop()` (`index.js`), `focusFirstContentElement()` (`focusEntry.js`) |
+| `data-tv-target="list-row"` | the rows of the list view (`components/cards/LazyListBookCard.vue`), set by `markListRows()` (`selectors.js`) on every `[id^="shelf-"] > [id^="book-card-"]` without a `tabindex` of its own | `findListRow()` → `gridNav.js`, `findListRowTarget()` (`spatialNav.js`), `scrollParentToReveal()` (`scrollHelpers.js`); `isListRow()` (`index.js`) |
+| none: the `<img>` of a card, hidden with `display: none` (`v-show="libraryItem"`) | the cover in `components/cards/LazyBookCard.vue` and `LazyListBookCard.vue`, hidden as long as the card has no book | `isBookUnsent()` (`selectors.js`) → `handleKeyDownCapture` (`index.js`) |
 
 When adding a new overlay or primary action that TV nav must find, add the documented `data-*` attribute rather than relying on a styling class.
 
@@ -164,6 +166,16 @@ Shelf-grid cards encode their position in their id (`book-card-42` → absolute 
 - The geometric `findVerticalTarget` fallback (grid-exit ArrowUp → toolbar) **must not write `gridIntendedCol`** — doing so poisoned the intended column with the engine's hijacked column, which was the original bug.
 
 All grid state (`gridIntendedCol`, `gridIntendedX`, `lastGridIndex`, `lastGridPrefix`, `gridItemsPerRow`, `lastVerticalNavAt`, `gridCorrectionInterval`/`Until`) lives on `tvContext` and resets on route change and when the shelf gets new content: another library, sort or filter (`resetGridMemory()`).
+
+### The list view: rows with a Play button
+
+The Library and the page of a series can show their books as a list. `LazyBookshelf` then has one row in each shelf, so the code above sees a grid of one column: the row has the id of a card, `showShelfRow()` keeps the next one on the page, and a held Up stops at the first. What differs:
+
+- **The rows have a click and no `tabindex`.** `markListRows()` gives them one, and the mark `list-row`. `LazyBookshelf` draws rows while the page scrolls, so this runs not only before every key press but also right after `showShelfRow()` has had a row drawn, before the first focus, before each look of a restore and when the settle timer ends. Otherwise a row could not take the focus in the press that has it drawn.
+- **OK on a row** is a click on it: it opens the book, or the series of a collapsed one.
+- **Left and Right** go from the row to its Play button and back (`findListRowTarget()`). The geometry can't do the way back, because the row reaches beyond the button on both sides. Podcasts, and books that can't be played, have no such button.
+- **Up and Down** go to the row above or below, from the button too. The way down from the toolbar leads to the first row, not to the button that lies below the icons.
+- **With the focus on the button all of the row is shown** (`scrollParentToReveal()`).
 
 ### The Authors page and an author's own page: wrapped grids
 
