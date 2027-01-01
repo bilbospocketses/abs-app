@@ -15,7 +15,7 @@ import { isVisible, getAllFocusable } from './visibility.js'
 import { findPageScrollContainer, scrollParentToReveal } from './scrollHelpers.js'
 import { findTopModal } from './selectors.js'
 import { hasLeftList } from './pageHandlers/episodeRow.js'
-import { takeCheckpoint, hasNavigatedSince, hasUserMovedSince } from './userActivity.js'
+import { takeCheckpoint, hasNavigatedSince, hasPressedKeySince, hasUserMovedSince } from './userActivity.js'
 
 // The key a page's focus is saved under: the URL the browser shows, including
 // the query. LazyBookshelf puts the sort and filter in the URL with
@@ -131,12 +131,19 @@ export function restoreFromFingerprint(fingerprint) {
   // target element is in the viewport when isVisible runs.
   // Looks up the scroll container fresh each time — the page may not have
   // mounted yet on the first call (afterEach fires before Vue renders).
+  // Once the page stands there, or as near as it goes, a user who scrolls on with
+  // nothing focused is not pulled back.
+  let placed = null
   const ensureScroll = () => {
-    if (fingerprint.scrollTop <= 0) return
+    if (fingerprint.scrollTop <= 0 || placed?.left) return
     const scrollContainer = document.getElementById('bookshelf-wrapper') || document.querySelector('.overflow-y-auto')
-    if (scrollContainer && Math.abs(scrollContainer.scrollTop - fingerprint.scrollTop) > 1) {
-      scrollContainer.scrollTop = fingerprint.scrollTop
+    if (!scrollContainer) return
+    if (placed && hasPressedKeySince(placed.checkpoint) && Math.abs(scrollContainer.scrollTop - placed.scrollTop) > 1) {
+      placed.left = true
+      return
     }
+    if (Math.abs(scrollContainer.scrollTop - fingerprint.scrollTop) > 1) scrollContainer.scrollTop = fingerprint.scrollTop
+    if (scrollContainer.scrollTop > 0) placed = { scrollTop: scrollContainer.scrollTop, checkpoint: takeCheckpoint() }
   }
 
   // Wait for content to mount after scroll, then find the element.

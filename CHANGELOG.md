@@ -27,7 +27,7 @@ Entries below are quoted from `docs/PR_DESCRIPTION.md` where that file has a per
 - **fix(tv): the top bar works on the Logs and Stats pages.** (`plugins/tv/pageHandlers/`)
 - **fix(tv): Down from the first episode of a podcast shows its Play button.** (`plugins/tv/pageHandlers/episodeRow.js`)
 - **fix(tv): after you finish an episode the focus goes to the next one** — when the list hides finished episodes it used to jump to the Play button at the top of the page. (`plugins/tv/listeners.js`, `pageHandlers/episodeRow.js`)
-- **fix(tv): the focus ring is back at once after the last episode of a list is played to its end** — it was off the screen for about 4 seconds. (`plugins/tv/focusMemory.js`, `listeners.js`, `pageHandlers/episodeRow.js`)
+- **fix(tv): the focus ring no longer waits 4 seconds after the last episode of a list is played to its end** — it returns in under a second, as after any other episode. (`plugins/tv/focusMemory.js`, `listeners.js`, `pageHandlers/episodeRow.js`)
 - **fix(tv): the focus ring can be seen in the light theme** — a thin dark line now runs beside it. (`tv-focus.css`, `TvFocusColorPicker.vue`)
 - **fix(tv): the listening history, the running downloads, playlists and collections scroll with Up and Down** — the first two did not move at all, and below a long description no item of a playlist or a collection could be reached. (`plugins/tv/scrollHelpers.js`, `pageHandlers/navBarEscape.js`)
 - **perf(tv): faster key response on long pages.** (`plugins/tv/visibility.js`, `spatialNav.js`)
