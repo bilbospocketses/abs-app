@@ -81,7 +81,7 @@ export function enterReader() {
   opener = { element, fingerprint: getElementFingerprint(element), checkpoint: takeCheckpoint() }
 }
 
-// Runs before the book is taken off the page, so that the focus is never on something that disappears
+// Runs in the same tick in which the book is taken off the page, so that the focus does not stay on something that disappears
 export async function leaveReader() {
   const { element, fingerprint, checkpoint } = opener
   if (!hasNavigatedSince(checkpoint) && fingerprint) {

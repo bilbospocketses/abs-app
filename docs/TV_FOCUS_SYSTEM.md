@@ -273,7 +273,7 @@ The reader is upstream's and is not changed for the TV. Its pages and its toolba
 - **Where a window begins** (`findReaderStart()`): the first setting, the first chapter, the page being read, or the first row of info. Each setting is one stop, on its chosen option. A row of info that is higher than the window is scrolled to its end before the focus goes on.
 - **Held keys.** A held Left or Right turns one page per 300 ms. OK and Back act once. A key that is still down when the book closes does nothing on the page (`isHeldFromReader()`).
 - **Iframes.** The pages of an EPUB and a MOBI are iframes, and a key pressed while one has the focus goes only to its own document. `leaveBookFrame()` runs when the window loses the focus to one: it gives the focus back, and takes the keys from there until then.
-- **Closing.** The button that opened the book gets the focus before the book is taken off the page. If the page was drawn anew meanwhile, `restoreFromFingerprint()` finds the button again. If the page was left, its first control gets the focus.
+- **Closing.** The button that opened the book gets the focus in the same tick in which the book is taken off the page. If the page was drawn anew meanwhile, `restoreFromFingerprint()` finds the button again. If the page was left, its first control gets the focus.
 - **The player over a book.** It has the remote, and Back closes it first. Then the book has the focus again, or its toolbar if that was open.
 
 ---
