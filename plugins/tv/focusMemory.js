@@ -131,19 +131,16 @@ export function restoreFromFingerprint(fingerprint) {
   // target element is in the viewport when isVisible runs.
   // Looks up the scroll container fresh each time — the page may not have
   // mounted yet on the first call (afterEach fires before Vue renders).
-  // Once the page stands there, or as near as it goes, a user who scrolls on with
-  // nothing focused is not pulled back.
-  let placed = null
+  // Once the page stands there, or as near as it goes, a key ends this: a user with
+  // nothing focused scrolls on from there. Not even the same place may be set again
+  // then, because that stops a smooth scroll that is about to begin.
+  let placedAt = null
   const ensureScroll = () => {
-    if (fingerprint.scrollTop <= 0 || placed?.left) return
+    if (fingerprint.scrollTop <= 0 || (placedAt && hasPressedKeySince(placedAt))) return
     const scrollContainer = document.getElementById('bookshelf-wrapper') || document.querySelector('.overflow-y-auto')
     if (!scrollContainer) return
-    if (placed && hasPressedKeySince(placed.checkpoint) && Math.abs(scrollContainer.scrollTop - placed.scrollTop) > 1) {
-      placed.left = true
-      return
-    }
     if (Math.abs(scrollContainer.scrollTop - fingerprint.scrollTop) > 1) scrollContainer.scrollTop = fingerprint.scrollTop
-    if (scrollContainer.scrollTop > 0) placed = { scrollTop: scrollContainer.scrollTop, checkpoint: takeCheckpoint() }
+    if (!placedAt && scrollContainer.scrollTop > 0) placedAt = takeCheckpoint()
   }
 
   // Wait for content to mount after scroll, then find the element.

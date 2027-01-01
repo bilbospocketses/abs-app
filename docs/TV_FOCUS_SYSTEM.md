@@ -124,7 +124,7 @@ The back arrow is excluded from the `isExplicitNavElement` check via `aria-label
 
 ### Scroll Restore Timing
 
-Scroll position is restored **synchronously before each element lookup attempt** via `ensureScroll()`. This ensures the target element is in the viewport when `isVisible()` checks it. Previous approach (parallel timers for scroll and lookup) caused a regression where off-screen elements were rejected before scroll completed. The page of a book or podcast also puts its old position back by itself, but before its cover has its full size, and so ends up too far down. `ensureScroll()` corrects that: it acts whenever the page is not where it was, until the user scrolls on from there with nothing focused.
+Scroll position is restored **synchronously before each element lookup attempt** via `ensureScroll()`. This ensures the target element is in the viewport when `isVisible()` checks it. Previous approach (parallel timers for scroll and lookup) caused a regression where off-screen elements were rejected before scroll completed. The page of a book or podcast also puts its old position back by itself, but before its cover has its full size, and so ends up too far down. `ensureScroll()` corrects that: it acts whenever the page is not where it was, until the user presses a key after that with nothing focused.
 
 ```
 ensureScroll() → element lookup → isVisible() check → focus or retry
