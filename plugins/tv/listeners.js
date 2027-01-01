@@ -234,6 +234,7 @@ function registerPlayerWatchers(store) {
       if (!activeEl || activeEl === document.body || isHistoryPath(window.location.pathname)) return
       const fp = getElementFingerprint(activeEl)
       if (fp) {
+        fp.episode = findEpisode(activeEl)
         tvContext.pageFocusMemory[getPageKey(store.app?.router?.currentRoute)] = fp
       }
     }

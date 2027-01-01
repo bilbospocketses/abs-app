@@ -14,6 +14,7 @@ import { tvContext } from './context.js'
 import { isVisible, getAllFocusable } from './visibility.js'
 import { findPageScrollContainer, scrollParentToReveal } from './scrollHelpers.js'
 import { findTopModal } from './selectors.js'
+import { hasLeftList } from './pageHandlers/episodeRow.js'
 import { takeCheckpoint, hasNavigatedSince, hasUserMovedSince } from './userActivity.js'
 
 // The key a page's focus is saved under: the URL the browser shows, including
@@ -204,9 +205,10 @@ export function restoreFromFingerprint(fingerprint) {
       // If we have a specific lookup method (ID selector, author index, or
       // structural path) and haven't found the element yet, keep retrying —
       // page content may still be loading after navigation.
-      // Only fall through to position fallback on the final attempts.
+      // Only fall through to position fallback on the final attempts, or when the
+      // episode that was played has left its list: that one does not come back.
       const hasSpecificLookup = fingerprint.selector || fingerprint.authorIndex !== undefined || fingerprint.structuralPath
-      if (!el && hasSpecificLookup && attempts < maxAttempts - 2) {
+      if (!el && hasSpecificLookup && !hasLeftList(fingerprint.episode) && attempts < maxAttempts - 2) {
         setTimeout(tryRestore, retryDelay())
         return
       }

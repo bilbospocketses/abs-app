@@ -22,6 +22,12 @@ export function findEpisode(el) {
   return { row, otherTitles: others.map((other) => other.querySelector('p[id^="episode-"]')).filter(Boolean) }
 }
 
+// Whether an episode from findEpisode() is gone for good: others of its list are still there.
+// With none of them there the list is being drawn anew, and the episode can come back.
+export function hasLeftList(episode) {
+  return !!episode && !episode.row.isConnected && episode.otherTitles.some((title) => title.isConnected)
+}
+
 export function handleEpisodeRow(event, key, activeEl, episodeRow) {
   const isOnEpisodeTitle = activeEl?.id?.startsWith('episode-')
 
