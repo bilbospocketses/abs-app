@@ -205,7 +205,7 @@ When one modal closes and another opens in quick succession (e.g., ellipsis → 
 
 ### Items without a `tabindex`
 
-The options of a list window (`li[role="option"]`) and the controls of the bookmark window have no `tabindex` of their own, and phones are to stay without one. `makeOptionsFocusable()` (`overlayFocus.js`) gives it to them before every look for something to focus, because a window can draw its items anew while it is open.
+Most options of a list window (`li[role="option"]`) and the controls of the bookmark window have no `tabindex` of their own, and phones are to stay without one. `makeOptionsFocusable()` (`overlayFocus.js`) gives it to them before every look for something to focus, because a window can draw its items anew while it is open.
 
 In the bookmark window the controls are, in this order: each bookmark, its pencil and its bin, and the green bar for a new one; in the form the back arrow, the note and the button. Other windows have some of the same icons, so `findBookmarkControls()` also asks for their place. The green bar lies over the end of the list (`sticky`), so `tv-focus.css` gives the bookmarks a `scroll-margin`. The bar is not there while the player is exactly at a bookmark. If the ring is on it then, it goes to the first bookmark, as described next.
 
