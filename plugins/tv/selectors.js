@@ -150,6 +150,13 @@ export function isListRow(el) {
   return !!el && el === findListRow(el)
 }
 
+// A card of the grid or a row of the list that LazyBookshelf has drawn before the server has sent
+// its book. Both hide their cover as long as they have no book, and only then, also for a book
+// without a cover. Their text does not tell: a book can have no title and no author.
+export function isBookUnsent(el) {
+  return !!el?.matches?.('[id^="shelf-"] > [id^="book-card-"]') && el.querySelector('img')?.style.display === 'none'
+}
+
 // On every key press, and before the first control of a page is looked for
 export function markPageStops() {
   markHistoryTimes()

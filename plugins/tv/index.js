@@ -15,7 +15,7 @@ import { tvContext } from './context.js'
 import { findPageScrollContainer } from './scrollHelpers.js'
 import { getActiveOverlay, handleOverlayNavigation } from './overlayFocus.js'
 import { focusFirstContentOnLoad, focusFullscreenPlayer } from './focusEntry.js'
-import { findFullscreenPlayer, isCheckbox, isHistoryTime, isListRow, isPodcastSearchBusy, isPodcastSearchStop, markPageStops } from './selectors.js'
+import { findFullscreenPlayer, isBookUnsent, isCheckbox, isHistoryTime, isListRow, isPodcastSearchBusy, isPodcastSearchStop, markPageStops } from './selectors.js'
 import { runWithPageScan } from './spatialNav.js'
 import { isFocusLost, isTextField, leaveArrowToCaret, noteKeyDown, noteKeyPress, noteKeyUp, repeatsWhileHeld } from './userActivity.js'
 
@@ -69,6 +69,13 @@ function handleKeyDownCapture(event) {
     event.preventDefault()
     event.stopPropagation()
     focusFullscreenPlayer(player)
+  }
+
+  // The book is not there yet, and its click would open a page without one. Stopped here, because
+  // a card of the grid has a key handler of its own.
+  if (event.key === 'Enter' && isBookUnsent(document.activeElement)) {
+    event.preventDefault()
+    event.stopPropagation()
   }
 }
 
