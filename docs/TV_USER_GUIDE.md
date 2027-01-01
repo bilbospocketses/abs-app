@@ -186,7 +186,7 @@ The author detail page shows the author's image, biography, and a grid of their 
 ![Author detail page](images/tv-author-detail.png)
 
 - The page opens at its top with the **focus on the first book**, also after Back — while a long biography keeps that book below the screen, **Down** scrolls through the biography
-- When you scroll down to the books section, focus automatically transfers to the book cards
+- When you scroll down to the books section, the first row comes into view with the focus already on it
 - **Up** from the first row of books scrolls back up through the biography
 - **Up** when at the very top reaches the navigation bar
 - Press **Enter** on a book card to open that book's detail page
