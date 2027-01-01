@@ -27,7 +27,7 @@ The rects are read before any computed style (`getFocusableRects()` in `visibili
 ### The key listeners
 
 - `handleKeyDownCapture` runs in the capture phase, before any element's own key handler. With the fullscreen player open and focus outside it, it swallows arrows and Enter and puts focus on the player's `.play-btn`, so the covered page never reacts. While a modal or the drawer is opening and focus is still behind it, Enter does nothing and an arrow goes into it. It drops the repeats of a held Enter (see below), and it counts key presses (see *Who has the focus* below). While an ebook is open (`showReader`) it only notes which key is down.
-- `handleKeyDown` runs in the bubble phase and does the navigation. In a text field Left/Right (the caret) and Enter (submit, keyboard) are left to the browser. On a page, but not in an overlay, Left/Right do nothing with the caret at the edge of the text (`leaveArrowToCaret()` in `userActivity.js`), because there the browser would move the focus. Up/Down leave the field. On a page, Enter on a checkbox or on a time in the listening history becomes a click. In an overlay Enter becomes a click, unless the element's own Enter handler has already handled the event (`event.defaultPrevented`).
+- `handleKeyDown` runs in the bubble phase and does the navigation. In a text field Left/Right (the caret) and Enter (submit, keyboard) are left to the browser. With the caret at the edge of the text Left/Right do nothing (`leaveArrowToCaret()` in `userActivity.js`), because there the browser would move the focus. Up/Down leave the field. On a page, Enter on a checkbox or on a time in the listening history becomes a click. In an overlay Enter becomes a click, unless the element's own Enter handler has already handled the event (`event.defaultPrevented`).
 - `noteKeyUp` (`userActivity.js`) runs on `keyup` and when the window loses the focus (`blur`). It ends a hold (see below).
 
 ### A held Enter
@@ -62,6 +62,7 @@ TV overlay/target detection uses dedicated `data-*` attributes rather than Tailw
 | none: `#bookshelf > .flex-wrap > .author-card-wrapper` | the cards of the Authors page (`pages/bookshelf/authors.vue`), which is upstream's and has no hook of its own | `findWrappedCard()`, as above |
 | none: `#bookshelf-wrapper > div > .overflow-y-auto` with a field in it | the form for a new podcast (`pages/bookshelf/add-podcast.vue`), which is upstream's | `findPodcastForm()` → `findPageScrollContainer()` (`scrollHelpers.js`) |
 | none: `input[type="checkbox"]` and `label > div:first-child` | the real checkbox in `components/ui/Checkbox.vue`, and the box drawn for it | `isCheckbox()` → `isStyleVisible()` (`visibility.js`) and the Enter handler (`index.js`); `tv-focus.css` |
+| none: `[id^="bookmark-row-"]`, and the icons `edit`, `delete`, `add` and `arrow_back` in their places | the window with the bookmarks (`components/modals/BookmarksModal.vue`, `bookmarks/BookmarkItem.vue`), which is upstream's | `findBookmarkControls()` → `makeOptionsFocusable()` (`overlayFocus.js`); `tv-focus.css` |
 | `data-tv-target="play-button"` | primary Play `<ui-btn>` on item / episode / playlist / collection detail pages | `findPlayButton()` → `focusFirstContentElement()` (`focusEntry.js`) + redirect handler (`listeners.js`) |
 | `data-tv-target="history-time"` | the times in the listening history, set while the page is open by `markHistoryTimes()` (`selectors.js`), not in the Vue page | `isHistoryTime()`, `isFirstHistoryTime()`, `tv-focus.css` |
 
@@ -201,6 +202,12 @@ The side drawer only slides out of view when it closes. It gives up the focus at
 When one modal closes and another opens in quick succession (e.g., ellipsis → More Info), a debounce timer prevents the focus history from being corrupted. The original pre-modal element is preserved.
 
 `Modal.vue` and `FullscreenModal.vue` move themselves to the end of `<body>` while they are open, so **the modal on top** is the last `.modal` there (`findTopModal()` in `selectors.js`). A `MutationObserver` on `<body>` in `listeners.js` sees every change of it. Do not use the store flag `isModalOpen` or the `modal-open` class for this: when one modal opens in the same tick in which another closes, both can say that none is open. The Back handler in `init.client.js` uses the flag, so the observer also sets it to what is true, a modal in `<body>` or none, and Back closes that modal instead of leaving the page. `listeners.js` reads the flag for one thing only: it is the earliest sign that a modal opens, so the focus is saved then. `LibrariesModal.vue` focuses its first line before the observer runs.
+
+### Items without a `tabindex`
+
+Most options of a list window (`li[role="option"]`) and the controls of the bookmark window have no `tabindex` of their own, and phones are to stay without one. `makeOptionsFocusable()` (`overlayFocus.js`) gives it to them before every look for something to focus, because a window can draw its items anew while it is open.
+
+In the bookmark window the controls are, in this order: each bookmark, its pencil and its bin, and the green bar for a new one; in the form the back arrow, the note and the button. Other windows have some of the same icons, so `findBookmarkControls()` also asks for their place. The green bar lies over the end of the list (`sticky`), so `tv-focus.css` gives the bookmarks a `scroll-margin`. The bar is not there while the player is exactly at a bookmark. If the ring is on it then, it goes to the first bookmark, as described next.
 
 ### Focus-out Recovery
 

@@ -84,6 +84,22 @@ export function isCheckbox(el) {
   return !!el?.matches?.('input[type="checkbox"]')
 }
 
+// The controls of the bookmark window (BookmarksModal.vue, BookmarkItem.vue): each bookmark with its pencil and its
+// bin, the bar for a new one, and the back arrow of the form. None has a hook of its own, so they are known by the id
+// of the bookmark, the word of their icon and their place. Other windows have some of these icons too, in other places.
+export function findBookmarkControls(modal) {
+  const icons = (selector, ...words) => Array.from(modal.querySelectorAll(selector)).filter((icon) => words.includes(icon.textContent.trim()))
+  const around = [
+    ...icons('.overflow-y-auto > div:last-child > span:first-child', 'add'),
+    ...icons('.overflow-y-auto > div > div:first-child > div:first-child > span', 'arrow_back')
+  ]
+  return [
+    ...modal.querySelectorAll('[id^="bookmark-row-"]'),
+    ...icons('[id^="bookmark-row-"] > div > span', 'edit', 'delete'),
+    ...around.map((icon) => icon.parentElement)
+  ]
+}
+
 // Controls that go on while OK is held: the jumps in the player, and plus and minus in a
 // window. They have no hook of their own, so they are known by their class or icon.
 export function isStepControl(el) {
