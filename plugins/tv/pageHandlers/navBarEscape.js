@@ -7,16 +7,17 @@
  * is inside a scroll container separate from the appbar.
  *
  * In the listening history and the running downloads a held Up stops at the
- * top, as in the grids, and a fresh press goes on to the appbar.
+ * top, as in the grids, and a fresh press goes on to the appbar. The same goes
+ * for a playlist or a collection without a single control.
  *
  * Extracted from plugins/tv-navigation.js during v1.0.10 refactor.
  * Returns true if handled, false to fall through.
  */
 
 import { tvContext } from '../context.js'
-import { findPageScrollContainer, isDownloadingPage } from '../scrollHelpers.js'
+import { findPageScrollContainer, isDownloadingPage, isGroupPage } from '../scrollHelpers.js'
 import { isFirstHistoryTime } from '../selectors.js'
-import { findVerticalTarget } from '../spatialNav.js'
+import { findNearestControl, findVerticalTarget } from '../spatialNav.js'
 import { isFocusLost } from '../userActivity.js'
 
 function focusAppbar() {
@@ -25,14 +26,20 @@ function focusAppbar() {
   return !!appbarFocusable
 }
 
+// The running downloads never have a control. An empty playlist or collection has none,
+// but one with a control further down the page does.
+function hasNoControl(pageContainer) {
+  return isDownloadingPage() || (isGroupPage() && !findNearestControl(pageContainer, { ignoreViewport: true }))
+}
+
 export function handleNavBarEscape(event, key, activeEl) {
   if (key !== 'ArrowUp') return false
 
   const pageContainer = findPageScrollContainer()
   if (!pageContainer) return false
 
-  // The running downloads have nothing to focus, so there it is the page that is at its top
-  if (isFirstHistoryTime(activeEl) || (isDownloadingPage() && isFocusLost() && pageContainer.scrollTop < 1)) {
+  // With nothing to focus it is the page that is at its top
+  if (isFirstHistoryTime(activeEl) || (isFocusLost() && pageContainer.scrollTop < 1 && hasNoControl(pageContainer))) {
     event.preventDefault()
     if (tvContext.isKeyRepeat) return true
     pageContainer.scrollTop = 0 // it can still be on its way there

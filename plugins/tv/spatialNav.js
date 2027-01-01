@@ -162,18 +162,20 @@ export function findVerticalTarget(direction) {
 /**
  * The visible control in container closest to where focus was lost, first in the
  * same row, or closest to the top-left corner when that is not known. Used when focus is on <body>,
- * where there is no current element to move from.
+ * where there is no current element to move from. With ignoreViewport, controls that
+ * are scrolled out of view count as well.
  */
-export function findNearestControl(container) {
+export function findNearestControl(container, options = {}) {
   const bounds = container.getBoundingClientRect()
   const from = tvContext.lostFocusRect || { left: bounds.left, right: bounds.left, top: bounds.top, bottom: bounds.top }
 
   let nearest = null
   let nearestDistance = Infinity
   let nearestInRow = false
-  scanPage().forEach((rect, el) => {
+  const rects = options.ignoreViewport ? getFocusableRects(container, options) : scanPage()
+  rects.forEach((rect, el) => {
     if (!container.contains(el)) return
-    if (rect.bottom <= bounds.top || rect.top >= bounds.bottom) return
+    if (!options.ignoreViewport && (rect.bottom <= bounds.top || rect.top >= bounds.bottom)) return
     // Gap between the two boxes, so a wide button's neighbor counts as close
     const gapX = Math.max(0, rect.left - from.right, from.left - rect.right)
     const gapY = Math.max(0, rect.top - from.bottom, from.top - rect.bottom)

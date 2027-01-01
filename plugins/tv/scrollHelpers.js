@@ -24,13 +24,18 @@ const pageScrollContainerIds = [
 function findContainerByRoute() {
   const path = window.location.pathname
   if (isHistoryPath(path) || isDownloadingPage()) return document.querySelector('#content > .overflow-y-auto')
-  if (/^\/(playlist|collection)\/[^/]+\/?$/.test(path)) return document.querySelector('#content > div > .overflow-y-auto')
+  if (isGroupPage()) return document.querySelector('#content > div > .overflow-y-auto')
   return null
 }
 
 // The running downloads: a page with nothing to focus
 export function isDownloadingPage() {
   return /^\/downloading\/?$/.test(window.location.pathname)
+}
+
+// A playlist or a collection
+export function isGroupPage() {
+  return /^\/(playlist|collection)\/[^/]+\/?$/.test(window.location.pathname)
 }
 
 export function findPageScrollContainer(fallbackEl) {
