@@ -150,6 +150,8 @@ function registerRouterHooks(store) {
   })
 
   store.app.router.afterEach(async (to) => {
+    // An arrow pressed while this page was still loading chose a column on the page before
+    tvContext.gridIntendedX = null
     // Reset the flag on every navigation so a previous page's restore
     // doesn't block focus setup on the new page
     tvContext.fingerprintRestoreActive = false

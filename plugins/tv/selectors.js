@@ -47,9 +47,10 @@ export function findShelfCard(el) {
   return el?.closest?.('[id^="shelf-"] > [id*="-card-"][tabindex="0"]') || null
 }
 
-// The same for the wrapped grid of an author's own page.
+// The same for the wrapped grids: the one of an author's own page, and the Authors page,
+// which has no hook of its own, so its cards are known by their place and their class.
 export function findWrappedCard(el) {
-  return el?.closest?.('[data-tv-grid] > *') || null
+  return el?.closest?.('[data-tv-grid] > *, #bookshelf > .flex-wrap > .author-card-wrapper') || null
 }
 
 const HISTORY_PATH = /^\/media\/[^/]+\/history\/?$/

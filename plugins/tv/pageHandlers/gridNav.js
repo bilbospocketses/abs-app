@@ -15,8 +15,8 @@ import { tvContext } from '../context.js'
 import { getScrollBehavior, scrollParentToReveal, findPageScrollContainer } from '../scrollHelpers.js'
 import { isVisible } from '../visibility.js'
 import { getActiveOverlay } from '../overlayFocus.js'
-import { findShelfCard } from '../selectors.js'
-import { findHorizontalTarget, findVerticalTarget, findShelfVerticalTarget, findNearestControl, forgetPageScan, isInFirstShelfRow, rememberGridCol, rememberGridRow } from '../spatialNav.js'
+import { findShelfCard, findWrappedCard } from '../selectors.js'
+import { findHorizontalTarget, findVerticalTarget, findShelfVerticalTarget, findWrappedVerticalTarget, findNearestControl, forgetPageScan, isInFirstShelfRow, isInFirstWrappedRow, rememberGridCol, rememberGridRow } from '../spatialNav.js'
 import { isFocusLost, takeCheckpoint, hasPressedKeySince } from '../userActivity.js'
 
 // Suppress focusout recovery until callback has run. There is one timer for all
@@ -69,18 +69,19 @@ function moveVertically(key) {
   // remembered grid position when focus has dropped to <body> during
   // virtualizer churn — exactly when the geometric finder sampled a
   // half-rendered row and collapsed focus to column 1 / the last column.
+  // The wrapped grid of the Authors page has a rule of its own, which keeps the column too.
   // Falls through to geometry for grid-exit moves (e.g. ArrowUp to the toolbar)
   // and other pages; a not-yet-mounted target row takes the scroll-and-retry path
   // in handleGridNav.
   const shelfHit = findShelfVerticalTarget(key)
-  const next = shelfHit ? shelfHit.card : findVerticalTarget(key)
+  const next = shelfHit ? shelfHit.card : findWrappedVerticalTarget(key) || findVerticalTarget(key)
   if (!next) return null
 
   if (shelfHit) {
     tvContext.lastGridIndex = shelfHit.index
     tvContext.lastGridPrefix = shelfHit.prefix
     tvContext.gridIntendedCol = shelfHit.col
-  } else if (!isFocusLost() && !findShelfCard(document.activeElement)) {
+  } else if (!isFocusLost() && !findShelfCard(document.activeElement) && !findWrappedCard(document.activeElement)) {
     // Coming into the grid from the toolbar or tab bar is a fresh choice of
     // column, not a hijack
     rememberGridCol(next)
@@ -116,7 +117,7 @@ export function handleGridNav(event, key) {
     event.preventDefault()
     // A held Up stops at the first row. Leaving the grid takes a fresh press, so
     // that fast scrolling never runs on into the toolbar and the tab bar.
-    if (key === 'ArrowUp' && isInFirstShelfRow()) {
+    if (key === 'ArrowUp' && (isInFirstShelfRow() || isInFirstWrappedRow())) {
       if (tvContext.isKeyRepeat) return true
       // The bars are only a target when the page is at its top, and after quick
       // presses it is still on its way there. Finish that scroll first.

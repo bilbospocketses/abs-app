@@ -284,7 +284,7 @@ function findLastIndexInRow(row, prefix) {
   return indexes.length ? Math.max(...indexes) : null
 }
 
-// The card above or below in the wrapped grid of an author's own page, or null
+// The card above or below in a wrapped grid (the Authors page, an author's own page), or null
 // at the first and the last row. All its cards are on the page, so the rows come from
 // the layout and not from what is on screen: during a smooth scroll the next row can
 // still be out of view. The last row is centered, so its cards are not in the columns
