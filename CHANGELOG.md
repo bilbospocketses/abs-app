@@ -18,6 +18,7 @@ Entries below are quoted from `docs/PR_DESCRIPTION.md` where that file has a per
 - **fix(tv): leaving a page that is still loading no longer disturbs the next page.** (`plugins/tv/focusMemory.js`)
 - **fix(tv): Down goes from the tabs to the toolbar and then to the first row** — it used to jump to the second row. (`plugins/tv/spatialNav.js`)
 - **fix(tv): Back returns to the same book after you change the sort or filter.** (`plugins/tv/focusMemory.js`)
+- **fix(tv): Back from an episode returns to that episode** — the focus came to the next one, after about 4 seconds, and the page stood too far down. (`plugins/tv/focusMemory.js`)
 - **fix(tv): fast scrolling up works like fast scrolling down** — in the Library, Series, Collections and Playlists every step is one row, the ring keeps its column and stops when you let go. Holding Up stops at the first row; press Up again for the toolbar. The books on an author's own page keep the column too. (`plugins/tv/`, `pages/author/_id.vue`)
 - **fix(tv): Up from a short last row, and Down after a new library, sort or filter, go straight.** (`plugins/tv/spatialNav.js`)
 - **fix(tv): one press of OK does one thing** — holding it no longer switches a setting back and forth, and picking a library no longer runs twice. Plus and minus, and the jumps of the player, still go on while you hold OK. (`plugins/tv/`)

@@ -108,7 +108,7 @@ A page is remembered under the URL the browser shows, query included (`getPageKe
 | Collections grid | Click collection | Collection detail | Collection card | ID (`#collection-card-N`) | Yes | Yes |
 | Playlists grid | Click playlist | Playlist detail | Playlist card | ID (`#playlist-card-N`) | Yes | Yes |
 | Authors grid | Click author | Author detail | Author card | Author index | Yes | No |
-| Author detail | Click book card | Book detail | Author book card | ID (`#author-book-N`) | Yes | No |
+| Author detail | Click book card | Book detail | First book, page at its top (on purpose, see `beforeEach` in `listeners.js`) | None | No | No |
 | Playlist detail | Ellipsis → History | History page | Ellipsis button | Structural path | Yes | No |
 | Item detail | Ellipsis → History | History page | Ellipsis button | Structural path | Yes | No |
 | Podcast page | Click episode title | Episode detail | Episode row element | Structural path / ID | Yes | No |
@@ -124,7 +124,7 @@ The back arrow is excluded from the `isExplicitNavElement` check via `aria-label
 
 ### Scroll Restore Timing
 
-Scroll position is restored **synchronously before each element lookup attempt** via `ensureScroll()`. This ensures the target element is in the viewport when `isVisible()` checks it. Previous approach (parallel timers for scroll and lookup) caused a regression where off-screen elements were rejected before scroll completed.
+Scroll position is restored **synchronously before each element lookup attempt** via `ensureScroll()`. This ensures the target element is in the viewport when `isVisible()` checks it. Previous approach (parallel timers for scroll and lookup) caused a regression where off-screen elements were rejected before scroll completed. The page of a book or podcast also puts its old position back by itself, but before its cover has its full size, and so ends up too far down. `ensureScroll()` corrects that: it acts whenever the page is not where it was.
 
 ```
 ensureScroll() → element lookup → isVisible() check → focus or retry

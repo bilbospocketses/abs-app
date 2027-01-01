@@ -133,7 +133,7 @@ export function restoreFromFingerprint(fingerprint) {
   const ensureScroll = () => {
     if (fingerprint.scrollTop <= 0) return
     const scrollContainer = document.getElementById('bookshelf-wrapper') || document.querySelector('.overflow-y-auto')
-    if (scrollContainer && scrollContainer.scrollTop < fingerprint.scrollTop * 0.5) {
+    if (scrollContainer && Math.abs(scrollContainer.scrollTop - fingerprint.scrollTop) > 1) {
       scrollContainer.scrollTop = fingerprint.scrollTop
     }
   }

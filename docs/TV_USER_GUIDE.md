@@ -291,7 +291,7 @@ The app remembers where your focus was when you navigate deeper into content. Wh
 | Collections grid | Open a collection | Back to Collections | The same collection card |
 | Playlists grid | Open a playlist | Back to Playlists | The same playlist card |
 | Authors grid | Open an author | Back to Authors | The same author card |
-| Author detail | Open a book | Back to Author | The same book card |
+| Author detail | Open a book | Back to Author | The first book, with the page at its top |
 | Playlist detail | Ellipsis → History | Back to Playlist | The ellipsis button you opened |
 | Book detail | Ellipsis → History | Back to Book | The ellipsis button you opened |
 
