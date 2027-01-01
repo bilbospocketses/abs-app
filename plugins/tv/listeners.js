@@ -367,13 +367,19 @@ function registerFocusOutHandler() {
       recoverFocusInModal(lostInModal.control)
       return
     }
+    // The guard of an Up or Down keeps this recovery out, because a card can come back. In the
+    // search for a new podcast nothing comes back, so look again when the guard is over.
+    const searchField = findPodcastSearchField()
+    if (searchField && isFocusLost() && tvContext.verticalNavInProgress) {
+      focusLossTimer = setTimeout(recoverFocus, 500)
+      return
+    }
     if (shouldLeaveFocusAlone()) return
     const statsPage = document.getElementById('stats-page')
     if (statsPage && !findFullscreenPlayer()) {
       focusLossTimer = setTimeout(() => recoverStatsFocus(statsPage, 10), 300)
       return
     }
-    const searchField = findPodcastSearchField()
     if (searchField && (searchField === lostControl || !findPodcastResults().length) && !findFullscreenPlayer()) {
       recoverSearchFocus(searchField)
       return

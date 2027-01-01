@@ -124,7 +124,7 @@ export function isPodcastSearchStop(el) {
   return !!el?.matches?.('[data-tv-target="podcast-result"], [data-tv-target="podcast-back"]')
 }
 
-// Before every look for something to focus
+// On every key press, and before the first control of a page is looked for
 export function markPageStops() {
   markHistoryTimes()
   markPodcastSearch()
