@@ -108,7 +108,8 @@ function dispatchKey(event) {
   if (streamContainer && handlePlayerNav(event, key, activeEl, streamContainer)) return
 
   // A time in the listening history: the page's own click plays from there. A checkbox: the
-  // browser does nothing on Enter.
+  // browser clicks it on Enter too, but only while its own arrow navigation is on.
+  // preventDefault() keeps it to one click.
   if (key === 'Enter' && (isHistoryTime(activeEl) || isCheckbox(activeEl))) {
     event.preventDefault()
     activeEl.click()
