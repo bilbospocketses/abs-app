@@ -440,6 +440,8 @@ function registerOverlayWatchers(store) {
   )
   new MutationObserver(() => {
     const modal = findTopModal()
+    // Back (init.client.js) asks this flag whether there is a modal to close
+    store.commit('globals/setIsModalOpen', !!modal)
     if (modal === topModal) return
     topModal = modal
     clearTimeout(modalDebounceTimer)

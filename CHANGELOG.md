@@ -30,6 +30,7 @@ Entries below are quoted from `docs/PR_DESCRIPTION.md` where that file has a per
 - **fix(tv): the focus ring no longer waits 4 seconds after the last episode of a list is played to its end** — it returns in under a second, as after any other episode. (`plugins/tv/focusMemory.js`, `listeners.js`, `pageHandlers/episodeRow.js`)
 - **fix(tv): the focus ring can be seen in the light theme** — a thin dark line now runs beside it. (`tv-focus.css`, `TvFocusColorPicker.vue`)
 - **fix(tv): the listening history, the running downloads, playlists and collections scroll with Up and Down** — the first two did not move at all, and below a long description no item of a playlist or a collection could be reached. (`plugins/tv/scrollHelpers.js`, `pageHandlers/navBarEscape.js`)
+- **fix(tv): Back closes a window that was opened from the ⋮ menu** — in Add to Playlist and Open RSS Feed it left the page instead, and the window stayed open on top of the page before. (`plugins/tv/listeners.js`)
 - **perf(tv): faster key response on long pages.** (`plugins/tv/visibility.js`, `spatialNav.js`)
 - **ci: every PR gets the required build check** — a PR that touched only `ios/` or `readme.md` skipped the build, so the required check never reported and the merge stayed blocked. (`.github/workflows/build-apk.yml`)
 - **ci: the release tag is no longer pasted into a shell script** — it now reaches the attestation workflow as an environment variable. (`.github/workflows/attest-release-apk.yml`)
