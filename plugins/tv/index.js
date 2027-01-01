@@ -15,7 +15,7 @@ import { tvContext } from './context.js'
 import { findPageScrollContainer } from './scrollHelpers.js'
 import { getActiveOverlay, handleOverlayNavigation } from './overlayFocus.js'
 import { focusFirstContentOnLoad, focusFullscreenPlayer } from './focusEntry.js'
-import { findFullscreenPlayer, isCheckbox, isHistoryTime, isPodcastSearchBusy, isPodcastSearchStop, markPageStops } from './selectors.js'
+import { findFullscreenPlayer, isCheckbox, isHistoryTime, isListRow, isPodcastSearchBusy, isPodcastSearchStop, markPageStops } from './selectors.js'
 import { runWithPageScan } from './spatialNav.js'
 import { isFocusLost, isTextField, leaveArrowToCaret, noteKeyDown, noteKeyPress, noteKeyUp, repeatsWhileHeld } from './userActivity.js'
 
@@ -108,9 +108,10 @@ function dispatchKey(event) {
   if (streamContainer && handlePlayerNav(event, key, activeEl, streamContainer)) return
 
   // A time in the listening history: the page's own click plays from there. A podcast that was
-  // found, and the row back to them: the same. A checkbox: the browser clicks it on Enter too,
-  // but only while its own arrow navigation is on. preventDefault() keeps it to one click.
-  if (key === 'Enter' && (isHistoryTime(activeEl) || isPodcastSearchStop(activeEl) || isCheckbox(activeEl))) {
+  // found, and the row back to them: the same. A row of the list view: its click opens the book.
+  // A checkbox: the browser clicks it on Enter too, but only while its own arrow navigation is
+  // on. preventDefault() keeps it to one click.
+  if (key === 'Enter' && (isHistoryTime(activeEl) || isPodcastSearchStop(activeEl) || isListRow(activeEl) || isCheckbox(activeEl))) {
     event.preventDefault()
     if (!isPodcastSearchBusy()) activeEl.click()
     return

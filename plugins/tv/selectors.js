@@ -17,6 +17,7 @@
  * - [data-tv-target="history-time"] — a time in the listening history.
  * - [data-tv-target="podcast-result"] — a podcast that the search for a new one has found.
  * - [data-tv-target="podcast-back"] — the row that leads from the form for it back to them.
+ * - [data-tv-target="list-row"] — a book or podcast in the list view of the Library or a series.
  */
 
 // Every kind of card a content page can show.
@@ -44,7 +45,7 @@ export function findFullscreenPlayer() {
 }
 
 // The card in a virtualized bookshelf row (LazyBookshelf.vue) that has el in it, or is el.
-// The rows of the list view can't take focus, so they don't count.
+// In the list view each shelf has one: the row that markListRows() below has marked.
 export function findShelfCard(el) {
   return el?.closest?.('[id^="shelf-"] > [id*="-card-"][tabindex="0"]') || null
 }
@@ -129,10 +130,31 @@ export function isPodcastSearchStop(el) {
   return !!el?.matches?.('[data-tv-target="podcast-result"], [data-tv-target="podcast-back"]')
 }
 
+// ── The list view of the Library and of a series (LazyListBookCard.vue) ──
+
+// A row has a click and no tabindex, unlike the cards of the grid view. LazyBookshelf draws rows
+// while the page scrolls, so this also runs by itself wherever a row is looked for after that.
+export function markListRows() {
+  document.querySelectorAll('[id^="shelf-"] > [id^="book-card-"]:not([tabindex])').forEach((row) => {
+    row.setAttribute('tabindex', '0')
+    row.setAttribute('data-tv-target', 'list-row')
+  })
+}
+
+// The row that has el in it, or is el
+export function findListRow(el) {
+  return el?.closest?.('[data-tv-target="list-row"]') || null
+}
+
+export function isListRow(el) {
+  return !!el && el === findListRow(el)
+}
+
 // On every key press, and before the first control of a page is looked for
 export function markPageStops() {
   markHistoryTimes()
   markPodcastSearch()
+  markListRows()
 }
 
 // The checkbox of Checkbox.vue is the only one in the app. It lies invisible over the box that

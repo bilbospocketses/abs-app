@@ -14,7 +14,7 @@ import { tvContext } from './context.js'
 import { isGridPage, scrollParentToReveal, findPageScrollContainer } from './scrollHelpers.js'
 import { restoreFromFingerprint, getPageKey } from './focusMemory.js'
 import { getActiveOverlay } from './overlayFocus.js'
-import { CARD_SELECTOR, findFullscreenPlayer, findPlayButton, markPageStops } from './selectors.js'
+import { CARD_SELECTOR, findFullscreenPlayer, findPlayButton, markListRows, markPageStops } from './selectors.js'
 import { takeCheckpoint, hasNavigatedSince, hasPressedKeySince, hasUserMovedSince, hasUserMovedSinceAction, isFocusLost, isTextField } from './userActivity.js'
 
 // Focus the player's play/pause button, unless focus is in the player already.
@@ -32,6 +32,7 @@ export function focusFirstContentElement() {
     return true
   }
   // Try cards first (bookshelf pages)
+  markListRows()
   const card = document.querySelector(CARD_SELECTOR)
   if (card) {
     card.focus({ preventScroll: true })

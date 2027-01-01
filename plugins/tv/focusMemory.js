@@ -13,7 +13,7 @@
 import { tvContext } from './context.js'
 import { isVisible, getAllFocusable } from './visibility.js'
 import { findPageScrollContainer, scrollParentToReveal } from './scrollHelpers.js'
-import { findTopModal } from './selectors.js'
+import { findTopModal, markListRows } from './selectors.js'
 import { hasLeftList } from './pageHandlers/episodeRow.js'
 import { takeCheckpoint, hasNavigatedSince, hasPressedKeySince, hasUserMovedSince } from './userActivity.js'
 
@@ -159,6 +159,7 @@ export function restoreFromFingerprint(fingerprint) {
       attempts++
       // Apply scroll before element lookup so target is in viewport
       ensureScroll()
+      markListRows()
       // Look up scroll container fresh — page may have just mounted
       const scrollContainer = document.getElementById('bookshelf-wrapper') || document.querySelector('.overflow-y-auto')
       let el = null

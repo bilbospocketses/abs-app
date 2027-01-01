@@ -10,7 +10,7 @@
  */
 
 import { tvContext } from './context.js'
-import { isHistoryPath, isHistoryTime, isPodcastSearchPath } from './selectors.js'
+import { findListRow, isHistoryPath, isHistoryTime, isPodcastSearchPath } from './selectors.js'
 
 // ── Page scroll container lookup ──
 // Centralized lookup for the main scrollable container on the current page.
@@ -84,8 +84,10 @@ export function findScrollableParent(el) {
   return null
 }
 
-export function scrollParentToReveal(el) {
+export function scrollParentToReveal(target) {
   const behavior = getScrollBehavior()
+  // With the focus on the Play button of a row in the list view, all of the row is shown
+  const el = findListRow(target) || target
 
   // Horizontal: scroll the shelf row to reveal the card
   let parent = el.parentElement
