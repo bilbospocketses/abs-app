@@ -169,6 +169,12 @@ export function restoreFromFingerprint(fingerprint) {
         const candidates = Array.from(document.querySelectorAll(fingerprint.selector))
         // Prefer the visible one; stale orphans have zero-size bounding rects
         el = candidates.find((c) => isVisible(c)) || null
+        // The title of an episode is taken off the screen too: a podcast whose whole description
+        // was open comes back with it folded, and its list is higher then. There are no stale
+        // titles, and scrollParentToReveal() below shows this one.
+        if (!el && fingerprint.selector.startsWith('#episode-')) {
+          el = candidates.find((c) => isVisible(c, { ignoreViewport: true })) || null
+        }
       }
 
       // 2. Author cards by index
