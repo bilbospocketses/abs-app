@@ -60,6 +60,7 @@ TV overlay/target detection uses dedicated `data-*` attributes rather than Tailw
 | `data-tv-overlay="side-drawer"` | side-drawer panel in `components/app/SideDrawer.vue` (bound to `show` — present only while open) | `findVisibleSideDrawer()` → `getActiveOverlay()` (`overlayFocus.js`) + drawer-open watcher (`listeners.js`) |
 | `data-tv-grid` | the wrapping grid of books in `pages/author/_id.vue`; its children are the cards | `findWrappedCard()` → `findWrappedVerticalTarget()` (`spatialNav.js`) |
 | none: `#bookshelf > .flex-wrap > .author-card-wrapper` | the cards of the Authors page (`pages/bookshelf/authors.vue`), which is upstream's and has no hook of its own | `findWrappedCard()`, as above |
+| none: `#bookshelf-wrapper > div > .overflow-y-auto` with a field in it | the form for a new podcast (`pages/bookshelf/add-podcast.vue`), which is upstream's | `findPodcastForm()` → `findPageScrollContainer()` (`scrollHelpers.js`) |
 | `data-tv-target="play-button"` | primary Play `<ui-btn>` on item / episode / playlist / collection detail pages | `findPlayButton()` → `focusFirstContentElement()` (`focusEntry.js`) + redirect handler (`listeners.js`) |
 | `data-tv-target="history-time"` | the times in the listening history, set while the page is open by `markHistoryTimes()` (`selectors.js`), not in the Vue page | `isHistoryTime()`, `isFirstHistoryTime()`, `tv-focus.css` |
 
@@ -169,6 +170,8 @@ The Authors page is a grid page, so `gridNav.js` handles its keys. On an author'
 ### Pages whose scroll container has no id
 
 `findPageScrollContainer()` (`scrollHelpers.js`) knows a page's scroll container by its id. Four pages have none: the listening history (`/media/:id/history`), the running downloads (`/downloading`), a playlist and a collection. There `findContainerByRoute()` takes the element with `overflow-y-auto` directly below `#content`, or one level deeper on the last two. Other pages, such as Downloads, have the same shape and keep what they do, so the route decides. This hangs on the markup of those four pages: if it changes, they no longer scroll. Once the container is known, `handleItemPage()` scrolls them like a book page.
+
+The form for a new podcast (`/bookshelf/add-podcast`) scrolls inside `#bookshelf-wrapper`, which has an id but does not scroll there. `findPodcastForm()` returns the inner element while the form is open. The search results before it are in an element of the same shape, but without a field, and nothing changes for them.
 
 - **The listening history.** A click on a time plays from there, but the times have no `tabindex`. `markHistoryTimes()` gives them one, before every key press and before the first focus, because the page adds lines while it is open. OK clicks the time, and the page does the rest. The ring starts on the newest entry each time the page is opened, so its remembered focus is dropped on leaving. It also goes to the newest entry when the player closes: playing adds a line, so a remembered place would lead to another line or to none.
 - **The running downloads** have nothing to focus. Up/Down scroll the page, and Up at its top goes to the appbar.
