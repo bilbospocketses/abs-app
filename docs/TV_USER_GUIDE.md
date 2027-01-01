@@ -240,6 +240,8 @@ When a modal dialog or overlay opens (e.g., libraries selector, chapter list, sl
 - Press **Back** to close the modal
 - Focus automatically returns to the element that opened the modal
 
+The lists that open below a button, such as the media type on **Local Folders** and the folder when you add a podcast, work the same way: **Up/Down** goes from entry to entry, **Enter** chooses one, and **Back** closes the list without choosing.
+
 ---
 
 ## Settings and System Pages

@@ -5,7 +5,7 @@
  *   1. Router hooks (beforeEach / afterEach for focus memory)
  *   2. Player observer + watchers (auto-expand + close handling)
  *   3. Focus-out recovery handler (DOM removal recovery)
- *   4. Overlay watchers (side drawer + modal open/close)
+ *   4. Overlay watchers (side drawer + modal + dropdown list open/close)
  *   5. EventBus subscribers (library-changed, bookshelf-total-entities, user-settings)
  *   6. Grid focus correction (native focus engine column hijacks)
  *
@@ -19,8 +19,8 @@ import { tvContext } from './context.js'
 import { isVisible, getAllFocusable } from './visibility.js'
 import { scrollParentToReveal } from './scrollHelpers.js'
 import { getElementFingerprint, restoreFromFingerprint, getPageKey, forgetPageFocus } from './focusMemory.js'
-import { saveFocusBeforeOverlay, restoreFocusAfterOverlay, focusOpenModal, getActiveOverlay } from './overlayFocus.js'
-import { findFullscreenPlayer, findPlayButton, findPodcastResults, findPodcastSearchField, findTopModal, findVisibleSideDrawer, isHistoryPath, isPodcastSearchBusy, isPodcastSearchPath } from './selectors.js'
+import { saveFocusBeforeOverlay, restoreFocusAfterOverlay, focusOpenModal, getActiveOverlay, enterDropdown, leaveDropdown, closeDropdown } from './overlayFocus.js'
+import { findFullscreenPlayer, findOpenDropdown, findPlayButton, findPodcastResults, findPodcastSearchField, findTopModal, findVisibleSideDrawer, isHistoryPath, isPodcastSearchBusy, isPodcastSearchPath } from './selectors.js'
 import { resetGridMemory } from './spatialNav.js'
 import { isFocusLost, takeCheckpoint, hasNavigatedSince, hasPressedKeySince, hasUserMovedSince, runUnlessUserMoves } from './userActivity.js'
 import {
@@ -488,16 +488,26 @@ function registerOverlayWatchers(store) {
       if (isOpen) noteModalOpen()
     }
   )
-  new MutationObserver(() => {
-    const modal = findTopModal()
+  const overlayObserver = new MutationObserver(() => {
+    const dropdown = findOpenDropdown()
+    if (dropdown && findFullscreenPlayer()) closeDropdown() // the player covers it
+    const modal = findTopModal() || dropdown
     // Back (init.client.js) asks this flag whether there is a modal to close
     store.commit('globals/setIsModalOpen', !!modal)
     if (modal === topModal) return
+    const before = topModal
     topModal = modal
     clearTimeout(modalDebounceTimer)
+    if (!modal) watchModals() // the page below needs no watching any more
     if (modal) {
       noteModalOpen()
-      enterOverlay(focusOpenModal, 350)
+      if (modal === dropdown) enterDropdown(dropdown)
+      else enterOverlay(focusOpenModal, 350)
+    } else if (!before.matches('.modal')) {
+      // A list does not slide away like a modal, and no other one opens after it
+      modalWasOpen = false
+      tvContext.focusHistory.shift()
+      leaveDropdown(before)
     } else {
       // Modal closed — wait a beat to see if another opens immediately
       const checkpoint = takeCheckpoint()
@@ -506,7 +516,19 @@ function registerOverlayWatchers(store) {
         leaveOverlay(checkpoint)
       }, 400)
     }
-  }).observe(document.body, { childList: true })
+  })
+  const watchModals = () => overlayObserver.observe(document.body, { childList: true })
+  watchModals()
+  // The list of a dropdown opens, closes and goes away deep in the page. Only a click on its
+  // button opens it, so the whole page is watched from then on until it is closed.
+  document.addEventListener('click', (event) => {
+    if (!event.target.closest?.('button[aria-haspopup="listbox"]')) return
+    overlayObserver.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['class', 'style'] })
+  }, true)
+  // Back and Escape send this to close what is open. A modal closes itself.
+  store.app.$eventBus?.$on('close-modal', () => {
+    if (findOpenDropdown() && !findTopModal()) closeDropdown()
+  })
 }
 
 function registerEventBusSubscribers(store) {

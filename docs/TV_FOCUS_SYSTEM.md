@@ -12,7 +12,7 @@ The focus system has three core layers, plus a slim dispatcher and a listener/wa
 
 1. **Spatial Navigation** (`plugins/tv/spatialNav.js`) — `findVerticalTarget()` / `findHorizontalTarget()` pick the nearest focusable element in the pressed direction using bounding-rect geometry. Each finder snapshots every candidate's rect once per keypress into an ephemeral `Map` to avoid repeated forced reflows (see *Spatial nav rect caching* below).
 2. **Fingerprint Restore** (`plugins/tv/focusMemory.js`) — `getElementFingerprint()` / `restoreFromFingerprint()` save and restore focus position across router navigations (Back button).
-3. **Overlay Focus Trapping** (`plugins/tv/overlayFocus.js`) — `handleOverlayNavigation()` / `getActiveOverlay()` trap D-pad navigation inside modals and drawers, with a focus-history stack (`tvContext.focusHistory`) for open/close restore.
+3. **Overlay Focus Trapping** (`plugins/tv/overlayFocus.js`) — `handleOverlayNavigation()` / `getActiveOverlay()` trap D-pad navigation inside modals, drawers and open dropdown lists, with a focus-history stack (`tvContext.focusHistory`) for open/close restore.
 
 The Nuxt plugin entry + the slim key dispatcher live in `plugins/tv/index.js`; router hooks, player/overlay watchers, the focus-out recovery handler, and the eventBus subscribers are all registered by `registerAllTvListeners()` in `plugins/tv/listeners.js`. Shared singleton state lives in `plugins/tv/context.js` (the `tvContext` object).
 
@@ -64,6 +64,7 @@ TV overlay/target detection uses dedicated `data-*` attributes rather than Tailw
 | none: the search field, the layer over a page that waits for the server, and the row with the icon `arrow_back`, each by its place below `#bookshelf-wrapper > div` | the same page | `findPodcastSearchField()`, `isPodcastSearchBusy()` and `markPageStops()` (`selectors.js`) |
 | none: `input[type="checkbox"]` and `label > div:first-child` | the real checkbox in `components/ui/Checkbox.vue`, and the box drawn for it | `isCheckbox()` → `isStyleVisible()` (`visibility.js`) and the Enter handler (`index.js`); `tv-focus.css` |
 | none: `[id^="bookmark-row-"]`, and the icons `edit`, `delete`, `add` and `arrow_back` in their places | the window with the bookmarks (`components/modals/BookmarksModal.vue`, `bookmarks/BookmarkItem.vue`), which is upstream's | `findBookmarkControls()` → `makeOptionsFocusable()` (`overlayFocus.js`); `tv-focus.css` |
+| none: `button[aria-haspopup="listbox"] + ul[role="listbox"]` with its `li[role="option"]`, `display: none` while it is closed and the class `menu-leave-active` while it fades out | the list in `components/ui/Dropdown.vue` (the media type on Local Folders, the folder for a new podcast), which is upstream's | `findOpenDropdown()` and `findChosenOption()` (`selectors.js`) → `getActiveOverlay()` (`overlayFocus.js`), the overlay watchers (`listeners.js`); `tv-focus.css` |
 | `data-tv-target="play-button"` | primary Play `<ui-btn>` on item / episode / playlist / collection detail pages | `findPlayButton()` → `focusFirstContentElement()` (`focusEntry.js`) + redirect handler (`listeners.js`) |
 | `data-tv-target="history-time"` | the times in the listening history, set while the page is open by `markPageStops()` (`selectors.js`), not in the Vue page | `isHistoryTime()`, `isFirstHistoryTime()`, `tv-focus.css` |
 | `data-tv-target="podcast-result"` and `"podcast-back"` | the podcasts that the search for a new one has found, and the row that leads from the form back to them, set in the same way | `isPodcastSearchStop()` (`index.js`), `focusFirstContentElement()` (`focusEntry.js`) |
@@ -76,7 +77,7 @@ When adding a new overlay or primary action that TV nav must find, add the docum
 
 ## Focus Ring Color (User-Customizable)
 
-The focus ring color is exposed as the `--tv-focus-color` CSS custom property defined on `:root.android-tv` in `assets/css/tv-focus.css`. All nine focus-ring presentations (border overlays, modal left-accents, drawer accents, generic outlines, checkboxes, settings dropdowns, player controls, etc.) reference `var(--tv-focus-color)` so a single property write retints every surface.
+The focus ring color is exposed as the `--tv-focus-color` CSS custom property defined on `:root.android-tv` in `assets/css/tv-focus.css`. All ten focus-ring presentations (border overlays, modal left-accents, drawer accents, generic outlines, checkboxes, settings dropdowns, dropdown lists, player controls, etc.) reference `var(--tv-focus-color)` so a single property write retints every surface.
 
 In the light theme each ring also gets a thin dark line beside it (`box-shadow`, at the end of `tv-focus.css`), because a white or yellow ring cannot be seen on a white page. A new kind of ring needs its own line there. The dark themes have no such line.
 
@@ -208,6 +209,7 @@ When a modal or drawer opens, the currently focused element is pushed to `focusH
 | Library selector | Library list modal | Save focus, focus first library item | Pop focus history, restore to selector |
 | Hamburger menu (☰) | Side drawer (Vuex) | Save focus, focus first drawer item | Pop focus history, restore to hamburger |
 | Sleep timer / Chapters | Modal | Save focus, focus first option | Pop focus history, restore to player button. If that button is gone (the moon icon turns into the timer), focus the player's play button |
+| Media type / Folder (`Dropdown.vue`) | List in the page | Save focus, focus the chosen option or the first | At once: focus the button of the list, unless a click has put the focus on another control |
 | More Info (from ellipsis) | Modal → Modal transition | Debounced — keeps original focus saved | Pop returns to original ellipsis, not intermediate modal |
 
 The side drawer only slides out of view when it closes. It gives up the focus at once, so that OK does not press a button in it that is no longer in view.
@@ -216,11 +218,21 @@ The side drawer only slides out of view when it closes. It gives up the focus at
 
 When one modal closes and another opens in quick succession (e.g., ellipsis → More Info), a debounce timer prevents the focus history from being corrupted. The original pre-modal element is preserved.
 
-`Modal.vue` and `FullscreenModal.vue` move themselves to the end of `<body>` while they are open, so **the modal on top** is the last `.modal` there (`findTopModal()` in `selectors.js`). A `MutationObserver` on `<body>` in `listeners.js` sees every change of it. Do not use the store flag `isModalOpen` or the `modal-open` class for this: when one modal opens in the same tick in which another closes, both can say that none is open. The Back handler in `init.client.js` uses the flag, so the observer also sets it to what is true, a modal in `<body>` or none, and Back closes that modal instead of leaving the page. `listeners.js` reads the flag for one thing only: it is the earliest sign that a modal opens, so the focus is saved then. `LibrariesModal.vue` focuses its first line before the observer runs.
+`Modal.vue` and `FullscreenModal.vue` move themselves to the end of `<body>` while they are open, so **the modal on top** is the last `.modal` there (`findTopModal()` in `selectors.js`). A `MutationObserver` on `<body>` in `listeners.js` sees every change of it. Do not use the store flag `isModalOpen` or the `modal-open` class for this: when one modal opens in the same tick in which another closes, both can say that none is open. The Back handler in `init.client.js` uses the flag, so the observer also sets it to what is true, a modal in `<body>`, an open dropdown list or none of them, and Back closes what is open instead of leaving the page. `listeners.js` reads the flag for one thing only: it is the earliest sign that a modal opens, so the focus is saved then. `LibrariesModal.vue` focuses its first line before the observer runs.
+
+### Dropdown Lists
+
+The list of `Dropdown.vue` opens in the page and not in `<body>`, and knows nothing of Back. While it is open and no modal is, it is the active overlay, and the observer on `<body>` treats it like a modal. The differences:
+
+- **Seeing it.** `aria-expanded` is always `"true"`, so the displayed list is the only sign (`findOpenDropdown()`). Only a click on its button opens it. From that click on, the observer watches the whole page, for the list to open, to close and to go away with its page or form, and when nothing is open any more it is back to watching `<body>` alone.
+- **Back.** `isModalOpen` is on while the list is open, so `init.client.js` sends `close-modal`, and `closeDropdown()` closes the list the way a click beside it does. The component listens for `touchstart` instead of `click` on a device with touch, so it gets both. Its button would not do: it is disabled while the form is being sent. **If the flag stayed on, Back would do nothing at all**, so it is never set by hand, only from what is on the page.
+- **Opening.** The focus goes in at once, without the wait for a modal that is still growing, and the page scrolls until the whole list can be seen. For that the list only fades in on a TV, without sliding (`tv-focus.css`). An empty list has nothing to focus: the ring stays on the button, and OK or Back closes it.
+- **Closing.** The options lose their `tabindex` again, so that an arrow pressed while the list fades out does not go to one of them.
+- **Something opens over it.** With a modal or the side menu on top, Back closes that one first, and the list gets the focus back if it is still open. The player closes the list.
 
 ### Items without a `tabindex`
 
-Most options of a list window (`li[role="option"]`) and the controls of the bookmark window have no `tabindex` of their own, and phones are to stay without one. `makeOptionsFocusable()` (`overlayFocus.js`) gives it to them before every look for something to focus, because a window can draw its items anew while it is open.
+Most options of a list window (`li[role="option"]`), those of a dropdown list and the controls of the bookmark window have no `tabindex` of their own, and phones are to stay without one. `makeOptionsFocusable()` (`overlayFocus.js`) gives it to them before every look for something to focus, because a window can draw its items anew while it is open.
 
 In the bookmark window the controls are, in this order: each bookmark, its pencil and its bin, and the green bar for a new one; in the form the back arrow, the note and the button. Other windows have some of the same icons, so `findBookmarkControls()` also asks for their place. The green bar lies over the end of the list (`sticky`), so `tv-focus.css` gives the bookmarks a `scroll-margin`. The bar is not there while the player is exactly at a bookmark. If the ring is on it then, it goes to the first bookmark, as described next.
 
