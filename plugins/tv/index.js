@@ -13,11 +13,11 @@
 
 import { tvContext } from './context.js'
 import { findPageScrollContainer } from './scrollHelpers.js'
-import { getActiveOverlay, handleOverlayNavigation } from './overlayFocus.js'
+import { getActiveOverlay, handleOverlayNavigation, isReading } from './overlayFocus.js'
 import { focusFirstContentOnLoad, focusFullscreenPlayer } from './focusEntry.js'
 import { findFullscreenPlayer, isBookUnsent, isCheckbox, isHistoryTime, isListRow, isPodcastSearchBusy, isPodcastSearchStop, markPageStops } from './selectors.js'
 import { runWithPageScan } from './spatialNav.js'
-import { isFocusLost, isTextField, leaveArrowToCaret, noteKeyDown, noteKeyPress, noteKeyUp, repeatsWhileHeld } from './userActivity.js'
+import { isBackKey, isFocusLost, isTextField, leaveArrowToCaret, noteKeyDown, noteKeyPress, noteKeyUp, repeatsWhileHeld } from './userActivity.js'
 
 import { handlePlayerNav } from './pageHandlers/playerNav.js'
 import { handleEpisodeRow } from './pageHandlers/episodeRow.js'
@@ -26,6 +26,7 @@ import { handleNavBarEscape } from './pageHandlers/navBarEscape.js'
 import { handleStatsPage } from './pageHandlers/statsPage.js'
 import { handleItemPage } from './pageHandlers/itemPage.js'
 import { handleGridNav } from './pageHandlers/gridNav.js'
+import { handleReaderKey, isHeldFromReader, leaveBookFrame } from './pageHandlers/reader.js'
 
 import { registerAllTvListeners } from './listeners.js'
 import { AbsDatabase } from '../capacitor/AbsDatabase'
@@ -43,8 +44,13 @@ const navigationKeys = ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Ente
 function handleKeyDownCapture(event) {
   noteKeyDown(event)
 
-  // An open ebook covers the page, and no key is taken away from it
-  if (tvContext.store.state.showReader) return
+  // An open book covers the page and takes the keys
+  if (isReading()) return handleReaderKey(event)
+  if (isHeldFromReader(event)) {
+    event.preventDefault()
+    event.stopPropagation()
+    return
+  }
 
   // One press of Enter is one action, however long it is held
   if (event.key === 'Enter' && tvContext.isKeyRepeat && !repeatsWhileHeld(document.activeElement)) {
@@ -102,7 +108,7 @@ function dispatchKey(event) {
     }
     // Close the overlay on Escape/GoBack/Back. Its watcher (listeners.js) goes back to
     // what had focus before.
-    if (key === 'Escape' || key === 'GoBack' || event.keyCode === 4) {
+    if (isBackKey(event)) {
       event.preventDefault()
       event.stopImmediatePropagation()
       if (tvContext.store.state.showSideDrawer) tvContext.store.commit('setShowSideDrawer', false)
@@ -171,6 +177,7 @@ export default function ({ store }) {
     document.addEventListener('keydown', handleKeyDownCapture, true)
     document.addEventListener('keyup', noteKeyUp, true)
     window.addEventListener('blur', noteKeyUp)
+    window.addEventListener('blur', () => leaveBookFrame(handleKeyDownCapture))
     document.addEventListener('keydown', handleKeyDown)
 
     // Poll for the first book card

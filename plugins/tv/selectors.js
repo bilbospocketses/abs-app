@@ -203,6 +203,40 @@ export function findChosenOption(list) {
   return options.find((option) => option.textContent.trim() === chosen) || options[0]
 }
 
+// ── An open book (components/readers/*.vue) ──
+
+// What Reader.vue draws while a book is open: the only .layout-wrapper with a theme of its own
+export function findReader() {
+  return document.querySelector('.layout-wrapper[data-theme]')
+}
+
+// Its toolbar, only while it is shown. Hidden it is above the edge of the screen.
+export function findReaderToolbar() {
+  return document.querySelector('.layout-wrapper[data-theme] > .transition-transform.translate-y-0')
+}
+
+// The text of a MOBI. It has no pages, and scrolls.
+export function findReaderScroller() {
+  return document.querySelector('.layout-wrapper[data-theme] > .mobi-ebook-viewer')
+}
+
+// The settings of the reader, one control for each: the slider, or the chosen one of the options side by side
+export function findSettings(modal) {
+  const settings = Array.from(modal.querySelectorAll('.toggle-btn-wrapper, input[type="range"]'))
+  return settings.map((setting) => (setting.matches('input') ? setting : setting.querySelector('.toggle-btn.selected') || setting.firstElementChild))
+}
+
+// The rows in the window with the info about a comic (ComicReader.vue)
+export function findComicInfo(modal) {
+  return Array.from(modal.querySelectorAll('.overflow-y-auto > div > p > strong:first-child')).map((name) => name.parentElement.parentElement)
+}
+
+// Where the ring begins in a window of the reader: the first setting, the page being read, the first chapter or the first
+// row of info. Without any of them, on the button that closes the window.
+export function findReaderStart(modal) {
+  return findSettings(modal)[0] || modal.querySelector('li.bg-success[role="option"]') || modal.querySelector('li[role="option"], ul a[href]') || findComicInfo(modal)[0] || modal.querySelector('button')
+}
+
 // Controls that go on while OK is held: the jumps in the player, and plus and minus in a
 // window. They have no hook of their own, so they are known by their class or icon.
 export function isStepControl(el) {

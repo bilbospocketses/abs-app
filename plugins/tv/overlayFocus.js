@@ -8,8 +8,18 @@
 
 import { tvContext } from './context.js'
 import { getAllFocusable } from './visibility.js'
-import { findBookmarkControls, findChosenOption, findOpenDropdown, findTopModal, findVisibleSideDrawer } from './selectors.js'
+import { findBookmarkControls, findChosenOption, findComicInfo, findFullscreenPlayer, findOpenDropdown, findReader, findTopModal, findVisibleSideDrawer } from './selectors.js'
 import { isTextField, leaveArrowToCaret, runUnlessUserMoves } from './userActivity.js'
+
+// The flag alone is not enough: only the default layout has a reader that can show the book
+export function isReaderOpen() {
+  return tvContext.store.state.showReader && !!findReader()
+}
+
+// An open book has the remote, and the page behind it must not get the focus. The fullscreen player lies over the book.
+export function isReading() {
+  return isReaderOpen() && !findFullscreenPlayer()
+}
 
 export function saveFocusBeforeOverlay() {
   const active = document.activeElement
@@ -36,8 +46,8 @@ export function restoreFocusAfterOverlay() {
 
 // Modal items have no tabindex, so that phones are not affected. This runs again before every
 // look for something to focus, because a modal can draw its items anew while it is open.
-function makeOptionsFocusable(modal) {
-  const options = [...modal.querySelectorAll('li[role="option"]'), ...findBookmarkControls(modal)]
+export function makeOptionsFocusable(modal) {
+  const options = [...modal.querySelectorAll('li[role="option"]'), ...findBookmarkControls(modal), ...(isReading() ? findComicInfo(modal) : [])]
   options.forEach((option) => {
     if (!option.hasAttribute('tabindex')) option.setAttribute('tabindex', '0')
   })
@@ -96,7 +106,8 @@ export function closeDropdown() {
   for (const type of ['click', 'touchstart']) document.documentElement.dispatchEvent(new Event(type))
 }
 
-export function handleOverlayNavigation(event, overlay) {
+// stops: what the arrows go through, if it is not everything that can have the focus
+export function handleOverlayNavigation(event, overlay, stops) {
   const { key } = event
   const active = document.activeElement
 
@@ -118,7 +129,7 @@ export function handleOverlayNavigation(event, overlay) {
   // Inside overlays, include scrolled-off items in the focusable set so long
   // lists (e.g. OrderModal's 13 sort options in a 70vh scroll container) wrap
   // correctly — scrollIntoView below brings the newly-focused item into view.
-  const focusables = getAllFocusable(overlay, { ignoreViewport: true })
+  const focusables = stops || getAllFocusable(overlay, { ignoreViewport: true })
   const currentIndex = focusables.indexOf(active)
 
   if (key === 'ArrowDown' || key === 'ArrowRight') {
