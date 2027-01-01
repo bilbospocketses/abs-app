@@ -60,6 +60,7 @@ TV overlay/target detection uses dedicated `data-*` attributes rather than Tailw
 | `data-tv-overlay="side-drawer"` | side-drawer panel in `components/app/SideDrawer.vue` (bound to `show` — present only while open) | `findVisibleSideDrawer()` → `getActiveOverlay()` (`overlayFocus.js`) + drawer-open watcher (`listeners.js`) |
 | `data-tv-grid` | the wrapping grid of books in `pages/author/_id.vue`; its children are the cards | `findWrappedCard()` → `findWrappedVerticalTarget()` (`spatialNav.js`) |
 | `data-tv-target="play-button"` | primary Play `<ui-btn>` on item / episode / playlist / collection detail pages | `findPlayButton()` → `focusFirstContentElement()` (`focusEntry.js`) + redirect handler (`listeners.js`) |
+| `data-tv-target="history-time"` | the times in the listening history, set while the page is open by `markHistoryTimes()` (`selectors.js`), not in the Vue page | `isHistoryTime()`, `isFirstHistoryTime()`, `tv-focus.css` |
 
 When adding a new overlay or primary action that TV nav must find, add the documented `data-*` attribute rather than relying on a styling class.
 
@@ -107,10 +108,9 @@ A page is remembered under the URL the browser shows, query included (`getPageKe
 | Collections grid | Click collection | Collection detail | Collection card | ID (`#collection-card-N`) | Yes | Yes |
 | Playlists grid | Click playlist | Playlist detail | Playlist card | ID (`#playlist-card-N`) | Yes | Yes |
 | Authors grid | Click author | Author detail | Author card | Author index | Yes | No |
-| Author detail | Click book card | Book detail | Author book card | ID (`#author-book-N`) | Yes | No |
+| Author detail | Click book card | Book detail | First book, page at its top (on purpose, see `beforeEach` in `listeners.js`) | None | No | No |
 | Playlist detail | Ellipsis → History | History page | Ellipsis button | Structural path | Yes | No |
 | Item detail | Ellipsis → History | History page | Ellipsis button | Structural path | Yes | No |
-| Episode detail | Ellipsis → History | History page | Ellipsis button | Structural path | Yes | No |
 | Podcast page | Click episode title | Episode detail | Episode row element | Structural path / ID | Yes | No |
 
 ### Back Arrow vs Remote Back Button
@@ -124,7 +124,7 @@ The back arrow is excluded from the `isExplicitNavElement` check via `aria-label
 
 ### Scroll Restore Timing
 
-Scroll position is restored **synchronously before each element lookup attempt** via `ensureScroll()`. This ensures the target element is in the viewport when `isVisible()` checks it. Previous approach (parallel timers for scroll and lookup) caused a regression where off-screen elements were rejected before scroll completed.
+Scroll position is restored **synchronously before each element lookup attempt** via `ensureScroll()`. This ensures the target element is in the viewport when `isVisible()` checks it. Previous approach (parallel timers for scroll and lookup) caused a regression where off-screen elements were rejected before scroll completed. The page of a book or podcast also puts its old position back by itself, but before its cover has its full size, and so ends up too far down. `ensureScroll()` corrects that: it acts whenever the page is not where it was, until the user presses a key after that with nothing focused.
 
 ```
 ensureScroll() → element lookup → isVisible() check → focus or retry
@@ -163,6 +163,14 @@ All grid state (`gridIntendedCol`, `gridIntendedX`, `lastGridIndex`, `lastGridPr
 
 It shows all its books at once in a wrapping flex grid (`data-tv-grid`), with the last row centered. The cards have no index in the id, and the ones in the last row are not in the columns of the other rows. `findWrappedVerticalTarget()` therefore takes the rows from the cards' own positions (`offsetTop`), not from what is on screen, and remembers the chosen column as a position: `tvContext.gridIntendedX`, the middle of the card. It is set by Left/Right and on entering the grid, never by Up/Down. While the first book is still below the screen, Down scrolls through the biography (`itemPage.js`). The Down that brings the first row onto the screen shows it whole and leaves the focus there; the next one goes to the second row.
 
+### Pages whose scroll container has no id
+
+`findPageScrollContainer()` (`scrollHelpers.js`) knows a page's scroll container by its id. Four pages have none: the listening history (`/media/:id/history`), the running downloads (`/downloading`), a playlist and a collection. There `findContainerByRoute()` takes the element with `overflow-y-auto` directly below `#content`, or one level deeper on the last two. Other pages, such as Downloads, have the same shape and keep what they do, so the route decides. This hangs on the markup of those four pages: if it changes, they no longer scroll. Once the container is known, `handleItemPage()` scrolls them like a book page.
+
+- **The listening history.** A click on a time plays from there, but the times have no `tabindex`. `markHistoryTimes()` gives them one, before every key press and before the first focus, because the page adds lines while it is open. OK clicks the time, and the page does the rest. The ring starts on the newest entry each time the page is opened, so its remembered focus is dropped on leaving. It also goes to the newest entry when the player closes: playing adds a line, so a remembered place would lead to another line or to none.
+- **The running downloads** have nothing to focus. Up/Down scroll the page, and Up at its top goes to the appbar.
+- On both a held Up stops at the top (`navBarEscape.js`), as in the grids, and a fresh press goes on to the appbar. A playlist and a collection do as a book page does: a held Up goes on to the appbar. Without a single control, on the screen or further down, they do as the running downloads, and so does a history without entries.
+
 ---
 
 ## Overlay Focus Management
@@ -190,6 +198,8 @@ When one modal closes and another opens in quick succession (e.g., ellipsis → 
 ### Focus-out Recovery
 
 When the focused element disappears or is disabled, `registerFocusOutHandler()` finds it a new place after 200 ms: the player if it is fullscreen, else the page's Play button, else the first content element. A Play button that is disabled because playback is starting is waited for. When the page has nothing to focus yet, `refocusAfterContentChange()` goes on looking for about six seconds, under its usual rules. The recovery stays out of the way while an overlay is open or has just closed, because the overlay watchers restore focus themselves.
+
+On a podcast's page an episode leaves the list when its filter hides it, for example when it is finished. If the focus was in it, the recovery takes the title of the next episode, or of the one before it at the end of the list, and brings that episode into view. `findEpisode()` (`episodeRow.js`) notes the other episodes on `focusout`, while the old one is still on the page. This hangs on the markup of `EpisodeRow.vue`: `.border-b` with `p[id^="episode-"]` in it. With no episode left the Play button gets the focus, as above. When an episode is played from the list, it is noted with the remembered button: if it has left the list when the player closes, the restore does not wait for it and takes the nearest control at its first look (`hasLeftList()`). A list of which no episode is there is still being drawn, and gets the usual patience.
 
 If focus is on `<body>` anyway, Up/Down on Home and on detail pages focus the visible control closest to where focus was lost (`findNearestControl()`).
 

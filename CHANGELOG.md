@@ -18,6 +18,7 @@ Entries below are quoted from `docs/PR_DESCRIPTION.md` where that file has a per
 - **fix(tv): leaving a page that is still loading no longer disturbs the next page.** (`plugins/tv/focusMemory.js`)
 - **fix(tv): Down goes from the tabs to the toolbar and then to the first row** — it used to jump to the second row. (`plugins/tv/spatialNav.js`)
 - **fix(tv): Back returns to the same book after you change the sort or filter.** (`plugins/tv/focusMemory.js`)
+- **fix(tv): Back from an episode returns to that episode** — the focus came to the next one, after about 4 seconds, and the page stood too far down. (`plugins/tv/focusMemory.js`)
 - **fix(tv): fast scrolling up works like fast scrolling down** — in the Library, Series, Collections and Playlists every step is one row, the ring keeps its column and stops when you let go. Holding Up stops at the first row; press Up again for the toolbar. The books on an author's own page keep the column too. (`plugins/tv/`, `pages/author/_id.vue`)
 - **fix(tv): Up from a short last row, and Down after a new library, sort or filter, go straight.** (`plugins/tv/spatialNav.js`)
 - **fix(tv): one press of OK does one thing** — holding it no longer switches a setting back and forth, and picking a library no longer runs twice. Plus and minus, and the jumps of the player, still go on while you hold OK. (`plugins/tv/`)
@@ -25,7 +26,10 @@ Entries below are quoted from `docs/PR_DESCRIPTION.md` where that file has a per
 - **fix(tv): closing a window goes straight back to the button that opened it, and quick presses count** — also while a window, a tab or the side menu is just opening or closing. (`plugins/tv/listeners.js`)
 - **fix(tv): the top bar works on the Logs and Stats pages.** (`plugins/tv/pageHandlers/`)
 - **fix(tv): Down from the first episode of a podcast shows its Play button.** (`plugins/tv/pageHandlers/episodeRow.js`)
+- **fix(tv): after you finish an episode the focus goes to the next one** — when the list hides finished episodes it used to jump to the Play button at the top of the page. (`plugins/tv/listeners.js`, `pageHandlers/episodeRow.js`)
+- **fix(tv): the focus ring no longer waits 4 seconds after the last episode of a list is played to its end** — it returns in under a second, as after any other episode. (`plugins/tv/focusMemory.js`, `listeners.js`, `pageHandlers/episodeRow.js`)
 - **fix(tv): the focus ring can be seen in the light theme** — a thin dark line now runs beside it. (`tv-focus.css`, `TvFocusColorPicker.vue`)
+- **fix(tv): the listening history, the running downloads, playlists and collections scroll with Up and Down** — the first two did not move at all, and below a long description no item of a playlist or a collection could be reached. (`plugins/tv/scrollHelpers.js`, `pageHandlers/navBarEscape.js`)
 - **perf(tv): faster key response on long pages.** (`plugins/tv/visibility.js`, `spatialNav.js`)
 - **ci: every PR gets the required build check** — a PR that touched only `ios/` or `readme.md` skipped the build, so the required check never reported and the merge stayed blocked. (`.github/workflows/build-apk.yml`)
 - **ci: the release tag is no longer pasted into a shell script** — it now reaches the attestation workflow as an environment variable. (`.github/workflows/attest-release-apk.yml`)
@@ -37,6 +41,10 @@ Entries below are quoted from `docs/PR_DESCRIPTION.md` where that file has a per
 - **ci: Dependabot no longer updates or merges by itself** — routine updates are off, because library versions follow upstream. Security updates still open a pull request, except those for `epubjs` itself, and a person decides on each. (`.github/dependabot.yml`, `.github/workflows/dependabot-auto-merge.yml`)
 - **docs: open the whole upstream series instead of gating it in waves** — `docs/PR_DECOMPOSITION_PLAN.md` no longer describes the three sequential waves it was originally planned around. PRs 1-4 opened 2026-06-06 and sat 11 weeks with zero maintainer engagement, so the pacing bought nothing and kept the remaining six PRs invisible. The wave-structure section is replaced by a submission structure describing the series as fully open, with the 1/2/3 layering reframed as a merge-order dependency graph rather than a gate; the table's `Wave` column became `Layer`; the shared-file rebase pairs, the PR5/PR6 stack, and the two companion PRs are documented; the effort estimate became a status table; and a private local filesystem path was dropped from the reference list. (fork PR #66)
 - **docs: mark `docs/PR_DESCRIPTION.md` as a superseded historical draft** — it holds pre-submission draft copy under the retired 9-PR numbering and wave structure. All twelve PR descriptions are now live upstream, so the drafts are no longer the source of truth; a banner points at the live PRs rather than duplicating them into a second file that would drift again.
+
+### Added
+
+- **feat(tv): play from a time in the listening history** — Up and Down go from entry to entry, and OK plays from the time with the ring. (`plugins/tv/`, `tv-focus.css`)
 
 ## [1.0.11] — 2026-06-06
 

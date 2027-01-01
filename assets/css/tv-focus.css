@@ -122,6 +122,11 @@
   outline: none !important;
 }
 
+/* ── Times in the listening history: no room around the digits, so the ring goes outside ── */
+.android-tv p[data-tv-target="history-time"]:focus {
+  outline-offset: 2px;
+}
+
 /* ── Player controls: round focus ring ── */
 .android-tv .play-btn:focus,
 .android-tv .jump-icon:focus {
@@ -141,6 +146,10 @@ html.android-tv[data-theme='light'] svg[tabindex="0"]:focus,
 html.android-tv[data-theme='light'] p[tabindex="0"]:focus,
 html.android-tv[data-theme='light'] div[tabindex="0"]:focus:not([id^="book-card-"]):not([id^="series-card-"]):not([id^="collection-card-"]):not([id^="playlist-card-"]):not([id^="author-book-"]):not(.author-card-wrapper) {
   box-shadow: 0 0 0 1px rgb(var(--color-fg)), inset 0 0 0 3px rgb(var(--color-fg));
+}
+/* The ring is outside the digits here, and so are the lines on both sides of it */
+html.android-tv[data-theme='light'] p[data-tv-target="history-time"]:focus {
+  box-shadow: 0 0 0 1px rgb(var(--color-bg)), 0 0 0 5px rgb(var(--color-fg));
 }
 /* The ring is a border here, so the inner line starts at its inner edge */
 html.android-tv[data-theme='light'] [id^="book-card-"]:focus::after,

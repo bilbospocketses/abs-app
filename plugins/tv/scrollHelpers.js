@@ -10,6 +10,7 @@
  */
 
 import { tvContext } from './context.js'
+import { isHistoryPath, isHistoryTime } from './selectors.js'
 
 // ── Page scroll container lookup ──
 // Centralized lookup for the main scrollable container on the current page.
@@ -18,12 +19,31 @@ const pageScrollContainerIds = [
   'manage-files-page', 'settings-page', 'stats-page', 'account-page', 'logs-container'
 ]
 
+// The container of these four pages has no id, so it is known by its place. Other pages
+// (Downloads, for one) have the same shape and must not change, so the route decides.
+function findContainerByRoute() {
+  const path = window.location.pathname
+  if (isHistoryPath(path) || isDownloadingPage()) return document.querySelector('#content > .overflow-y-auto')
+  if (isGroupPage()) return document.querySelector('#content > div > .overflow-y-auto')
+  return null
+}
+
+// The running downloads: a page with nothing to focus
+export function isDownloadingPage() {
+  return /^\/downloading\/?$/.test(window.location.pathname)
+}
+
+// A playlist or a collection
+export function isGroupPage() {
+  return /^\/(playlist|collection)\/[^/]+\/?$/.test(window.location.pathname)
+}
+
 export function findPageScrollContainer(fallbackEl) {
   for (const id of pageScrollContainerIds) {
     const el = document.getElementById(id)
     if (el) return el
   }
-  return fallbackEl ? findScrollableParent(fallbackEl) : null
+  return fallbackEl ? findScrollableParent(fallbackEl) : findContainerByRoute()
 }
 
 // Detail-like pages where we suppress snap-to-top scrolling
@@ -88,9 +108,11 @@ export function scrollParentToReveal(el) {
     // the content (within first 300px), scroll to very top for a clean look.
     // Skip for item detail pages — the cover image occupies the top area and
     // snapping to it creates erratic scrolling.
+    // In the listening history a long title can push the first time so far down that the
+    // page would scroll away from its top, so there it stays at the top.
     const isItemPage = isDetailScrollContainer(scrollContainer.id)
     const elOffsetInContent = elRect.top - containerRect.top + scrollContainer.scrollTop
-    if (!gridPage && !isItemPage && scrollContainer.scrollTop > 0 && elOffsetInContent < 300) {
+    if (!gridPage && !isItemPage && (scrollContainer.scrollTop > 0 || isHistoryTime(el)) && elOffsetInContent < 300) {
       scrollContainer.scrollTo({ top: 0, behavior })
     } else {
       // Grid pages snap card rows tight to the top (10px clearance).

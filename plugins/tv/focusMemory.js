@@ -14,7 +14,8 @@ import { tvContext } from './context.js'
 import { isVisible, getAllFocusable } from './visibility.js'
 import { findPageScrollContainer, scrollParentToReveal } from './scrollHelpers.js'
 import { findTopModal } from './selectors.js'
-import { takeCheckpoint, hasNavigatedSince, hasUserMovedSince } from './userActivity.js'
+import { hasLeftList } from './pageHandlers/episodeRow.js'
+import { takeCheckpoint, hasNavigatedSince, hasPressedKeySince, hasUserMovedSince } from './userActivity.js'
 
 // The key a page's focus is saved under: the URL the browser shows, including
 // the query. LazyBookshelf puts the sort and filter in the URL with
@@ -130,12 +131,16 @@ export function restoreFromFingerprint(fingerprint) {
   // target element is in the viewport when isVisible runs.
   // Looks up the scroll container fresh each time — the page may not have
   // mounted yet on the first call (afterEach fires before Vue renders).
+  // Once the page stands there, or as near as it goes, a key ends this: a user with
+  // nothing focused scrolls on from there. Not even the same place may be set again
+  // then, because that stops a smooth scroll that is about to begin.
+  let placedAt = null
   const ensureScroll = () => {
-    if (fingerprint.scrollTop <= 0) return
+    if (fingerprint.scrollTop <= 0 || (placedAt && hasPressedKeySince(placedAt))) return
     const scrollContainer = document.getElementById('bookshelf-wrapper') || document.querySelector('.overflow-y-auto')
-    if (scrollContainer && scrollContainer.scrollTop < fingerprint.scrollTop * 0.5) {
-      scrollContainer.scrollTop = fingerprint.scrollTop
-    }
+    if (!scrollContainer) return
+    if (Math.abs(scrollContainer.scrollTop - fingerprint.scrollTop) > 1) scrollContainer.scrollTop = fingerprint.scrollTop
+    if (!placedAt && scrollContainer.scrollTop > 0) placedAt = takeCheckpoint()
   }
 
   // Wait for content to mount after scroll, then find the element.
@@ -164,6 +169,12 @@ export function restoreFromFingerprint(fingerprint) {
         const candidates = Array.from(document.querySelectorAll(fingerprint.selector))
         // Prefer the visible one; stale orphans have zero-size bounding rects
         el = candidates.find((c) => isVisible(c)) || null
+        // The title of an episode is taken off the screen too: a podcast whose whole description
+        // was open comes back with it folded, and its list is higher then. There are no stale
+        // titles, and scrollParentToReveal() below shows this one.
+        if (!el && fingerprint.selector.startsWith('#episode-')) {
+          el = candidates.find((c) => isVisible(c, { ignoreViewport: true })) || null
+        }
       }
 
       // 2. Author cards by index
@@ -204,9 +215,10 @@ export function restoreFromFingerprint(fingerprint) {
       // If we have a specific lookup method (ID selector, author index, or
       // structural path) and haven't found the element yet, keep retrying —
       // page content may still be loading after navigation.
-      // Only fall through to position fallback on the final attempts.
+      // Only fall through to position fallback on the final attempts, or when the
+      // episode that was played has left its list: that one does not come back.
       const hasSpecificLookup = fingerprint.selector || fingerprint.authorIndex !== undefined || fingerprint.structuralPath
-      if (!el && hasSpecificLookup && attempts < maxAttempts - 2) {
+      if (!el && hasSpecificLookup && !hasLeftList(fingerprint.episode) && attempts < maxAttempts - 2) {
         setTimeout(tryRestore, retryDelay())
         return
       }

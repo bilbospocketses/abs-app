@@ -185,8 +185,8 @@ The author detail page shows the author's image, biography, and a grid of their 
 
 ![Author detail page](images/tv-author-detail.png)
 
-- The page opens with **no initial focus** — use the D-pad to start scrolling through the biography
-- When you scroll down to the books section, focus automatically transfers to the book cards
+- The page opens at its top with the **focus on the first book**, also after Back — while a long biography keeps that book below the screen, **Down** scrolls through the biography
+- When you scroll down to the books section, the first row comes into view with the focus already on it
 - **Up** from the first row of books scrolls back up through the biography
 - **Up** when at the very top reaches the navigation bar
 - Press **Enter** on a book card to open that book's detail page
@@ -205,10 +205,29 @@ Podcast detail pages show an episode list with playback controls.
   - **Play button** — starts playback immediately
   - **Playlist button** — adds to queue
   - **Download icon** — downloads the episode
+- When an episode leaves the list, for example because you marked it as finished, the focus goes to the next episode
 - The sort control in the episode table header is also navigable
 - Press **Enter** on an episode title to see the full episode detail page with description
 
 > **Tip:** Be careful with the download button — pressing Enter will start the download immediately without a confirmation dialog.
+
+---
+
+## Listening History
+
+Open it with **History** in the **⋮** menu of a book.
+
+- The focus ring starts on the time of the newest entry
+- **Up/Down** goes from entry to entry
+- Press **Enter** to play from that time
+- **Up** on the first entry reaches the navigation bar
+
+---
+
+## Running Downloads, Playlists and Collections
+
+- **Up/Down** scrolls the list of running downloads
+- In a playlist or a collection with a long description, **Down** scrolls through the description to the items
 
 ---
 
@@ -272,10 +291,9 @@ The app remembers where your focus was when you navigate deeper into content. Wh
 | Collections grid | Open a collection | Back to Collections | The same collection card |
 | Playlists grid | Open a playlist | Back to Playlists | The same playlist card |
 | Authors grid | Open an author | Back to Authors | The same author card |
-| Author detail | Open a book | Back to Author | The same book card |
+| Author detail | Open a book | Back to Author | The first book, with the page at its top |
 | Playlist detail | Ellipsis → History | Back to Playlist | The ellipsis button you opened |
 | Book detail | Ellipsis → History | Back to Book | The ellipsis button you opened |
-| Episode detail | Ellipsis → History | Back to Episode | The ellipsis button you opened |
 
 ### Overlays and Modals
 

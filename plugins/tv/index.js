@@ -15,7 +15,7 @@ import { tvContext } from './context.js'
 import { findPageScrollContainer } from './scrollHelpers.js'
 import { getActiveOverlay, handleOverlayNavigation } from './overlayFocus.js'
 import { focusFirstContentOnLoad, focusFullscreenPlayer } from './focusEntry.js'
-import { findFullscreenPlayer } from './selectors.js'
+import { findFullscreenPlayer, isHistoryTime, markHistoryTimes } from './selectors.js'
 import { runWithPageScan } from './spatialNav.js'
 import { isFocusLost, isTextField, leaveArrowToCaret, noteKeyDown, noteKeyPress, noteKeyUp, repeatsWhileHeld } from './userActivity.js'
 
@@ -78,6 +78,7 @@ function handleKeyDown(event) {
 
 function dispatchKey(event) {
   const key = event.key
+  markHistoryTimes()
   // A window has just closed, and its opener gets the focus back a moment later: an arrow
   // starts from there. The opener stays in the list, the overlay watcher takes it out.
   const opener = tvContext.focusHistory[tvContext.focusHistory.length - 1]
@@ -105,6 +106,13 @@ function dispatchKey(event) {
   // Audio player navigation + close
   const streamContainer = document.getElementById('streamContainer')
   if (streamContainer && handlePlayerNav(event, key, activeEl, streamContainer)) return
+
+  // A time in the listening history: the page's own click plays from there
+  if (key === 'Enter' && isHistoryTime(activeEl)) {
+    event.preventDefault()
+    activeEl.click()
+    return
+  }
 
   // The text caret moves, not the focus. Up/Down leave the field.
   if ((key === 'ArrowLeft' || key === 'ArrowRight') && isTextField(activeEl)) return leaveArrowToCaret(event, activeEl)
