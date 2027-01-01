@@ -8,7 +8,7 @@
 
 import { tvContext } from './context.js'
 import { getAllFocusable } from './visibility.js'
-import { findBookmarkControls, findTopModal, findVisibleSideDrawer } from './selectors.js'
+import { findBookmarkControls, findChosenOption, findOpenDropdown, findTopModal, findVisibleSideDrawer } from './selectors.js'
 import { isTextField, leaveArrowToCaret, runUnlessUserMoves } from './userActivity.js'
 
 export function saveFocusBeforeOverlay() {
@@ -50,14 +50,15 @@ function makeOptionsFocusable(modal) {
  * Detection methods:
  * 1. Side drawer panel, marked while it is open (it doesn't use the modal system)
  * 2. The last modal in <body>
+ * 3. The list of a dropdown that is open on the page
  */
 export function getActiveOverlay() {
   const drawerPanel = findVisibleSideDrawer()
   if (drawerPanel) return drawerPanel
 
-  const modal = findTopModal()
-  if (modal) makeOptionsFocusable(modal)
-  return modal
+  const overlay = findTopModal() || findOpenDropdown()
+  if (overlay) makeOptionsFocusable(overlay)
+  return overlay
 }
 
 // Focus the first item of the modal on top that is displayed. offsetWidth, unlike the
@@ -68,6 +69,31 @@ export function focusOpenModal() {
   makeOptionsFocusable(modal)
   const first = Array.from(modal.querySelectorAll('[tabindex="0"], button, a, input')).find((el) => el.offsetWidth > 0)
   first?.focus()
+}
+
+// The list of a dropdown lies in the page, and can begin near its lower edge. An empty one has
+// nothing to focus, so the ring stays on its button.
+export function enterDropdown(list) {
+  makeOptionsFocusable(list)
+  list.scrollIntoView({ block: 'nearest' })
+  const option = findChosenOption(list)
+  option?.focus({ preventScroll: true })
+  option?.scrollIntoView({ block: 'nearest' })
+}
+
+// The list has closed, and its button gets the focus back, unless a click has put it on another
+// control. A click on nothing puts it on <body> or <html>, which are around the list. The list
+// fades out, and until it is gone the arrows must not find its options.
+export function leaveDropdown(list) {
+  const active = document.activeElement
+  if (list.contains(active) || active?.contains(list)) list.previousElementSibling.focus()
+  list.querySelectorAll('li[role="option"]').forEach((option) => option.removeAttribute('tabindex'))
+}
+
+// A dropdown closes its list on a click beside it, or on a touch if the device has touch. Its
+// button would close it too, but not while the form is being sent: then it is disabled.
+export function closeDropdown() {
+  for (const type of ['click', 'touchstart']) document.documentElement.dispatchEvent(new Event(type))
 }
 
 export function handleOverlayNavigation(event, overlay) {

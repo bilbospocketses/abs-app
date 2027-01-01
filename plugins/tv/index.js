@@ -53,9 +53,10 @@ function handleKeyDownCapture(event) {
     return
   }
 
-  // A modal or the drawer has just opened and focus is still on something behind it
+  // A modal or the drawer has just opened and focus is still on something behind it. The button
+  // of an empty dropdown list is not behind it: OK closes the list again.
   const overlay = getActiveOverlay()
-  if (event.key === 'Enter' && overlay && !overlay.contains(document.activeElement)) {
+  if (event.key === 'Enter' && overlay && !overlay.contains(document.activeElement) && overlay.previousElementSibling !== document.activeElement) {
     event.preventDefault()
     event.stopPropagation()
     return

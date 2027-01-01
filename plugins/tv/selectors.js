@@ -186,6 +186,23 @@ export function findBookmarkControls(modal) {
   ]
 }
 
+// ── The lists of Dropdown.vue (media type, folder) ──
+
+// The list that is open on the page, or null. Its button always says aria-expanded="true", so
+// only the list itself tells: it is hidden while it is closed, and has this class of Vue's
+// while it fades out.
+export function findOpenDropdown() {
+  const lists = Array.from(document.querySelectorAll('button[aria-haspopup="listbox"] + ul[role="listbox"]'))
+  return lists.find((list) => list.style.display !== 'none' && !list.classList.contains('menu-leave-active')) || null
+}
+
+// The option that is chosen already, else the first. Only the text on the button tells which.
+export function findChosenOption(list) {
+  const options = Array.from(list.querySelectorAll('li[role="option"]'))
+  const chosen = list.previousElementSibling.querySelector('span').textContent.trim()
+  return options.find((option) => option.textContent.trim() === chosen) || options[0]
+}
+
 // Controls that go on while OK is held: the jumps in the player, and plus and minus in a
 // window. They have no hook of their own, so they are known by their class or icon.
 export function isStepControl(el) {
