@@ -71,7 +71,7 @@ When adding a new overlay or primary action that TV nav must find, add the docum
 
 ## Focus Ring Color (User-Customizable)
 
-The focus ring color is exposed as the `--tv-focus-color` CSS custom property defined on `:root.android-tv` in `assets/css/tv-focus.css`. All eight focus-ring presentations (border overlays, modal left-accents, drawer accents, generic outlines, settings dropdowns, player controls, etc.) reference `var(--tv-focus-color)` so a single property write retints every surface.
+The focus ring color is exposed as the `--tv-focus-color` CSS custom property defined on `:root.android-tv` in `assets/css/tv-focus.css`. All nine focus-ring presentations (border overlays, modal left-accents, drawer accents, generic outlines, checkboxes, settings dropdowns, player controls, etc.) reference `var(--tv-focus-color)` so a single property write retints every surface.
 
 In the light theme each ring also gets a thin dark line beside it (`box-shadow`, at the end of `tv-focus.css`), because a white or yellow ring cannot be seen on a white page. A new kind of ring needs its own line there. The dark themes have no such line.
 
