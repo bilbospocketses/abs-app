@@ -34,6 +34,7 @@ Entries below are quoted from `docs/PR_DESCRIPTION.md` where that file has a per
 - **fix(tv): the focus ring stays in a window whose content changes** — for example after "Custom time" of the sleep timer, or when you add a book to a playlist. It was gone until you pressed an arrow key. (`plugins/tv/listeners.js`)
 - **fix(tv): the ring keeps its column on the Authors page, and holding Up stops at the first row** — after the short last row it came back in another column, and a held Up ran on into the tabs. Press Up again for the tabs. (`plugins/tv/selectors.js`, `pageHandlers/gridNav.js`)
 - **fix(tv): the form for a new podcast scrolls with the focus ring** — it opened with the ring below the edge of the screen, and Submit could not be reached. (`plugins/tv/scrollHelpers.js`)
+- **fix(tv): checkboxes get the focus ring, and OK switches them** — the arrow keys skipped them, for example "Auto Download Episodes" when you add a podcast, and the episodes of a podcast's feed. (`plugins/tv/`, `tv-focus.css`)
 - **perf(tv): faster key response on long pages.** (`plugins/tv/visibility.js`, `spatialNav.js`)
 - **ci: every PR gets the required build check** — a PR that touched only `ios/` or `readme.md` skipped the build, so the required check never reported and the merge stayed blocked. (`.github/workflows/build-apk.yml`)
 - **ci: the release tag is no longer pasted into a shell script** — it now reaches the attestation workflow as an environment variable. (`.github/workflows/attest-release-apk.yml`)

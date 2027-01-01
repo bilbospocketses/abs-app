@@ -15,7 +15,7 @@ import { tvContext } from './context.js'
 import { findPageScrollContainer } from './scrollHelpers.js'
 import { getActiveOverlay, handleOverlayNavigation } from './overlayFocus.js'
 import { focusFirstContentOnLoad, focusFullscreenPlayer } from './focusEntry.js'
-import { findFullscreenPlayer, isHistoryTime, markHistoryTimes } from './selectors.js'
+import { findFullscreenPlayer, isCheckbox, isHistoryTime, markHistoryTimes } from './selectors.js'
 import { runWithPageScan } from './spatialNav.js'
 import { isFocusLost, isTextField, leaveArrowToCaret, noteKeyDown, noteKeyPress, noteKeyUp, repeatsWhileHeld } from './userActivity.js'
 
@@ -107,8 +107,9 @@ function dispatchKey(event) {
   const streamContainer = document.getElementById('streamContainer')
   if (streamContainer && handlePlayerNav(event, key, activeEl, streamContainer)) return
 
-  // A time in the listening history: the page's own click plays from there
-  if (key === 'Enter' && isHistoryTime(activeEl)) {
+  // A time in the listening history: the page's own click plays from there. A checkbox: the
+  // browser does nothing on Enter.
+  if (key === 'Enter' && (isHistoryTime(activeEl) || isCheckbox(activeEl))) {
     event.preventDefault()
     activeEl.click()
     return

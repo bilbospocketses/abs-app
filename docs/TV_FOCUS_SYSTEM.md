@@ -27,7 +27,7 @@ The rects are read before any computed style (`getFocusableRects()` in `visibili
 ### The key listeners
 
 - `handleKeyDownCapture` runs in the capture phase, before any element's own key handler. With the fullscreen player open and focus outside it, it swallows arrows and Enter and puts focus on the player's `.play-btn`, so the covered page never reacts. While a modal or the drawer is opening and focus is still behind it, Enter does nothing and an arrow goes into it. It drops the repeats of a held Enter (see below), and it counts key presses (see *Who has the focus* below). While an ebook is open (`showReader`) it only notes which key is down.
-- `handleKeyDown` runs in the bubble phase and does the navigation. In a text field Left/Right (the caret) and Enter (submit, keyboard) are left to the browser. On a page, but not in an overlay, Left/Right do nothing with the caret at the edge of the text (`leaveArrowToCaret()` in `userActivity.js`), because there the browser would move the focus. Up/Down leave the field. In an overlay Enter becomes a click, unless the element's own Enter handler has already handled the event (`event.defaultPrevented`).
+- `handleKeyDown` runs in the bubble phase and does the navigation. In a text field Left/Right (the caret) and Enter (submit, keyboard) are left to the browser. On a page, but not in an overlay, Left/Right do nothing with the caret at the edge of the text (`leaveArrowToCaret()` in `userActivity.js`), because there the browser would move the focus. Up/Down leave the field. On a page, Enter on a checkbox or on a time in the listening history becomes a click. In an overlay Enter becomes a click, unless the element's own Enter handler has already handled the event (`event.defaultPrevented`).
 - `noteKeyUp` (`userActivity.js`) runs on `keyup` and when the window loses the focus (`blur`). It ends a hold (see below).
 
 ### A held Enter
@@ -61,6 +61,7 @@ TV overlay/target detection uses dedicated `data-*` attributes rather than Tailw
 | `data-tv-grid` | the wrapping grid of books in `pages/author/_id.vue`; its children are the cards | `findWrappedCard()` → `findWrappedVerticalTarget()` (`spatialNav.js`) |
 | none: `#bookshelf > .flex-wrap > .author-card-wrapper` | the cards of the Authors page (`pages/bookshelf/authors.vue`), which is upstream's and has no hook of its own | `findWrappedCard()`, as above |
 | none: `#bookshelf-wrapper > div > .overflow-y-auto` with a field in it | the form for a new podcast (`pages/bookshelf/add-podcast.vue`), which is upstream's | `findPodcastForm()` → `findPageScrollContainer()` (`scrollHelpers.js`) |
+| none: `input[type="checkbox"]` and `label > div:first-child` | the real checkbox in `components/ui/Checkbox.vue`, and the box drawn for it | `isCheckbox()` → `isStyleVisible()` (`visibility.js`) and the Enter handler (`index.js`); `tv-focus.css` |
 | `data-tv-target="play-button"` | primary Play `<ui-btn>` on item / episode / playlist / collection detail pages | `findPlayButton()` → `focusFirstContentElement()` (`focusEntry.js`) + redirect handler (`listeners.js`) |
 | `data-tv-target="history-time"` | the times in the listening history, set while the page is open by `markHistoryTimes()` (`selectors.js`), not in the Vue page | `isHistoryTime()`, `isFirstHistoryTime()`, `tv-focus.css` |
 
@@ -312,7 +313,9 @@ backButton handler:
 
 1. Bounding rect width and height > 0
 2. Element is within the viewport bounds (not off-screen)
-3. `display !== 'none'`, `visibility !== 'hidden'`, `opacity !== '0'`
+3. `display !== 'none'`, `visibility !== 'hidden'`, `opacity !== '0'`, the last one not for a checkbox
+
+`Checkbox.vue` draws a box and lays the real checkbox over it with an opacity of 0. The real one takes the focus, and `tv-focus.css` draws the ring on the box (`:focus-within`). On a TV the box is also `position: relative`, because otherwise the real one, which is `absolute`, stays behind when the page scrolls.
 
 The viewport check (step 2) is critical for preventing the side drawer's Disconnect button (translated off-screen via CSS transform) from being included in D-pad navigation targets. This check must NOT be weakened — instead, fix timing issues that cause legitimate elements to be temporarily off-screen (see Scroll Restore Timing above).
 

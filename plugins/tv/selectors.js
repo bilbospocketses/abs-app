@@ -78,6 +78,12 @@ export function isFirstHistoryTime(el) {
   return isHistoryTime(el) && el === document.querySelector('[data-tv-target="history-time"]')
 }
 
+// The checkbox of Checkbox.vue is the only one in the app. It lies invisible over the box that
+// is drawn for it.
+export function isCheckbox(el) {
+  return !!el?.matches?.('input[type="checkbox"]')
+}
+
 // Controls that go on while OK is held: the jumps in the player, and plus and minus in a
 // window. They have no hook of their own, so they are known by their class or icon.
 export function isStepControl(el) {
