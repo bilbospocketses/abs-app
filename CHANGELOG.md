@@ -56,6 +56,7 @@ Entries below are quoted from `docs/PR_DESCRIPTION.md` where that file has a per
 
 ### Added
 
+- **feat(tv): read ebooks with the remote** — EPUB, PDF, comics and MOBI. Left and Right turn the pages, Up or OK opens the toolbar with the contents, the settings and the pages, and Back closes one thing at a time. In a MOBI Up and Down scroll, and OK opens the toolbar. A book used to open, but the arrow keys moved the focus ring on the page behind it. (`plugins/tv/`, `tv-focus.css`)
 - **feat(tv): play from a time in the listening history** — Up and Down go from entry to entry, and OK plays from the time with the ring. (`plugins/tv/`, `tv-focus.css`)
 
 ## [1.0.11] — 2026-06-06

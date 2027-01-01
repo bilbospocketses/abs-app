@@ -25,6 +25,11 @@ export function isTextField(el) {
   return el.tagName === 'INPUT' && !nonTextInputTypes.includes(el.type)
 }
 
+// Back as a key. The remote's own Back button arrives as an event of Capacitor instead (init.client.js).
+export function isBackKey(event) {
+  return event.key === 'Escape' || event.key === 'GoBack' || event.keyCode === 4
+}
+
 // Left/Right in a text field: the browser moves the caret. With the caret at the edge of
 // the text it would move the focus instead, to anything clickable nearby, so there the
 // key does nothing. Number and time fields don't report a caret (null).

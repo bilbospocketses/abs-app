@@ -168,6 +168,22 @@ html.android-tv button[aria-haspopup="listbox"] + ul.menu-enter {
   transform: none;
 }
 
+/* ── An open book (Reader.vue): its toolbar has the classes of the side menu, but gets the ring of a button ── */
+html.android-tv .layout-wrapper[data-theme] > .transition-transform button:focus {
+  background-color: transparent !important;
+  border-left: 0 !important;
+  outline: 2px solid var(--tv-focus-color) !important;
+}
+/* Options side by side overlap by a pixel, and the ring has to lie over the next one */
+html.android-tv .modal .toggle-btn:focus {
+  z-index: 1;
+}
+/* The name of a setting can have more lines than its control is high, and scrolling to the control has to show them all */
+html.android-tv .modal .toggle-btn,
+html.android-tv .modal input[type="range"] {
+  scroll-margin: 32px 0;
+}
+
 /* ── Player controls: round focus ring ── */
 .android-tv .play-btn:focus,
 .android-tv .jump-icon:focus {
@@ -215,6 +231,10 @@ html.android-tv[data-theme='light'] .modal li[tabindex="0"]:focus,
 html.android-tv[data-theme='light'] .bg-bg.transition-transform button:focus,
 html.android-tv[data-theme='light'] .bg-bg.transition-transform a:focus {
   box-shadow: inset 1px 0 0 rgb(var(--color-fg));
+}
+/* The toolbar of an open book has the ring of a button, and so its lines */
+html.android-tv[data-theme='light'] .layout-wrapper[data-theme] > .transition-transform button:focus {
+  box-shadow: 0 0 0 1px rgb(var(--color-fg)), inset 0 0 0 3px rgb(var(--color-fg));
 }
 /* No ring, so no line */
 html.android-tv[data-theme='light'] .episode-subtitle a:focus,

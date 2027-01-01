@@ -214,6 +214,26 @@ Podcast detail pages show an episode list with playback controls.
 
 ---
 
+## Reading Ebooks
+
+Press **Enter** on the Read button (the open book) on the page of a book. EPUB, PDF, comics (CBZ, CBR) and MOBI work.
+
+| Button | On a page | With the toolbar open |
+|--------|-----------|-----------------------|
+| **Left / Right** | Page before / after | Move between the buttons |
+| **Up** | Opens the toolbar | — |
+| **Down** | — | Closes the toolbar |
+| **Enter** | Opens the toolbar | Activates the button |
+| **Back** | Closes the book | Closes the toolbar |
+
+- A MOBI has no pages: **Up/Down** scrolls it, and **Enter** opens the toolbar
+- Hold **Left** or **Right** to go on turning pages
+- The toolbar has the table of contents and the settings of an EPUB, and the pages of a comic and the information about it
+- In the settings **Up/Down** goes from setting to setting and **Left/Right** changes the one with the focus ring. It applies at once
+- When you close the book, the focus returns to the Read button, and the book opens at the same page again. A MOBI always opens at its beginning
+
+---
+
 ## Listening History
 
 Open it with **History** in the **⋮** menu of a book.
