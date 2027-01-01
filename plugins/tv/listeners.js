@@ -30,6 +30,7 @@ import {
   refocusAfterContentChange
 } from './focusEntry.js'
 import { applyTvFocusColor } from './focusColor.js'
+import { findEpisode } from './pageHandlers/episodeRow.js'
 
 // Module-scope state shared between router hooks + focus-out handler.
 // (Not on tvContext because these are listener-internal coordination.)
@@ -274,6 +275,14 @@ function registerPlayerWatchers(store) {
 }
 
 function registerFocusOutHandler() {
+  // The episode that last lost the focus. A podcast's list leaves out the episodes that its
+  // filter hides, so one that is finished can go while the focus is on it.
+  let lostEpisode = null
+  const findNextEpisodeTitle = () => {
+    if (!lostEpisode || lostEpisode.row.isConnected) return null
+    return lostEpisode.otherTitles.find((title) => title.isConnected)
+  }
+
   // Something else is in charge of focus right now, or it was never lost
   const shouldLeaveFocusAlone = () => {
     // Only act if focus truly fell to body (element was removed)
@@ -282,8 +291,9 @@ function registerFocusOutHandler() {
     // briefly detach a focused card via appendChild; the nav handler's
     // own recovery timer will restore focus.
     if (tvContext.verticalNavInProgress) return true
-    // Don't interfere during navigation or fingerprint restore
-    if (tvContext.fingerprintRestoreActive) return true
+    // Don't interfere during navigation or fingerprint restore. An episode that had the focus
+    // and is gone has nothing left to restore.
+    if (tvContext.fingerprintRestoreActive && !findNextEpisodeTitle()) return true
     // Don't interfere when overlays are open
     if (getActiveOverlay()) return true
     // An overlay that just closed: its watcher puts focus back where it was
@@ -326,6 +336,13 @@ function registerFocusOutHandler() {
       focusLossTimer = setTimeout(() => recoverStatsFocus(statsPage, 10), 300)
       return
     }
+    const nextEpisodeTitle = findNextEpisodeTitle()
+    if (nextEpisodeTitle && !findFullscreenPlayer()) {
+      nextEpisodeTitle.focus({ preventScroll: true })
+      // All of the episode, from its date to its buttons
+      nextEpisodeTitle.parentElement.scrollIntoView({ block: 'nearest', behavior: 'smooth' })
+      return
+    }
     // Redirect to Play button on detail pages, or first content element
     const playBtn = findPlayButton()
     if (playBtn && isVisible(playBtn) && !findFullscreenPlayer()) {
@@ -350,6 +367,7 @@ function registerFocusOutHandler() {
     if (!event.relatedTarget) {
       const rect = event.target.getBoundingClientRect?.()
       tvContext.lostFocusRect = rect?.width ? rect : null
+      lostEpisode = findEpisode(event.target) // now, while it is still in the list
     }
     clearTimeout(focusLossTimer)
     focusLossTimer = setTimeout(recoverFocus, 200)

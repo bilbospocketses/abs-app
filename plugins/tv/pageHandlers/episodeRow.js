@@ -11,6 +11,17 @@
 import { findPageScrollContainer, getScrollBehavior, scrollParentToReveal } from '../scrollHelpers.js'
 import { findVerticalTarget } from '../spatialNav.js'
 
+// The episode of a podcast's page that el is in, with the titles of the others: those below
+// it and then those above it, nearest first. Null when el is not in one.
+export function findEpisode(el) {
+  const row = el.closest?.('#item-page .border-b')
+  if (!row) return null
+  const rows = Array.from(row.parentElement.children)
+  const index = rows.indexOf(row)
+  const others = [...rows.slice(index + 1), ...rows.slice(0, index).reverse()]
+  return { row, otherTitles: others.map((other) => other.querySelector('p[id^="episode-"]')).filter(Boolean) }
+}
+
 export function handleEpisodeRow(event, key, activeEl, episodeRow) {
   const isOnEpisodeTitle = activeEl?.id?.startsWith('episode-')
 

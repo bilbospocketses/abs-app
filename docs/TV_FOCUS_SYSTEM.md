@@ -199,6 +199,8 @@ When one modal closes and another opens in quick succession (e.g., ellipsis → 
 
 When the focused element disappears or is disabled, `registerFocusOutHandler()` finds it a new place after 200 ms: the player if it is fullscreen, else the page's Play button, else the first content element. A Play button that is disabled because playback is starting is waited for. When the page has nothing to focus yet, `refocusAfterContentChange()` goes on looking for about six seconds, under its usual rules. The recovery stays out of the way while an overlay is open or has just closed, because the overlay watchers restore focus themselves.
 
+On a podcast's page an episode leaves the list when its filter hides it, for example when it is finished. If the focus was in it, the recovery takes the title of the next episode, or of the one before it at the end of the list, and brings that episode into view. `findEpisode()` (`episodeRow.js`) notes the other episodes on `focusout`, while the old one is still on the page. This hangs on the markup of `EpisodeRow.vue`: `.border-b` with `p[id^="episode-"]` in it. With no episode left the Play button gets the focus, as above.
+
 If focus is on `<body>` anyway, Up/Down on Home and on detail pages focus the visible control closest to where focus was lost (`findNearestControl()`).
 
 ---

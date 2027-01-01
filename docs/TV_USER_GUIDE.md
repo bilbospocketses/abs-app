@@ -205,6 +205,7 @@ Podcast detail pages show an episode list with playback controls.
   - **Play button** — starts playback immediately
   - **Playlist button** — adds to queue
   - **Download icon** — downloads the episode
+- When an episode leaves the list, for example because you marked it as finished, the focus goes to the next episode
 - The sort control in the episode table header is also navigable
 - Press **Enter** on an episode title to see the full episode detail page with description
 
