@@ -146,7 +146,8 @@ class MainActivity : BridgeActivity() {
   private var isWaitingOnOpenedActivity = false
 
   // startActivity, Capacitor's Browser and the folder picker all come through here.
-  // If nothing can be opened, super throws and the flag stays off.
+  // If nothing can be opened, super throws and the flag stays off. Capacitor's Browser
+  // is the exception: its own invisible activity opens first and stays until Back.
   override fun startActivityForResult(intent: Intent, requestCode: Int, options: Bundle?) {
     super.startActivityForResult(intent, requestCode, options)
     isWaitingOnOpenedActivity = true
