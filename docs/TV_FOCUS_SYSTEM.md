@@ -60,6 +60,7 @@ TV overlay/target detection uses dedicated `data-*` attributes rather than Tailw
 | `data-tv-overlay="side-drawer"` | side-drawer panel in `components/app/SideDrawer.vue` (bound to `show` — present only while open) | `findVisibleSideDrawer()` → `getActiveOverlay()` (`overlayFocus.js`) + drawer-open watcher (`listeners.js`) |
 | `data-tv-grid` | the wrapping grid of books in `pages/author/_id.vue`; its children are the cards | `findWrappedCard()` → `findWrappedVerticalTarget()` (`spatialNav.js`) |
 | `data-tv-target="play-button"` | primary Play `<ui-btn>` on item / episode / playlist / collection detail pages | `findPlayButton()` → `focusFirstContentElement()` (`focusEntry.js`) + redirect handler (`listeners.js`) |
+| `data-tv-target="history-time"` | the times in the listening history, set while the page is open by `markHistoryTimes()` (`selectors.js`), not in the Vue page | `isHistoryTime()`, `isFirstHistoryTime()`, `tv-focus.css` |
 
 When adding a new overlay or primary action that TV nav must find, add the documented `data-*` attribute rather than relying on a styling class.
 
@@ -162,6 +163,14 @@ All grid state (`gridIntendedCol`, `gridIntendedX`, `lastGridIndex`, `lastGridPr
 ### An author's own page: a wrapped grid
 
 It shows all its books at once in a wrapping flex grid (`data-tv-grid`), with the last row centered. The cards have no index in the id, and the ones in the last row are not in the columns of the other rows. `findWrappedVerticalTarget()` therefore takes the rows from the cards' own positions (`offsetTop`), not from what is on screen, and remembers the chosen column as a position: `tvContext.gridIntendedX`, the middle of the card. It is set by Left/Right and on entering the grid, never by Up/Down. While the first book is still below the screen, Down scrolls through the biography (`itemPage.js`). The Down that brings the first row onto the screen shows it whole and leaves the focus there; the next one goes to the second row.
+
+### Pages whose scroll container has no id
+
+`findPageScrollContainer()` (`scrollHelpers.js`) knows a page's scroll container by its id. Four pages have none: the listening history (`/media/:id/history`), the running downloads (`/downloading`), a playlist and a collection. There `findContainerByRoute()` takes the element with `overflow-y-auto` directly below `#content`, or one level deeper on the last two. Other pages, such as Downloads, have the same shape and keep what they do, so the route decides. This hangs on the markup of those four pages: if it changes, they no longer scroll. Once the container is known, `handleItemPage()` scrolls them like a book page.
+
+- **The listening history.** A click on a time plays from there, but the times have no `tabindex`. `markHistoryTimes()` gives them one, before every key press and before the first focus, because the page adds lines while it is open. OK clicks the time, and the page does the rest. The ring starts on the newest entry each time the page is opened, so its remembered focus is dropped on leaving.
+- **The running downloads** have nothing to focus. Up/Down scroll the page, and Up at its top goes to the appbar.
+- On both a held Up stops at the top (`navBarEscape.js`), as in the grids, and a fresh press goes on to the appbar. A playlist and a collection do as a book page does: a held Up goes on to the appbar.
 
 ---
 

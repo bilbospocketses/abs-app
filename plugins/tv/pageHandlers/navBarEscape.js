@@ -6,19 +6,41 @@
  * element. Handles pages like Account, Stats, Settings where content
  * is inside a scroll container separate from the appbar.
  *
+ * In the listening history and the running downloads a held Up stops at the
+ * top, as in the grids, and a fresh press goes on to the appbar.
+ *
  * Extracted from plugins/tv-navigation.js during v1.0.10 refactor.
  * Returns true if handled, false to fall through.
  */
 
-import { findPageScrollContainer } from '../scrollHelpers.js'
+import { tvContext } from '../context.js'
+import { findPageScrollContainer, isDownloadingPage } from '../scrollHelpers.js'
+import { isFirstHistoryTime } from '../selectors.js'
 import { findVerticalTarget } from '../spatialNav.js'
+import { isFocusLost } from '../userActivity.js'
+
+function focusAppbar() {
+  const appbarFocusable = document.getElementById('appbar')?.querySelector('a[tabindex="0"], button, a[href]:not([tabindex="-1"])')
+  appbarFocusable?.focus({ preventScroll: true })
+  return !!appbarFocusable
+}
 
 export function handleNavBarEscape(event, key, activeEl) {
   if (key !== 'ArrowUp') return false
-  if (!activeEl || activeEl === document.body) return false
 
   const pageContainer = findPageScrollContainer()
-  if (!pageContainer || !pageContainer.contains(activeEl) || activeEl.closest('#appbar')) return false
+  if (!pageContainer) return false
+
+  // The running downloads have nothing to focus, so there it is the page that is at its top
+  if (isFirstHistoryTime(activeEl) || (isDownloadingPage() && isFocusLost() && pageContainer.scrollTop < 1)) {
+    event.preventDefault()
+    if (tvContext.isKeyRepeat) return true
+    pageContainer.scrollTop = 0 // it can still be on its way there
+    return focusAppbar()
+  }
+
+  if (isFocusLost()) return false
+  if (!pageContainer.contains(activeEl) || activeEl.closest('#appbar')) return false
 
   const next = findVerticalTarget(key)
   // Only escape to appbar if there's truly no target above at all.
@@ -28,11 +50,5 @@ export function handleNavBarEscape(event, key, activeEl) {
   if (pageContainer.scrollTop >= 50) return false
 
   event.preventDefault()
-  const appbar = document.getElementById('appbar')
-  if (!appbar) return false
-  const appbarFocusable = appbar.querySelector('a[tabindex="0"], button, a[href]:not([tabindex="-1"])')
-  if (!appbarFocusable) return false
-
-  appbarFocusable.focus({ preventScroll: true })
-  return true
+  return focusAppbar()
 }

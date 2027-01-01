@@ -20,7 +20,7 @@ import { isVisible, getAllFocusable } from './visibility.js'
 import { scrollParentToReveal } from './scrollHelpers.js'
 import { getElementFingerprint, restoreFromFingerprint, getPageKey, forgetPageFocus } from './focusMemory.js'
 import { saveFocusBeforeOverlay, restoreFocusAfterOverlay, focusOpenModal, getActiveOverlay } from './overlayFocus.js'
-import { findFullscreenPlayer, findPlayButton, findTopModal, findVisibleSideDrawer } from './selectors.js'
+import { findFullscreenPlayer, findPlayButton, findTopModal, findVisibleSideDrawer, isHistoryPath } from './selectors.js'
 import { resetGridMemory } from './spatialNav.js'
 import { isFocusLost, takeCheckpoint, hasNavigatedSince, hasPressedKeySince, hasUserMovedSince, runUnlessUserMoves } from './userActivity.js'
 import {
@@ -136,8 +136,9 @@ function registerRouterHooks(store) {
     }
 
     // Author bio pages have no meaningful focus to restore — always clear
-    // on leave so we get a fresh start on re-entry.
-    if (from.path.startsWith('/author/')) {
+    // on leave so we get a fresh start on re-entry. The listening history
+    // starts at its newest entry each time.
+    if (from.path.startsWith('/author/') || isHistoryPath(from.path)) {
       forgetPageFocus(from)
     }
 

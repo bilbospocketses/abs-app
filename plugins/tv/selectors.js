@@ -12,6 +12,9 @@
  *   the last row centered (an author's own page).
  * - [data-tv-overlay="side-drawer"] — the side-drawer panel, present ONLY
  *   while the drawer is open (bound to its `show` state in SideDrawer.vue).
+ *
+ * Set by markHistoryTimes() below while the page is open, not in a Vue component:
+ * - [data-tv-target="history-time"] — a time in the listening history.
  */
 
 // Every kind of card a content page can show.
@@ -47,6 +50,31 @@ export function findShelfCard(el) {
 // The same for the wrapped grid of an author's own page.
 export function findWrappedCard(el) {
   return el?.closest?.('[data-tv-grid] > *') || null
+}
+
+const HISTORY_PATH = /^\/media\/[^/]+\/history\/?$/
+
+export function isHistoryPath(path) {
+  return HISTORY_PATH.test(path)
+}
+
+// A click on a time in the listening history plays from there, but the page gives the times
+// no tabindex. They get it here, so that phones are not affected. The page adds lines
+// while it is open, so this runs again before every look for something to focus.
+export function markHistoryTimes() {
+  if (!isHistoryPath(window.location.pathname)) return
+  document.querySelectorAll('#content > .overflow-y-auto > div > div > p:last-child:not([tabindex])').forEach((time) => {
+    time.setAttribute('tabindex', '0')
+    time.setAttribute('data-tv-target', 'history-time')
+  })
+}
+
+export function isHistoryTime(el) {
+  return !!el?.matches?.('[data-tv-target="history-time"]')
+}
+
+export function isFirstHistoryTime(el) {
+  return isHistoryTime(el) && el === document.querySelector('[data-tv-target="history-time"]')
 }
 
 // Controls that go on while OK is held: the jumps in the player, and plus and minus in a

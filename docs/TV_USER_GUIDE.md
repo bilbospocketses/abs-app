@@ -212,6 +212,24 @@ Podcast detail pages show an episode list with playback controls.
 
 ---
 
+## Listening History
+
+Open it with **History** in the **⋮** menu of a book or an episode.
+
+- The focus ring starts on the time of the newest entry
+- **Up/Down** goes from entry to entry
+- Press **Enter** to play from that time
+- **Up** on the first entry reaches the navigation bar
+
+---
+
+## Running Downloads, Playlists and Collections
+
+- **Up/Down** scrolls the list of running downloads
+- In a playlist or a collection with a long description, **Down** scrolls through the description to the items
+
+---
+
 ## Modals and Overlays
 
 When a modal dialog or overlay opens (e.g., libraries selector, chapter list, sleep timer), the D-pad navigation is **trapped inside the modal** — you can't accidentally navigate to elements behind it.
