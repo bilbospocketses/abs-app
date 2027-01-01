@@ -15,7 +15,7 @@ import { tvContext } from './context.js'
 import { findPageScrollContainer } from './scrollHelpers.js'
 import { getActiveOverlay, handleOverlayNavigation } from './overlayFocus.js'
 import { focusFirstContentOnLoad, focusFullscreenPlayer } from './focusEntry.js'
-import { findFullscreenPlayer, isCheckbox, isHistoryTime, markHistoryTimes } from './selectors.js'
+import { findFullscreenPlayer, isCheckbox, isHistoryTime, isPodcastSearchBusy, isPodcastSearchStop, markPageStops } from './selectors.js'
 import { runWithPageScan } from './spatialNav.js'
 import { isFocusLost, isTextField, leaveArrowToCaret, noteKeyDown, noteKeyPress, noteKeyUp, repeatsWhileHeld } from './userActivity.js'
 
@@ -78,7 +78,7 @@ function handleKeyDown(event) {
 
 function dispatchKey(event) {
   const key = event.key
-  markHistoryTimes()
+  markPageStops()
   // A window has just closed, and its opener gets the focus back a moment later: an arrow
   // starts from there. The opener stays in the list, the overlay watcher takes it out.
   const opener = tvContext.focusHistory[tvContext.focusHistory.length - 1]
@@ -107,20 +107,20 @@ function dispatchKey(event) {
   const streamContainer = document.getElementById('streamContainer')
   if (streamContainer && handlePlayerNav(event, key, activeEl, streamContainer)) return
 
-  // A time in the listening history: the page's own click plays from there. A checkbox: the
-  // browser clicks it on Enter too, but only while its own arrow navigation is on.
-  // preventDefault() keeps it to one click.
-  if (key === 'Enter' && (isHistoryTime(activeEl) || isCheckbox(activeEl))) {
+  // A time in the listening history: the page's own click plays from there. A podcast that was
+  // found, and the row back to them: the same. A checkbox: the browser clicks it on Enter too,
+  // but only while its own arrow navigation is on. preventDefault() keeps it to one click.
+  if (key === 'Enter' && (isHistoryTime(activeEl) || isPodcastSearchStop(activeEl) || isCheckbox(activeEl))) {
     event.preventDefault()
-    activeEl.click()
+    if (!isPodcastSearchBusy()) activeEl.click()
     return
   }
 
   // The text caret moves, not the focus. Up/Down leave the field.
   if ((key === 'ArrowLeft' || key === 'ArrowRight') && isTextField(activeEl)) return leaveArrowToCaret(event, activeEl)
 
-  // Episode row (podcast)
-  const episodeRow = activeEl?.closest?.('.border-b')
+  // Episode row (podcast). A podcast that was found has the same class, and is no episode.
+  const episodeRow = !isPodcastSearchStop(activeEl) && activeEl?.closest?.('.border-b')
   if (episodeRow && (key === 'ArrowDown' || key === 'ArrowUp')) {
     if (handleEpisodeRow(event, key, activeEl, episodeRow)) return
   }

@@ -15,7 +15,8 @@ import { tvContext } from '../context.js'
 import { getScrollBehavior, scrollParentToReveal, findPageScrollContainer } from '../scrollHelpers.js'
 import { isVisible } from '../visibility.js'
 import { getActiveOverlay } from '../overlayFocus.js'
-import { findShelfCard, findWrappedCard } from '../selectors.js'
+import { focusFirstContentElement } from '../focusEntry.js'
+import { findShelfCard, findWrappedCard, isPodcastFormOpen } from '../selectors.js'
 import { findHorizontalTarget, findVerticalTarget, findShelfVerticalTarget, findWrappedVerticalTarget, findNearestControl, forgetPageScan, isInFirstShelfRow, isInFirstWrappedRow, rememberGridCol, rememberGridRow } from '../spatialNav.js'
 import { isFocusLost, takeCheckpoint, hasPressedKeySince } from '../userActivity.js'
 
@@ -35,6 +36,12 @@ function holdNavGuard(callback, delay) {
 // card closest to where it was, so the user is never left without a focus ring.
 function focusNearestCard() {
   if (getActiveOverlay()) return
+  // The form has come in the place of the podcasts, and the control nearest to the one that
+  // was chosen can be Submit
+  if (isPodcastFormOpen()) {
+    focusFirstContentElement()
+    return
+  }
   const container = findPageScrollContainer()
   const target = container && findNearestControl(container)
   if (!target) return

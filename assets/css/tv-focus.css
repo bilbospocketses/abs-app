@@ -142,6 +142,11 @@ html.android-tv label > div:first-child:focus-within {
   outline: 2px solid var(--tv-focus-color);
   outline-offset: -2px;
 }
+/* The episodes of a feed: the box is in the middle of a row that can be much higher, and
+   scrolling to it has to show all of the row */
+html.android-tv .feed-content label > div:first-child > input {
+  scroll-margin: 100px 8px;
+}
 
 /* ── Bookmarks: the green bar (41px) lies over the end of the list, and scrolling to a bookmark has to
    stop above it. The pencil and the bin have 25px of their bookmark above and below them, and with

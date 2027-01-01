@@ -20,7 +20,7 @@ import { isVisible, getAllFocusable } from './visibility.js'
 import { scrollParentToReveal } from './scrollHelpers.js'
 import { getElementFingerprint, restoreFromFingerprint, getPageKey, forgetPageFocus } from './focusMemory.js'
 import { saveFocusBeforeOverlay, restoreFocusAfterOverlay, focusOpenModal, getActiveOverlay } from './overlayFocus.js'
-import { findFullscreenPlayer, findPlayButton, findTopModal, findVisibleSideDrawer, isHistoryPath } from './selectors.js'
+import { findFullscreenPlayer, findPlayButton, findPodcastResults, findPodcastSearchField, findTopModal, findVisibleSideDrawer, isHistoryPath, isPodcastSearchBusy, isPodcastSearchPath } from './selectors.js'
 import { resetGridMemory } from './spatialNav.js'
 import { isFocusLost, takeCheckpoint, hasNavigatedSince, hasPressedKeySince, hasUserMovedSince, runUnlessUserMoves } from './userActivity.js'
 import {
@@ -345,15 +345,43 @@ function registerFocusOutHandler() {
     if (isFocusLost()) focusOpenModal()
   }
 
+  // The search for a new podcast disables its field while it runs. Then the ring comes back to
+  // the field, and Down goes to the first result. It also comes there when nothing was found.
+  // Without a connection the field stays disabled and nothing else is on the page, so the
+  // ring goes to the tab of this page.
+  let lostControl = null
+  const recoverSearchFocus = (field) => {
+    if (!field.disabled) {
+      tvContext.enterTarget = null // an OK that is still held must not search again
+      field.focus({ preventScroll: true })
+    } else if (isPodcastSearchBusy()) {
+      focusLossTimer = setTimeout(recoverFocus, 500)
+    } else {
+      const tab = document.querySelector('#bookshelf-navbar a[aria-current="page"]') || document.querySelector('#bookshelf-navbar a')
+      tab?.focus({ preventScroll: true })
+    }
+  }
+
   const recoverFocus = () => {
     if (lostInModal && isFocusLost() && lostInModal.modal === findTopModal()) {
       recoverFocusInModal(lostInModal.control)
+      return
+    }
+    // The guard of an Up or Down keeps this recovery out, because a card can come back. In the
+    // search for a new podcast nothing comes back, so look again when the guard is over.
+    if (isPodcastSearchPath() && isFocusLost() && tvContext.verticalNavInProgress) {
+      focusLossTimer = setTimeout(recoverFocus, 500)
       return
     }
     if (shouldLeaveFocusAlone()) return
     const statsPage = document.getElementById('stats-page')
     if (statsPage && !findFullscreenPlayer()) {
       focusLossTimer = setTimeout(() => recoverStatsFocus(statsPage, 10), 300)
+      return
+    }
+    const searchField = findPodcastSearchField()
+    if (searchField && (searchField === lostControl || !findPodcastResults().length) && !findFullscreenPlayer()) {
+      recoverSearchFocus(searchField)
       return
     }
     const nextEpisodeTitle = findNextEpisodeTitle()
@@ -387,6 +415,7 @@ function registerFocusOutHandler() {
     if (!event.relatedTarget) {
       const rect = event.target.getBoundingClientRect?.()
       tvContext.lostFocusRect = rect?.width ? rect : null
+      lostControl = event.target
       lostEpisode = findEpisode(event.target) // now, while it is still in the list
       const modal = event.target.closest?.('body > .modal')
       lostInModal = modal && { modal, control: event.target }

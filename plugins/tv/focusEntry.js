@@ -14,7 +14,7 @@ import { tvContext } from './context.js'
 import { isGridPage, scrollParentToReveal, findPageScrollContainer } from './scrollHelpers.js'
 import { restoreFromFingerprint, getPageKey } from './focusMemory.js'
 import { getActiveOverlay } from './overlayFocus.js'
-import { CARD_SELECTOR, findFullscreenPlayer, findPlayButton, markHistoryTimes } from './selectors.js'
+import { CARD_SELECTOR, findFullscreenPlayer, findPlayButton, markPageStops } from './selectors.js'
 import { takeCheckpoint, hasNavigatedSince, hasPressedKeySince, hasUserMovedSince, hasUserMovedSinceAction, isFocusLost, isTextField } from './userActivity.js'
 
 // Focus the player's play/pause button, unless focus is in the player already.
@@ -59,11 +59,12 @@ export function focusFirstContentElement() {
     playBtn.focus({ preventScroll: true })
     return true
   }
-  // Fallback: any focusable element in content area, excluding nav bars and toolbars
-  markHistoryTimes()
+  // Fallback: any focusable element in content area, excluding nav bars and toolbars, and the
+  // row that leads back from the form for a new podcast
+  markPageStops()
   const contentArea = document.getElementById('bookshelf-wrapper') || document.querySelector('#content > div > .overflow-y-auto') || document.getElementById('content')
   if (contentArea) {
-    const fallback = contentArea.querySelector('[tabindex="0"], button, a[href]:not([tabindex="-1"]):not([aria-hidden="true"])')
+    const fallback = contentArea.querySelector('[tabindex="0"]:not([data-tv-target="podcast-back"]), button, a[href]:not([tabindex="-1"]):not([aria-hidden="true"])')
     if (fallback) {
       fallback.focus({ preventScroll: true })
       scrollParentToReveal(fallback)
