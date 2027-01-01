@@ -330,7 +330,24 @@ function registerFocusOutHandler() {
     if (retries > 0) focusLossTimer = setTimeout(() => recoverStatsFocus(statsPage, retries - 1), 500)
   }
 
+  // The control that last lost the focus, and the modal it is in. The modal can stay open
+  // while its content is replaced ("Custom time") or its list is sorted anew.
+  let lostInModal = null
+  const recoverFocusInModal = (control) => {
+    if (control.isConnected && control.disabled) {
+      // Busy until the server answers. Then it is back, or something else is in its place.
+      focusLossTimer = setTimeout(recoverFocus, 500)
+      return
+    }
+    control.focus()
+    if (isFocusLost()) focusOpenModal()
+  }
+
   const recoverFocus = () => {
+    if (lostInModal && isFocusLost() && lostInModal.modal === findTopModal()) {
+      recoverFocusInModal(lostInModal.control)
+      return
+    }
     if (shouldLeaveFocusAlone()) return
     const statsPage = document.getElementById('stats-page')
     if (statsPage && !findFullscreenPlayer()) {
@@ -369,6 +386,8 @@ function registerFocusOutHandler() {
       const rect = event.target.getBoundingClientRect?.()
       tvContext.lostFocusRect = rect?.width ? rect : null
       lostEpisode = findEpisode(event.target) // now, while it is still in the list
+      const modal = event.target.closest?.('body > .modal')
+      lostInModal = modal && { modal, control: event.target }
     }
     clearTimeout(focusLossTimer)
     focusLossTimer = setTimeout(recoverFocus, 200)
