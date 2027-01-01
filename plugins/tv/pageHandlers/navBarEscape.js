@@ -16,7 +16,7 @@
 
 import { tvContext } from '../context.js'
 import { findPageScrollContainer, isDownloadingPage, isGroupPage } from '../scrollHelpers.js'
-import { isFirstHistoryTime } from '../selectors.js'
+import { isFirstHistoryTime, isHistoryPath } from '../selectors.js'
 import { findNearestControl, findVerticalTarget } from '../spatialNav.js'
 import { isFocusLost } from '../userActivity.js'
 
@@ -26,10 +26,11 @@ function focusAppbar() {
   return !!appbarFocusable
 }
 
-// The running downloads never have a control. An empty playlist or collection has none,
-// but one with a control further down the page does.
+// The running downloads never have a control. An empty history, playlist or collection has
+// none, but one with a control further down the page does.
 function hasNoControl(pageContainer) {
-  return isDownloadingPage() || (isGroupPage() && !findNearestControl(pageContainer, { ignoreViewport: true }))
+  if (isDownloadingPage()) return true
+  return (isHistoryPath(window.location.pathname) || isGroupPage()) && !findNearestControl(pageContainer, { ignoreViewport: true })
 }
 
 export function handleNavBarEscape(event, key, activeEl) {

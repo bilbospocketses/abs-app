@@ -170,7 +170,7 @@ It shows all its books at once in a wrapping flex grid (`data-tv-grid`), with th
 
 - **The listening history.** A click on a time plays from there, but the times have no `tabindex`. `markHistoryTimes()` gives them one, before every key press and before the first focus, because the page adds lines while it is open. OK clicks the time, and the page does the rest. The ring starts on the newest entry each time the page is opened, so its remembered focus is dropped on leaving.
 - **The running downloads** have nothing to focus. Up/Down scroll the page, and Up at its top goes to the appbar.
-- On both a held Up stops at the top (`navBarEscape.js`), as in the grids, and a fresh press goes on to the appbar. A playlist and a collection do as a book page does: a held Up goes on to the appbar. Without a single control, on the screen or further down, they do as the running downloads.
+- On both a held Up stops at the top (`navBarEscape.js`), as in the grids, and a fresh press goes on to the appbar. A playlist and a collection do as a book page does: a held Up goes on to the appbar. Without a single control, on the screen or further down, they do as the running downloads, and so does a history without entries.
 
 ---
 
