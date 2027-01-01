@@ -10,7 +10,7 @@
  */
 
 import { tvContext } from './context.js'
-import { isHistoryPath, isHistoryTime } from './selectors.js'
+import { isHistoryPath, isHistoryTime, isPodcastSearchPath } from './selectors.js'
 
 // ── Page scroll container lookup ──
 // Centralized lookup for the main scrollable container on the current page.
@@ -38,17 +38,16 @@ export function isGroupPage() {
   return /^\/(playlist|collection)\/[^/]+\/?$/.test(window.location.pathname)
 }
 
-// The form for a new podcast scrolls inside #bookshelf-wrapper, which does not scroll there.
-// The search results before it are in an area of the same shape, but without a field.
-function findPodcastForm() {
-  if (!/^\/bookshelf\/add-podcast\/?$/.test(window.location.pathname)) return null
-  const area = document.querySelector('#bookshelf-wrapper > div > .overflow-y-auto')
-  return area?.querySelector('input') ? area : null
+// The search for a new podcast scrolls inside #bookshelf-wrapper, which does not scroll there:
+// its results, and then the form, which comes in the same place. Null while neither is there.
+function findPodcastArea() {
+  if (!isPodcastSearchPath()) return null
+  return document.querySelector('#bookshelf-wrapper > div > .overflow-y-auto > div')?.parentElement || null
 }
 
 export function findPageScrollContainer(fallbackEl) {
-  const podcastForm = findPodcastForm()
-  if (podcastForm) return podcastForm
+  const podcastArea = findPodcastArea()
+  if (podcastArea) return podcastArea
   for (const id of pageScrollContainerIds) {
     const el = document.getElementById(id)
     if (el) return el

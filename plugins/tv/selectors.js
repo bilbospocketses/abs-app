@@ -13,8 +13,10 @@
  * - [data-tv-overlay="side-drawer"] — the side-drawer panel, present ONLY
  *   while the drawer is open (bound to its `show` state in SideDrawer.vue).
  *
- * Set by markHistoryTimes() below while the page is open, not in a Vue component:
+ * Set by markPageStops() below while the page is open, not in a Vue component:
  * - [data-tv-target="history-time"] — a time in the listening history.
+ * - [data-tv-target="podcast-result"] — a podcast that the search for a new one has found.
+ * - [data-tv-target="podcast-back"] — the row that leads from the form for it back to them.
  */
 
 // Every kind of card a content page can show.
@@ -62,7 +64,7 @@ export function isHistoryPath(path) {
 // A click on a time in the listening history plays from there, but the page gives the times
 // no tabindex. They get it here, so that phones are not affected. The page adds lines
 // while it is open, so this runs again before every look for something to focus.
-export function markHistoryTimes() {
+function markHistoryTimes() {
   if (!isHistoryPath(window.location.pathname)) return
   document.querySelectorAll('#content > .overflow-y-auto > div > div > p:last-child:not([tabindex])').forEach((time) => {
     time.setAttribute('tabindex', '0')
@@ -76,6 +78,56 @@ export function isHistoryTime(el) {
 
 export function isFirstHistoryTime(el) {
   return isHistoryTime(el) && el === document.querySelector('[data-tv-target="history-time"]')
+}
+
+// ── The search for a new podcast (pages/bookshelf/add-podcast.vue) ──
+
+export function isPodcastSearchPath() {
+  return /^\/bookshelf\/add-podcast\/?$/.test(window.location.pathname)
+}
+
+// The form for a podcast has a <form> further down too, for its genres
+export function findPodcastSearchField() {
+  return isPodcastSearchPath() ? document.querySelector('#bookshelf-wrapper > div > div > form input') : null
+}
+
+// The podcasts that were found. The form for one of them comes in the same place, and has fields.
+export function findPodcastResults() {
+  if (!isPodcastSearchPath()) return []
+  return Array.from(document.querySelectorAll('#bookshelf-wrapper > div > .overflow-y-auto > div')).filter((el) => !el.querySelector('input'))
+}
+
+function findPodcastBackRow() {
+  if (!isPodcastSearchPath()) return null
+  const icons = Array.from(document.querySelectorAll('#bookshelf-wrapper > div > div > div > span:first-child'))
+  return icons.find((icon) => icon.textContent.trim() === 'arrow_back')?.parentElement
+}
+
+// The page covers itself while it waits for the server. A finger can't press anything then,
+// and neither may OK.
+export function isPodcastSearchBusy() {
+  return isPodcastSearchPath() && document.querySelector('#bookshelf-wrapper > div > .absolute:last-child')?.offsetWidth > 0
+}
+
+// The results and the row back have a click and no tabindex, like the times in the history.
+function markPodcastSearch() {
+  const mark = (el, target) => {
+    if (!el || el.hasAttribute('tabindex')) return
+    el.setAttribute('tabindex', '0')
+    el.setAttribute('data-tv-target', target)
+  }
+  findPodcastResults().forEach((result) => mark(result, 'podcast-result'))
+  mark(findPodcastBackRow(), 'podcast-back')
+}
+
+export function isPodcastSearchStop(el) {
+  return !!el?.matches?.('[data-tv-target="podcast-result"], [data-tv-target="podcast-back"]')
+}
+
+// Before every look for something to focus
+export function markPageStops() {
+  markHistoryTimes()
+  markPodcastSearch()
 }
 
 // The checkbox of Checkbox.vue is the only one in the app. It lies invisible over the box that
