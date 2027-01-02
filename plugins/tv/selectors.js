@@ -19,6 +19,7 @@
  * - [data-tv-target="podcast-back"] — the row that leads from the form for it back to them.
  * - [data-tv-target="list-row"] — a book or podcast in the list view of the Library or a series.
  * - [data-tv-target="download-circle"] — the progress of the running downloads in the top bar.
+ * - [data-tv-target="folder-menu"] — the three dots on the page of a local folder.
  */
 
 import { tvContext } from './context.js'
@@ -177,6 +178,33 @@ export function isEmptyList() {
   return message?.offsetWidth > 0 && !message.querySelector('button')
 }
 
+// ── Local Folders (pages/localMedia/folders/index.vue) and the page of one folder (_id.vue) ──
+
+export function isFoldersPage() {
+  return /^\/localMedia\/folders\/?$/.test(window.location.pathname)
+}
+
+export function findFolderLinks() {
+  return Array.from(document.querySelectorAll('#content a[href^="/localMedia/folders/"]'))
+}
+
+// The three dots have a click and no tabindex. Without them a folder can't be removed. The internal storage has none.
+export function markFolderMenu() {
+  if (!/^\/localMedia\/folders\/[^/]+\/?$/.test(window.location.pathname)) return
+  const dots = document.querySelector('#content > div > div:first-child > span:last-child:not([tabindex])')
+  if (dots?.textContent.trim() !== 'more_vert') return
+  dots.setAttribute('tabindex', '0')
+  dots.setAttribute('data-tv-target', 'folder-menu')
+}
+
+export function findFolderMenu() {
+  return document.querySelector('[data-tv-target="folder-menu"]')
+}
+
+export function isFolderMenu(el) {
+  return !!el && el === findFolderMenu()
+}
+
 // ── The running downloads in the top bar (DownloadProgressIndicator.vue) ──
 
 // The circle has a click and no tabindex, and is only there while something downloads. Its number and its progress change
@@ -204,6 +232,7 @@ export function findDownloadCircleOrNext() {
 // On every key press, and before the first control of a page is looked for
 export function markPageStops() {
   markDownloadCircle()
+  markFolderMenu()
   markHistoryTimes()
   markPodcastSearch()
   markListRows()

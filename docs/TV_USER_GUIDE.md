@@ -285,6 +285,10 @@ D-pad Left/Right moves between swatches; Enter selects. The ★ marks your curre
 - **Dropdowns** — press Enter to open, arrow keys to select, Enter to confirm
 - **Info icons** — press Enter to see setting descriptions
 
+### Local Folders
+- **Up/Down** goes through the folders to the media type and **New Folder**
+- To remove a folder, open it, go **Up** to the three dots and press **Enter**
+
 ### Account
 - View your account details
 - Scrollable with D-pad

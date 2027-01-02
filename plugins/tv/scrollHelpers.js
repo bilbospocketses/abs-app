@@ -10,7 +10,7 @@
  */
 
 import { tvContext } from './context.js'
-import { findListRow, isHistoryPath, isHistoryTime, isPodcastSearchPath } from './selectors.js'
+import { findListRow, isFoldersPage, isHistoryPath, isHistoryTime, isPodcastSearchPath } from './selectors.js'
 
 // ── Page scroll container lookup ──
 // Centralized lookup for the main scrollable container on the current page.
@@ -48,6 +48,8 @@ function findPodcastArea() {
 export function findPageScrollContainer(fallbackEl) {
   const podcastArea = findPodcastArea()
   if (podcastArea) return podcastArea
+  // Local Folders has no box of its own that scrolls. What does not fit is cut off by #content, which only scripts can scroll.
+  if (isFoldersPage()) return document.getElementById('content')
   for (const id of pageScrollContainerIds) {
     const el = document.getElementById(id)
     if (el) return el
@@ -55,9 +57,9 @@ export function findPageScrollContainer(fallbackEl) {
   return fallbackEl ? findScrollableParent(fallbackEl) : findContainerByRoute()
 }
 
-// Detail-like pages where we suppress snap-to-top scrolling
+// Detail-like pages where we suppress snap-to-top scrolling. 'content' is Local Folders.
 export function isDetailScrollContainer(id) {
-  return id === 'item-page' || id === 'episode-page' || id === 'manage-files-page' || id === 'settings-page' || id === 'stats-page' || id === 'account-page'
+  return id === 'item-page' || id === 'episode-page' || id === 'manage-files-page' || id === 'settings-page' || id === 'stats-page' || id === 'account-page' || id === 'content'
 }
 
 export function isGridPage() {

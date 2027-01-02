@@ -13,7 +13,7 @@
 import { tvContext } from './context.js'
 import { isVisible, getAllFocusable } from './visibility.js'
 import { findPageScrollContainer, scrollParentToReveal } from './scrollHelpers.js'
-import { findTopModal, isEmptyList, markListRows } from './selectors.js'
+import { findFolderLinks, findTopModal, isEmptyList, isFoldersPage, markFolderMenu, markListRows } from './selectors.js'
 import { hasLeftList } from './pageHandlers/episodeRow.js'
 import { takeCheckpoint, hasNavigatedSince, hasPressedKeySince, hasUserMovedSince } from './userActivity.js'
 
@@ -118,6 +118,19 @@ function findByStructuralPath(path) {
   return current
 }
 
+// What restoreFromFingerprint() scrolls
+function findRestoreContainer() {
+  if (isFoldersPage()) return findPageScrollContainer()
+  return document.getElementById('bookshelf-wrapper') || document.querySelector('.overflow-y-auto')
+}
+
+// The last folder, when the folder that was open was the last one and has been removed: then none has its number any more
+function findLastFolder(fingerprint) {
+  const links = isFoldersPage() && fingerprint.tagName === 'A' ? findFolderLinks() : []
+  const { index } = fingerprint.structuralPath[fingerprint.structuralPath.length - 1]
+  return links.length && index >= links.length ? links[links.length - 1] : null
+}
+
 // Resolves true when focus was restored, false when nothing was found, and null
 // when the restore was called off because the user left the page or moved focus, or
 // because a modal has opened.
@@ -137,7 +150,7 @@ export function restoreFromFingerprint(fingerprint) {
   let placedAt = null
   const ensureScroll = () => {
     if (fingerprint.scrollTop <= 0 || (placedAt && hasPressedKeySince(placedAt))) return
-    const scrollContainer = document.getElementById('bookshelf-wrapper') || document.querySelector('.overflow-y-auto')
+    const scrollContainer = findRestoreContainer()
     if (!scrollContainer) return
     if (Math.abs(scrollContainer.scrollTop - fingerprint.scrollTop) > 1) scrollContainer.scrollTop = fingerprint.scrollTop
     if (!placedAt && scrollContainer.scrollTop > 0) placedAt = takeCheckpoint()
@@ -165,8 +178,9 @@ export function restoreFromFingerprint(fingerprint) {
       // Apply scroll before element lookup so target is in viewport
       ensureScroll()
       markListRows()
+      markFolderMenu()
       // Look up scroll container fresh — page may have just mounted
-      const scrollContainer = document.getElementById('bookshelf-wrapper') || document.querySelector('.overflow-y-auto')
+      const scrollContainer = findRestoreContainer()
       let el = null
 
       // 1. Try unique ID — but verify visibility (the virtualizer may leave
@@ -216,6 +230,7 @@ export function restoreFromFingerprint(fingerprint) {
         el = findByStructuralPath(fingerprint.structuralPath)
         if (el && fingerprint.tagName && el.tagName !== fingerprint.tagName) el = null
         if (el && !isVisible(el)) el = null
+        if (!el) el = findLastFolder(fingerprint)
       }
 
       // If we have a specific lookup method (ID selector, author index, or

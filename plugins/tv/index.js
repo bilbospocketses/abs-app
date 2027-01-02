@@ -15,7 +15,7 @@ import { tvContext } from './context.js'
 import { findPageScrollContainer } from './scrollHelpers.js'
 import { getActiveOverlay, handleOverlayNavigation, isReading } from './overlayFocus.js'
 import { focusFirstContentOnLoad, focusFullscreenPlayer } from './focusEntry.js'
-import { findFullscreenPlayer, isBookUnsent, isCheckbox, isDownloadCircle, isHistoryTime, isListRow, isPodcastSearchBusy, isPodcastSearchStop, markPageStops } from './selectors.js'
+import { findFullscreenPlayer, isBookUnsent, isCheckbox, isDownloadCircle, isFolderMenu, isHistoryTime, isListRow, isPodcastSearchBusy, isPodcastSearchStop, markPageStops } from './selectors.js'
 import { runWithPageScan } from './spatialNav.js'
 import { isBackKey, isFocusLost, isTextField, leaveArrowToCaret, noteKeyDown, noteKeyPress, noteKeyUp, repeatsWhileHeld } from './userActivity.js'
 
@@ -125,7 +125,8 @@ function dispatchKey(event) {
   // found, and the row back to them: the same. A row of the list view: its click opens the book.
   // A checkbox: the browser clicks it on Enter too, but only while its own arrow navigation is
   // on. preventDefault() keeps it to one click. The circle of the running downloads: its click opens their list.
-  if (key === 'Enter' && (isDownloadCircle(activeEl) || isHistoryTime(activeEl) || isPodcastSearchStop(activeEl) || isListRow(activeEl) || isCheckbox(activeEl))) {
+  // The three dots of a local folder: their click opens the menu.
+  if (key === 'Enter' && (isDownloadCircle(activeEl) || isFolderMenu(activeEl) || isHistoryTime(activeEl) || isPodcastSearchStop(activeEl) || isListRow(activeEl) || isCheckbox(activeEl))) {
     event.preventDefault()
     if (!isPodcastSearchBusy()) activeEl.click()
     return
