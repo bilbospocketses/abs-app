@@ -64,6 +64,7 @@ Entries below are quoted from `docs/PR_DESCRIPTION.md` where that file has a per
 - **feat(tv): play from a time in the listening history** — Up and Down go from entry to entry, and OK plays from the time with the ring. (`plugins/tv/`, `tv-focus.css`)
 - **feat(tv): open the running downloads with the remote** — while something downloads, Left and Right in the top bar also stop on the progress circle, and OK opens the list. Back leads back to the circle, and when the downloads end the ring goes on to the next button. (`plugins/tv/`)
 - **feat(tv): open the list of ebook files with the remote** — on the page of a book with more than one ebook file. OK on the bar "Ebook Files" opens and closes the list, and each ebook in it can be read. The other ebooks could not be reached. (`plugins/tv/`)
+- **feat(tv): clear the download queue of a podcast with the remote** — while episodes wait to be downloaded by the server, Up and Down on the page of the podcast also stop on the X in the bar that says so. OK asks, and clears the queue only after Yes. (`plugins/tv/`)
 
 ## [1.0.11] — 2026-06-06
 

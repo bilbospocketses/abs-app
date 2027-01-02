@@ -21,8 +21,8 @@ import { isVisible, getAllFocusable } from './visibility.js'
 import { isDownloadingPage, scrollParentToReveal } from './scrollHelpers.js'
 import { getElementFingerprint, restoreFromFingerprint, getPageKey, forgetPageFocus } from './focusMemory.js'
 import { saveFocusBeforeOverlay, restoreFocusAfterOverlay, focusBookmarkPlace, focusOpenModal, noteBookmarkPlace, getActiveOverlay, enterDropdown, leaveDropdown, closeDropdown, isReaderOpen, isReading } from './overlayFocus.js'
-import { findDownloadCircleOrNext, findFullscreenPlayer, findOpenDropdown, findPlayButton, findPodcastResults, findPodcastSearchField, findTopModal, findVisibleSideDrawer, isDownloadCircle, isHistoryPath, isPodcastSearchBusy, isPodcastSearchPath } from './selectors.js'
-import { resetGridMemory } from './spatialNav.js'
+import { findDownloadCircleOrNext, findFullscreenPlayer, findOpenDropdown, findPlayButton, findPodcastResults, findPodcastSearchField, findTopModal, findVisibleSideDrawer, isClearQueue, isDownloadCircle, isHistoryPath, isPodcastSearchBusy, isPodcastSearchPath } from './selectors.js'
+import { findNearestControl, resetGridMemory } from './spatialNav.js'
 import { isFocusLost, takeCheckpoint, hasNavigatedSince, hasPressedKeySince, hasUserMovedSince, runUnlessUserMoves } from './userActivity.js'
 import {
   focusFirstContentElement,
@@ -102,7 +102,7 @@ function registerRouterHooks(store) {
       elementToSave.id?.startsWith('playlist-card-') ||
       elementToSave.classList?.contains('author-card-wrapper') ||
       elementToSave.closest?.('#content')
-    ) && !elementToSave.closest?.('#appbar') && !elementToSave.closest?.('#bookshelf-navbar') && !elementToSave.closest?.('#bookshelf-toolbar')
+    ) && !isClearQueue(elementToSave) && !elementToSave.closest?.('#appbar') && !elementToSave.closest?.('#bookshelf-navbar') && !elementToSave.closest?.('#bookshelf-toolbar')
 
     const leavingMainPage = isMainPage(from.path)
     const goingToMainPage = isMainPage(to.path)
@@ -433,10 +433,15 @@ function registerFocusOutHandler() {
   document.addEventListener('focusout', (event) => {
     // relatedTarget is the element focus is moving to; none means it is lost
     if (!event.relatedTarget) {
-      // The last download has ended: on along the top bar, before anything else looks for a place on the page
-      if (isDownloadCircle(event.target)) {
+      // The last download has ended: on along the top bar, before anything else looks for a place on the page. The queue of
+      // a podcast's downloads is empty: to the control nearest to its X. If the page was left,
+      // there is none on it.
+      if (isDownloadCircle(event.target) || isClearQueue(event.target)) {
+        const page = event.target.closest('#item-page')
         setTimeout(() => {
-          if (!event.target.isConnected && isFocusLost() && !getActiveOverlay() && !findFullscreenPlayer()) findDownloadCircleOrNext()?.focus({ preventScroll: true })
+          if (event.target.isConnected || !isFocusLost() || getActiveOverlay() || findFullscreenPlayer()) return
+          const next = page ? findNearestControl(page) : findDownloadCircleOrNext()
+          next?.focus({ preventScroll: true })
         })
       }
       const rect = event.target.getBoundingClientRect?.()

@@ -21,6 +21,7 @@
  * - [data-tv-target="download-circle"] — the progress of the running downloads in the top bar.
  * - [data-tv-target="folder-menu"] — the three dots on the page of a local folder.
  * - [data-tv-target="ebook-bar"] — the bar that opens the list of a book's ebook files.
+ * - [data-tv-target="clear-queue"] — the X that clears the queue of a podcast's episode downloads.
  */
 
 import { tvContext } from './context.js'
@@ -231,6 +232,20 @@ export function isInSlidingEbookFiles(el) {
   return !!files && files === findEbookFiles()
 }
 
+// ── The queue of a podcast's episode downloads (EpisodesTable.vue) ──
+
+// The X in its bar has a click and no tabindex. The bar is only there while episodes wait for the server to download them.
+function markClearQueue() {
+  const icon = document.querySelector('#item-page .flex-grow + span:not([tabindex])')
+  if (icon?.textContent.trim() !== 'close') return
+  icon.setAttribute('tabindex', '0')
+  icon.setAttribute('data-tv-target', 'clear-queue')
+}
+
+export function isClearQueue(el) {
+  return !!el?.matches?.('[data-tv-target="clear-queue"]')
+}
+
 // ── The running downloads in the top bar (DownloadProgressIndicator.vue) ──
 
 // The circle has a click and no tabindex, and is only there while something downloads. Its number and its progress change
@@ -257,6 +272,7 @@ export function findDownloadCircleOrNext() {
 
 // On every key press, and before the first control of a page is looked for
 export function markPageStops() {
+  markClearQueue()
   markDownloadCircle()
   markEbookBar()
   markFolderMenu()
