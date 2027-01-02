@@ -20,6 +20,7 @@
  * - [data-tv-target="list-row"] — a book or podcast in the list view of the Library or a series.
  * - [data-tv-target="download-circle"] — the progress of the running downloads in the top bar.
  * - [data-tv-target="folder-menu"] — the three dots on the page of a local folder.
+ * - [data-tv-target="ebook-bar"] — the bar that opens the list of a book's ebook files.
  */
 
 import { tvContext } from './context.js'
@@ -205,6 +206,31 @@ export function isFolderMenu(el) {
   return !!el && el === findFolderMenu()
 }
 
+// ── The ebook files of a book (EbookFilesTable.vue) ──
+
+// The box below the bar. Only the list of ebooks has a button in its rows. It is hidden while it is closed.
+function findEbookFiles() {
+  return document.querySelector('#item-page table.tracksTable td button')?.closest('table').parentElement || null
+}
+
+// The bar has a click and no tabindex, unlike the one of the audio tracks
+function markEbookBar() {
+  const bar = findEbookFiles()?.previousElementSibling
+  if (!bar || bar.hasAttribute('tabindex')) return
+  bar.setAttribute('tabindex', '0')
+  bar.setAttribute('data-tv-target', 'ebook-bar')
+}
+
+export function isEbookBar(el) {
+  return !!el?.matches?.('[data-tv-target="ebook-bar"]')
+}
+
+// Whether el is in the list of ebooks while it slides open or shut. Its rows are on their way then, and no stop.
+export function isInSlidingEbookFiles(el) {
+  const files = el.closest('.slide-enter-active, .slide-leave-active')
+  return !!files && files === findEbookFiles()
+}
+
 // ── The running downloads in the top bar (DownloadProgressIndicator.vue) ──
 
 // The circle has a click and no tabindex, and is only there while something downloads. Its number and its progress change
@@ -232,6 +258,7 @@ export function findDownloadCircleOrNext() {
 // On every key press, and before the first control of a page is looked for
 export function markPageStops() {
   markDownloadCircle()
+  markEbookBar()
   markFolderMenu()
   markHistoryTimes()
   markPodcastSearch()

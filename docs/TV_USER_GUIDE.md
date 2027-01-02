@@ -143,6 +143,7 @@ Everything on the detail page is accessible with the D-pad:
 - **Read More / Read Less** — expands or collapses the description
 - **Chapters table** — navigate individual chapters, press Enter on a timestamp to jump to that chapter
 - **Tracks table** — expand/collapse track details
+- **Ebook Files** — press Enter to open or close the list, then go **Down** to an ebook and press Enter to read it
 
 ### Starting Playback
 
