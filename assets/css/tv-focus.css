@@ -193,10 +193,14 @@ html.android-tv .modal input[type="range"] {
 }
 
 /* ── Player that covers the page: the cover (AudioPlayer.vue) begins at 50px and lies over the lower edge of the
-   button at the top left, which ends at 64px. Here it begins below the ring, and its own lower edge stays. ── */
+   button at the top left, which ends at 64px. Here it begins below the ring, and its own lower edge stays. Its box loses
+   18px of its height, and 9px at each side as well: it was square on a TV and has to stay so, because its round corners
+   are only seen on a square cover that fills it. ── */
 @media (orientation: landscape) {
   html.android-tv .fullscreen .cover-wrapper {
+    left: 34px !important;
     top: 68px;
+    width: calc(50% - 43px) !important;
     height: calc(100% - 103px) !important;
   }
 }
