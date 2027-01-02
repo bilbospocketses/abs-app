@@ -5,7 +5,7 @@
  * Extracted from plugins/tv-navigation.js during v1.0.10 refactor.
  */
 
-import { isCheckbox } from './selectors.js'
+import { isCheckbox, isInSlidingEbookFiles } from './selectors.js'
 
 const FOCUSABLE_SELECTOR = '[tabindex="0"], button:not([tabindex="-1"]), a[href]:not([tabindex="-1"]):not([aria-hidden="true"]), input, select, textarea, li[tabindex="0"], li[role="option"][tabindex="0"]'
 
@@ -57,6 +57,7 @@ export function getFocusableRects(container, options = {}) {
     // Exclude links inside podcast episode descriptions (RSS feed content
     // with random URLs that aren't meaningful navigation targets on TV)
     if (el.tagName === 'A' && el.closest('.episode-subtitle, .description-container')) return
+    if (isInSlidingEbookFiles(el)) return
     rects.set(el, rect)
   })
   return rects

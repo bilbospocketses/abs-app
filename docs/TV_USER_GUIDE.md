@@ -115,6 +115,7 @@ Grid pages display your content as a grid of cards.
 - **Enter** opens the selected item
 - On the **Library** page, a toolbar at the top provides filter, sort, and view options — all accessible via D-pad. Other grid pages render with their default layout and do not have filter controls.
 - In the **list view** (the first button of that toolbar, also on the page of a series) **Up/Down** goes from row to row and **Enter** opens the book or podcast. To play a book from the list, press **Right** to go to its Play button, then **Enter**. **Left** goes back to the row.
+- When there are no books, collections or playlists, the focus is on the tab of that page in the navigation bar, or on Home if the bar has no tab for it
 
 ![Library grid view](images/tv-library-grid.png)
 
@@ -142,6 +143,7 @@ Everything on the detail page is accessible with the D-pad:
 - **Read More / Read Less** — expands or collapses the description
 - **Chapters table** — navigate individual chapters, press Enter on a timestamp to jump to that chapter
 - **Tracks table** — expand/collapse track details
+- **Ebook Files** — press Enter to open or close the list, then go **Down** to an ebook and press Enter to read it
 
 ### Starting Playback
 
@@ -208,6 +210,7 @@ Podcast detail pages show an episode list with playback controls.
   - **Download icon** — downloads the episode
 - When an episode leaves the list, for example because you marked it as finished, the focus goes to the next episode
 - The sort control in the episode table header is also navigable
+- While episodes wait to be downloaded by the server, a bar above the list says how many. For an admin it has an **X**: press **Enter** on it to clear them; the app asks first
 - Press **Enter** on an episode title to see the full episode detail page with description
 
 > **Tip:** Be careful with the download button — pressing Enter will start the download immediately without a confirmation dialog.
@@ -248,6 +251,7 @@ Open it with **History** in the **⋮** menu of a book.
 ## Running Downloads, Playlists and Collections
 
 - **Up/Down** scrolls the list of running downloads
+- To open that list, go to the progress circle in the top bar with **Left/Right** and press **Enter**. The circle is there while something downloads
 - In a playlist or a collection with a long description, **Down** scrolls through the description to the items
 
 ---
@@ -282,6 +286,10 @@ D-pad Left/Right moves between swatches; Enter selects. The ★ marks your curre
 - **Toggle switches** — press Enter to flip on/off
 - **Dropdowns** — press Enter to open, arrow keys to select, Enter to confirm
 - **Info icons** — press Enter to see setting descriptions
+
+### Local Folders
+- **Up/Down** goes through the folders to the media type and **New Folder**
+- To remove a folder, open it, go **Up** to the three dots and press **Enter**
 
 ### Account
 - View your account details

@@ -18,16 +18,17 @@
 import Vue from 'vue'
 import { tvContext } from './context.js'
 import { isVisible, getAllFocusable } from './visibility.js'
-import { scrollParentToReveal } from './scrollHelpers.js'
+import { isDownloadingPage, scrollParentToReveal } from './scrollHelpers.js'
 import { getElementFingerprint, restoreFromFingerprint, getPageKey, forgetPageFocus } from './focusMemory.js'
-import { saveFocusBeforeOverlay, restoreFocusAfterOverlay, focusOpenModal, getActiveOverlay, enterDropdown, leaveDropdown, closeDropdown, isReaderOpen, isReading } from './overlayFocus.js'
-import { findFullscreenPlayer, findOpenDropdown, findPlayButton, findPodcastResults, findPodcastSearchField, findTopModal, findVisibleSideDrawer, isHistoryPath, isPodcastSearchBusy, isPodcastSearchPath } from './selectors.js'
-import { resetGridMemory } from './spatialNav.js'
+import { saveFocusBeforeOverlay, restoreFocusAfterOverlay, focusBookmarkPlace, focusOpenModal, noteBookmarkPlace, getActiveOverlay, enterDropdown, leaveDropdown, closeDropdown, isReaderOpen, isReading } from './overlayFocus.js'
+import { findDownloadCircleOrNext, findFullscreenPlayer, findOpenDropdown, findPlayButton, findPodcastResults, findPodcastSearchField, findTopModal, findVisibleSideDrawer, isClearQueue, isDownloadCircle, isHistoryPath, isPodcastSearchBusy, isPodcastSearchPath } from './selectors.js'
+import { findNearestControl, resetGridMemory } from './spatialNav.js'
 import { isFocusLost, takeCheckpoint, hasNavigatedSince, hasPressedKeySince, hasUserMovedSince, runUnlessUserMoves } from './userActivity.js'
 import {
   focusFirstContentElement,
   focusAfterPlayerClose,
   focusFullscreenPlayer,
+  focusPageTab,
   refocusAfterContentChange
 } from './focusEntry.js'
 import { applyTvFocusColor } from './focusColor.js'
@@ -38,6 +39,9 @@ import { closeOverReader, enterReader, findOpenModal, isReaderCovered, keepReade
 // (Not on tvContext because these are listener-internal coordination.)
 let focusLossTimer = null
 let pendingScrollToTop = false
+// The page on which the circle of the running downloads was pressed, and whether the user is on the way back to it
+let circlePage = null
+let isBackToCircle = false
 
 // Main pages where we always want first-card focus, never fingerprint restore
 const mainPagePatterns = [
@@ -74,6 +78,11 @@ function registerRouterHooks(store) {
     clearTimeout(tvContext.restoreFlagTimeoutId)
     tvContext.fingerprintRestoreActive = false
 
+    // From the running downloads back to where they were opened. A link or the side menu can lead to the same page, and that
+    // is no step back: then the address is still the one of the downloads here. On Back the browser has changed it already.
+    if (isDownloadingPage(to.path) && isDownloadCircle(document.activeElement)) circlePage = from.path
+    isBackToCircle = isDownloadingPage(from.path) && !isDownloadingPage() && to.path === circlePage
+
     // Determine the element to save — prefer focus history stack
     let elementToSave = null
     if (tvContext.focusHistory.length > 0) {
@@ -93,7 +102,7 @@ function registerRouterHooks(store) {
       elementToSave.id?.startsWith('playlist-card-') ||
       elementToSave.classList?.contains('author-card-wrapper') ||
       elementToSave.closest?.('#content')
-    ) && !elementToSave.closest?.('#appbar') && !elementToSave.closest?.('#bookshelf-navbar') && !elementToSave.closest?.('#bookshelf-toolbar')
+    ) && !isClearQueue(elementToSave) && !elementToSave.closest?.('#appbar') && !elementToSave.closest?.('#bookshelf-navbar') && !elementToSave.closest?.('#bookshelf-toolbar')
 
     const leavingMainPage = isMainPage(from.path)
     const goingToMainPage = isMainPage(to.path)
@@ -174,6 +183,14 @@ function registerRouterHooks(store) {
       }
       setTimeout(scrollToTop, 200)
       setTimeout(scrollToTop, 800)
+    }
+
+    // The ring was in the top bar, so nothing that the page loads may take it
+    if (isBackToCircle) {
+      tvContext.fingerprintRestoreActive = true
+      tvContext.restoreFlagTimeoutId = setTimeout(() => { tvContext.fingerprintRestoreActive = false }, 6000)
+      findDownloadCircleOrNext()?.focus({ preventScroll: true })
+      return
     }
 
     const saved = tvContext.pageFocusMemory[getPageKey(to)]
@@ -344,7 +361,7 @@ function registerFocusOutHandler() {
       return
     }
     control.focus()
-    if (isFocusLost()) focusOpenModal()
+    if (isFocusLost() && !focusBookmarkPlace()) focusOpenModal()
   }
 
   // The search for a new podcast disables its field while it runs. Then the ring comes back to
@@ -359,8 +376,7 @@ function registerFocusOutHandler() {
     } else if (isPodcastSearchBusy()) {
       focusLossTimer = setTimeout(recoverFocus, 500)
     } else {
-      const tab = document.querySelector('#bookshelf-navbar a[aria-current="page"]') || document.querySelector('#bookshelf-navbar a')
-      tab?.focus({ preventScroll: true })
+      focusPageTab()
     }
   }
 
@@ -409,12 +425,25 @@ function registerFocusOutHandler() {
     }
   }
 
+  document.addEventListener('focusin', (event) => noteBookmarkPlace(event.target))
+
   // Recover from focus loss when a focused element is removed from DOM
   // (e.g. download button disappears after download completes via v-if).
   // Redirect focus to the Play/Stream button or nearest content element.
   document.addEventListener('focusout', (event) => {
     // relatedTarget is the element focus is moving to; none means it is lost
     if (!event.relatedTarget) {
+      // The last download has ended: on along the top bar, before anything else looks for a place on the page. The queue of
+      // a podcast's downloads is empty: to the control nearest to its X. If the page was left,
+      // there is none on it.
+      if (isDownloadCircle(event.target) || isClearQueue(event.target)) {
+        const page = event.target.closest('#item-page')
+        setTimeout(() => {
+          if (event.target.isConnected || !isFocusLost() || getActiveOverlay() || findFullscreenPlayer()) return
+          const next = page ? findNearestControl(page) : findDownloadCircleOrNext()
+          next?.focus({ preventScroll: true })
+        })
+      }
       const rect = event.target.getBoundingClientRect?.()
       tvContext.lostFocusRect = rect?.width ? rect : null
       lostControl = event.target

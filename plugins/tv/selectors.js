@@ -18,7 +18,13 @@
  * - [data-tv-target="podcast-result"] — a podcast that the search for a new one has found.
  * - [data-tv-target="podcast-back"] — the row that leads from the form for it back to them.
  * - [data-tv-target="list-row"] — a book or podcast in the list view of the Library or a series.
+ * - [data-tv-target="download-circle"] — the progress of the running downloads in the top bar.
+ * - [data-tv-target="folder-menu"] — the three dots on the page of a local folder.
+ * - [data-tv-target="ebook-bar"] — the bar that opens the list of a book's ebook files.
+ * - [data-tv-target="clear-queue"] — the X that clears the queue of a podcast's episode downloads.
  */
+
+import { tvContext } from './context.js'
 
 // Every kind of card a content page can show.
 export const CARD_SELECTOR = '[id^="book-card-"], [id^="series-card-"], [id^="collection-card-"], [id^="playlist-card-"], [id^="author-book-"], .author-card-wrapper'
@@ -157,8 +163,122 @@ export function isBookUnsent(el) {
   return !!el?.matches?.('[id^="shelf-"] > [id^="book-card-"]') && el.querySelector('img')?.style.display === 'none'
 }
 
+// ── The tabs (BookshelfNavBar.vue), and a list with nothing in it (LazyBookshelf.vue) ──
+
+// The tab of the page that is open, by its path. The router marks it with aria-current, but not when the page was opened by a
+// link with a filter. Without a tab for the page it is the first one, Home: the bar shows Playlists only while the library
+// has some, and a library of podcasts has no tab for collections.
+export function findPageTab() {
+  const path = window.location.pathname.replace(/\/$/, '')
+  const tabs = Array.from(document.querySelectorAll('#bookshelf-navbar a'))
+  return tabs.find((tab) => tab.pathname === path) || tabs[0]
+}
+
+// Whether the Library, or the list of playlists or collections, is known to be empty. LazyBookshelf shows its message only
+// once the server has answered that there is nothing: not while it waits for the answer, and not when none comes. When a
+// filter finds nothing, the message has a button to clear it, and that is no empty Library.
+export function isEmptyList() {
+  if (!/^\/bookshelf\/(library|playlists|collections)\/?$/.test(window.location.pathname)) return false
+  const message = document.querySelector('#bookshelf > div:not([id])')
+  return message?.offsetWidth > 0 && !message.querySelector('button')
+}
+
+// ── Local Folders (pages/localMedia/folders/index.vue) and the page of one folder (_id.vue) ──
+
+export function isFoldersPage() {
+  return /^\/localMedia\/folders\/?$/.test(window.location.pathname)
+}
+
+export function findFolderLinks() {
+  return Array.from(document.querySelectorAll('#content a[href^="/localMedia/folders/"]'))
+}
+
+// The three dots have a click and no tabindex. Without them a folder can't be removed. The internal storage has none.
+export function markFolderMenu() {
+  if (!/^\/localMedia\/folders\/[^/]+\/?$/.test(window.location.pathname)) return
+  const dots = document.querySelector('#content > div > div:first-child > span:last-child:not([tabindex])')
+  if (dots?.textContent.trim() !== 'more_vert') return
+  dots.setAttribute('tabindex', '0')
+  dots.setAttribute('data-tv-target', 'folder-menu')
+}
+
+export function findFolderMenu() {
+  return document.querySelector('[data-tv-target="folder-menu"]')
+}
+
+export function isFolderMenu(el) {
+  return !!el && el === findFolderMenu()
+}
+
+// ── The ebook files of a book (EbookFilesTable.vue) ──
+
+// The box below the bar. Only the list of ebooks has a button in its rows. It is hidden while it is closed.
+function findEbookFiles() {
+  return document.querySelector('#item-page table.tracksTable td button')?.closest('table').parentElement || null
+}
+
+// The bar has a click and no tabindex, unlike the one of the audio tracks
+export function markEbookBar() {
+  const bar = findEbookFiles()?.previousElementSibling
+  if (!bar || bar.hasAttribute('tabindex')) return
+  bar.setAttribute('tabindex', '0')
+  bar.setAttribute('data-tv-target', 'ebook-bar')
+}
+
+export function isEbookBar(el) {
+  return !!el?.matches?.('[data-tv-target="ebook-bar"]')
+}
+
+// Whether el is in the list of ebooks while it slides open or shut. Its rows are on their way then, and no stop.
+export function isInSlidingEbookFiles(el) {
+  const files = el.closest('.slide-enter-active, .slide-leave-active')
+  return !!files && files === findEbookFiles()
+}
+
+// ── The queue of a podcast's episode downloads (EpisodesTable.vue) ──
+
+// The X in its bar has a click and no tabindex. The bar is only there while episodes wait for the server to download them.
+function markClearQueue() {
+  const icon = document.querySelector('#item-page .flex-grow + span:not([tabindex])')
+  if (icon?.textContent.trim() !== 'close') return
+  icon.setAttribute('tabindex', '0')
+  icon.setAttribute('data-tv-target', 'clear-queue')
+}
+
+export function isClearQueue(el) {
+  return !!el?.matches?.('[data-tv-target="clear-queue"]')
+}
+
+// ── The running downloads in the top bar (DownloadProgressIndicator.vue) ──
+
+// The circle has a click and no tabindex, and is only there while something downloads. Its number and its progress change
+// in the same element, which keeps what it gets here.
+function markDownloadCircle() {
+  const circle = document.querySelector('#appbar > .flex-grow + div:not([tabindex])')
+  if (!circle) return
+  circle.setAttribute('tabindex', '0')
+  circle.setAttribute('data-tv-target', 'download-circle')
+  circle.setAttribute('role', 'button')
+  const name = tvContext.store?._vm?.$strings?.HeaderDownloads
+  if (name) circle.setAttribute('aria-label', name)
+}
+
+export function isDownloadCircle(el) {
+  return !!el?.matches?.('[data-tv-target="download-circle"]')
+}
+
+// The circle, or when it is gone the control that comes after it in the top bar
+export function findDownloadCircleOrNext() {
+  markDownloadCircle()
+  return Array.from(document.querySelectorAll('#appbar > .flex-grow ~ *')).find((el) => el.matches('[tabindex="0"], button, a[href]') && el.offsetWidth > 0)
+}
+
 // On every key press, and before the first control of a page is looked for
 export function markPageStops() {
+  markClearQueue()
+  markDownloadCircle()
+  markEbookBar()
+  markFolderMenu()
   markHistoryTimes()
   markPodcastSearch()
   markListRows()
@@ -184,6 +304,11 @@ export function findBookmarkControls(modal) {
     ...icons('[id^="bookmark-row-"] > div > span', 'edit', 'delete'),
     ...around.map((icon) => icon.parentElement)
   ]
+}
+
+// The bookmarks in the window on top, in the order of the list. The form for one comes in the place of the list.
+export function findBookmarks() {
+  return Array.from(findTopModal()?.querySelectorAll('[id^="bookmark-row-"]') || [])
 }
 
 // ── The lists of Dropdown.vue (media type, folder) ──

@@ -8,7 +8,7 @@
 
 import { tvContext } from './context.js'
 import { getAllFocusable } from './visibility.js'
-import { findBookmarkControls, findChosenOption, findComicInfo, findFullscreenPlayer, findOpenDropdown, findReader, findTopModal, findVisibleSideDrawer } from './selectors.js'
+import { findBookmarkControls, findBookmarks, findChosenOption, findComicInfo, findFullscreenPlayer, findOpenDropdown, findReader, findTopModal, findVisibleSideDrawer } from './selectors.js'
 import { isTextField, leaveArrowToCaret, runUnlessUserMoves } from './userActivity.js'
 
 // The flag alone is not enough: only the default layout has a reader that can show the book
@@ -79,6 +79,29 @@ export function focusOpenModal() {
   makeOptionsFocusable(modal)
   const first = Array.from(modal.querySelectorAll('[tabindex="0"], button, a, input')).find((el) => el.offsetWidth > 0)
   first?.focus()
+}
+
+// The bookmark that the ring was on last: its id, which holds its time, and its number in the list. The list is drawn
+// anew when a bookmark is deleted, and when the form closes. The form keeps this place, the green bar has none.
+let bookmarkPlace = null
+export function noteBookmarkPlace(el) {
+  const bookmarks = findBookmarks()
+  if (!bookmarks.length) return
+  const index = bookmarks.findIndex((bookmark) => bookmark.contains(el))
+  bookmarkPlace = index < 0 ? null : { id: bookmarks[index].id, index }
+}
+
+// Puts the focus on the same bookmark again, or if it is gone on the one that stands in its place, or else on the last.
+// Returns false in every other window, and when there is no such place.
+export function focusBookmarkPlace() {
+  const bookmarks = findBookmarks()
+  if (!bookmarks.length || !bookmarkPlace) return false
+  const { id, index } = bookmarkPlace
+  const bookmark = bookmarks.find((b) => b.id === id) || bookmarks[Math.min(index, bookmarks.length - 1)]
+  makeOptionsFocusable(findTopModal())
+  bookmark.focus({ preventScroll: true })
+  bookmark.scrollIntoView({ block: 'nearest' })
+  return true
 }
 
 // The list of a dropdown lies in the page, and can begin near its lower edge. An empty one has
