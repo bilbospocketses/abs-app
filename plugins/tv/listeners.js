@@ -78,9 +78,10 @@ function registerRouterHooks(store) {
     clearTimeout(tvContext.restoreFlagTimeoutId)
     tvContext.fingerprintRestoreActive = false
 
-    // From the running downloads back to where they were opened. With a window or the side menu open it was not Back.
+    // From the running downloads back to where they were opened. A link or the side menu can lead to the same page, and that
+    // is no step back: then the address is still the one of the downloads here. On Back the browser has changed it already.
     if (isDownloadingPage(to.path) && isDownloadCircle(document.activeElement)) circlePage = from.path
-    isBackToCircle = isDownloadingPage(from.path) && to.path === circlePage && !tvContext.focusHistory.length
+    isBackToCircle = isDownloadingPage(from.path) && !isDownloadingPage() && to.path === circlePage
 
     // Determine the element to save — prefer focus history stack
     let elementToSave = null
