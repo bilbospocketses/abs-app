@@ -13,7 +13,7 @@
 import { tvContext } from './context.js'
 import { isVisible, getAllFocusable } from './visibility.js'
 import { findPageScrollContainer, scrollParentToReveal } from './scrollHelpers.js'
-import { findTopModal, markListRows } from './selectors.js'
+import { findTopModal, isEmptyGroupList, markListRows } from './selectors.js'
 import { hasLeftList } from './pageHandlers/episodeRow.js'
 import { takeCheckpoint, hasNavigatedSince, hasPressedKeySince, hasUserMovedSince } from './userActivity.js'
 
@@ -154,6 +154,11 @@ export function restoreFromFingerprint(fingerprint) {
     const tryRestore = () => {
       if (hasNavigatedSince(checkpoint) || hasUserMovedSince(checkpoint) || findTopModal()) {
         resolve(null)
+        return
+      }
+      // The card is not coming back
+      if (isEmptyGroupList()) {
+        resolve(false)
         return
       }
       attempts++

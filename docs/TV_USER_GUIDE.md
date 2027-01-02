@@ -115,6 +115,7 @@ Grid pages display your content as a grid of cards.
 - **Enter** opens the selected item
 - On the **Library** page, a toolbar at the top provides filter, sort, and view options — all accessible via D-pad. Other grid pages render with their default layout and do not have filter controls.
 - In the **list view** (the first button of that toolbar, also on the page of a series) **Up/Down** goes from row to row and **Enter** opens the book or podcast. To play a book from the list, press **Right** to go to its Play button, then **Enter**. **Left** goes back to the row.
+- When there are no collections, the focus is on the Collections tab in the navigation bar. The same goes for playlists while the bar has a tab for them
 
 ![Library grid view](images/tv-library-grid.png)
 

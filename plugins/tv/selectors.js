@@ -157,6 +157,20 @@ export function isBookUnsent(el) {
   return !!el?.matches?.('[id^="shelf-"] > [id^="book-card-"]') && el.querySelector('img')?.style.display === 'none'
 }
 
+// ── The tabs (BookshelfNavBar.vue), and a list with nothing in it (LazyBookshelf.vue) ──
+
+// The tab of the page that is open. Null when the bar has none for it: it shows Playlists only while the library has some.
+export function findPageTab() {
+  return document.querySelector('#bookshelf-navbar a[aria-current="page"]')
+}
+
+// Whether the list of playlists or collections is known to be empty. LazyBookshelf shows its message only once the server
+// has answered that there are none: not while it waits for the answer, and not when none comes.
+export function isEmptyGroupList() {
+  if (!/^\/bookshelf\/(playlists|collections)\/?$/.test(window.location.pathname)) return false
+  return document.querySelector('#bookshelf > div:not([id])')?.offsetWidth > 0
+}
+
 // On every key press, and before the first control of a page is looked for
 export function markPageStops() {
   markHistoryTimes()

@@ -69,6 +69,8 @@ TV overlay/target detection uses dedicated `data-*` attributes rather than Tailw
 | none: the methods `next`, `prev`, `showToolbar` and `hideToolbar` of the component at that element (`__vue__`) | `components/readers/Reader.vue` | `callReader()` (`pageHandlers/reader.js`), and nothing else |
 | none: `.toggle-btn-wrapper` with its `.toggle-btn.selected`, `input[type="range"]`, `ul a[href]`, `li.bg-success[role="option"]` and `.overflow-y-auto > div > p > strong:first-child` | the settings, the chapters, the pages and the info in the windows of an open book | `findSettings()`, `findComicInfo()` and `findReaderStart()` (`selectors.js`); `tv-focus.css` |
 | none: `.fullscreen .cover-wrapper`, which begins at 50px, and the button at the top left, which ends at 64px | the cover in the player while it covers the page (`components/app/AudioPlayer.vue`), which is upstream's | `tv-focus.css`: there the cover begins at 68px, so that it does not lie over the ring of the button, and its lower edge stays |
+| none: `#bookshelf > div:not([id])`, shown only while the list is known to be empty | the message "No Playlists" or "No Collections" in `components/bookshelf/LazyBookshelf.vue`, which is upstream's; its shelves have ids | `isEmptyGroupList()` (`selectors.js`) → `focusFirstContentElement()` (`focusEntry.js`), `restoreFromFingerprint()` (`focusMemory.js`) |
+| none: `#bookshelf-navbar a[aria-current="page"]` | the tab of the page that is open (`components/home/BookshelfNavBar.vue`), which is upstream's; the router sets the attribute | `findPageTab()` (`selectors.js`) → `focusPageTab()` (`focusEntry.js`) |
 | `data-tv-target="play-button"` | primary Play `<ui-btn>` on item / episode / playlist / collection detail pages | `findPlayButton()` → `focusFirstContentElement()` (`focusEntry.js`) + redirect handler (`listeners.js`) |
 | `data-tv-target="history-time"` | the times in the listening history, set while the page is open by `markPageStops()` (`selectors.js`), not in the Vue page | `isHistoryTime()`, `isFirstHistoryTime()`, `tv-focus.css` |
 | `data-tv-target="podcast-result"` and `"podcast-back"` | the podcasts that the search for a new one has found, and the row that leads from the form back to them, set in the same way | `isPodcastSearchStop()` (`index.js`), `focusFirstContentElement()` (`focusEntry.js`) |
@@ -187,6 +189,14 @@ The Library and the page of a series can show their books as a list. `LazyBooksh
 Both show all their cards at once in a wrapping flex grid, with the last row centered. The cards have no index in the id, and the ones in the last row are not in the columns of the other rows. `findWrappedVerticalTarget()` therefore takes the rows from the cards' own positions (`offsetTop`), not from what is on screen, and remembers the chosen column as a position: `tvContext.gridIntendedX`, the middle of the card. Left/Right and entering the grid set it. Up/Down set it only when none is remembered, from the card with the ring. When the server adds or removes an author it is forgotten (`resetGridMemory()`), and the next Up or Down starts from the card with the ring.
 
 The Authors page is a grid page, so `gridNav.js` handles its keys. On an author's own page `itemPage.js` does: while the first book is still below the screen, Down scrolls through the biography. The Down that brings the first row onto the screen shows it whole and leaves the focus there; the next one goes to the second row.
+
+### An empty list of playlists or collections
+
+It has nothing to focus, so `focusFirstContentElement()` gives the focus to the tab of the page (`focusPageTab()`). All its callers keep their rules: a user who has moved keeps the focus, and when something comes into the list later, its first card gets the focus unless the user has moved.
+
+- **Empty, not loading.** `LazyBookshelf` shows its message only once the server has answered that there are none. While it waits, and when the answer fails, the message is hidden and the focus goes nowhere (`isEmptyGroupList()`).
+- **Back to a list that is empty by now.** The card that was open last is not coming back, so `restoreFromFingerprint()` gives up at once instead of after about five seconds.
+- **No tab.** The bar shows Playlists only while the server counts some in the library, and a library of podcasts has no tab for collections. Then `focusPageTab()` finds none, and nothing gets the focus.
 
 ### Pages whose scroll container has no id
 

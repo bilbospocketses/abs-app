@@ -14,13 +14,20 @@ import { tvContext } from './context.js'
 import { isGridPage, scrollParentToReveal, findPageScrollContainer } from './scrollHelpers.js'
 import { restoreFromFingerprint, getPageKey } from './focusMemory.js'
 import { getActiveOverlay } from './overlayFocus.js'
-import { CARD_SELECTOR, findFullscreenPlayer, findPlayButton, markListRows, markPageStops } from './selectors.js'
+import { CARD_SELECTOR, findFullscreenPlayer, findPageTab, findPlayButton, isEmptyGroupList, markListRows, markPageStops } from './selectors.js'
 import { takeCheckpoint, hasNavigatedSince, hasPressedKeySince, hasUserMovedSince, hasUserMovedSinceAction, isFocusLost, isTextField } from './userActivity.js'
 
 // Focus the player's play/pause button, unless focus is in the player already.
 export function focusFullscreenPlayer(player) {
   if (player.contains(document.activeElement)) return
   player.querySelector('.play-btn')?.focus({ preventScroll: true })
+}
+
+// For a page with nothing to focus. Returns false when the page has no tab.
+export function focusPageTab() {
+  const tab = findPageTab()
+  tab?.focus({ preventScroll: true })
+  return !!tab
 }
 
 // Returns true once focus is settled, false when there is nothing to focus yet.
@@ -72,6 +79,7 @@ export function focusFirstContentElement() {
       return true
     }
   }
+  if (isEmptyGroupList()) return focusPageTab()
   // Last resort: if logged out with no content on a main nav page,
   // navigate to Home where the Connect button is always visible.
   // Only triggers on standard navigable pages — NOT on connect, settings,

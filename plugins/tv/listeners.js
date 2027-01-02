@@ -28,6 +28,7 @@ import {
   focusFirstContentElement,
   focusAfterPlayerClose,
   focusFullscreenPlayer,
+  focusPageTab,
   refocusAfterContentChange
 } from './focusEntry.js'
 import { applyTvFocusColor } from './focusColor.js'
@@ -358,9 +359,8 @@ function registerFocusOutHandler() {
       field.focus({ preventScroll: true })
     } else if (isPodcastSearchBusy()) {
       focusLossTimer = setTimeout(recoverFocus, 500)
-    } else {
-      const tab = document.querySelector('#bookshelf-navbar a[aria-current="page"]') || document.querySelector('#bookshelf-navbar a')
-      tab?.focus({ preventScroll: true })
+    } else if (!focusPageTab()) {
+      document.querySelector('#bookshelf-navbar a')?.focus({ preventScroll: true })
     }
   }
 
