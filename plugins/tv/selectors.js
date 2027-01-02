@@ -159,16 +159,19 @@ export function isBookUnsent(el) {
 
 // ── The tabs (BookshelfNavBar.vue), and a list with nothing in it (LazyBookshelf.vue) ──
 
-// The tab of the page that is open. Null when the bar has none for it: it shows Playlists only while the library has some.
+// The tab of the page that is open. Without one it is the first tab, Home: the bar shows Playlists only while the library
+// has some, and a library of podcasts has no tab for collections.
 export function findPageTab() {
-  return document.querySelector('#bookshelf-navbar a[aria-current="page"]')
+  return document.querySelector('#bookshelf-navbar a[aria-current="page"]') || document.querySelector('#bookshelf-navbar a')
 }
 
-// Whether the list of playlists or collections is known to be empty. LazyBookshelf shows its message only once the server
-// has answered that there are none: not while it waits for the answer, and not when none comes.
-export function isEmptyGroupList() {
-  if (!/^\/bookshelf\/(playlists|collections)\/?$/.test(window.location.pathname)) return false
-  return document.querySelector('#bookshelf > div:not([id])')?.offsetWidth > 0
+// Whether the Library, or the list of playlists or collections, is known to be empty. LazyBookshelf shows its message only
+// once the server has answered that there is nothing: not while it waits for the answer, and not when none comes. When a
+// filter finds nothing, the message has a button to clear it, and that is no empty Library.
+export function isEmptyList() {
+  if (!/^\/bookshelf\/(library|playlists|collections)\/?$/.test(window.location.pathname)) return false
+  const message = document.querySelector('#bookshelf > div:not([id])')
+  return message?.offsetWidth > 0 && !message.querySelector('button')
 }
 
 // On every key press, and before the first control of a page is looked for

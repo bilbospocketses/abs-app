@@ -359,8 +359,8 @@ function registerFocusOutHandler() {
       field.focus({ preventScroll: true })
     } else if (isPodcastSearchBusy()) {
       focusLossTimer = setTimeout(recoverFocus, 500)
-    } else if (!focusPageTab()) {
-      document.querySelector('#bookshelf-navbar a')?.focus({ preventScroll: true })
+    } else {
+      focusPageTab()
     }
   }
 
