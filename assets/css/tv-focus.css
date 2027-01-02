@@ -192,6 +192,15 @@ html.android-tv .modal input[type="range"] {
   border-radius: 50%;
 }
 
+/* ── Player that covers the page: the cover (AudioPlayer.vue) begins at 50px and lies over the lower edge of the
+   button at the top left, which ends at 64px. Here it begins below the ring, and its own lower edge stays. ── */
+@media (orientation: landscape) {
+  html.android-tv .fullscreen .cover-wrapper {
+    top: 68px;
+    height: calc(100% - 103px) !important;
+  }
+}
+
 /* ── Light theme: a thin dark line beside the ring, so that a white or yellow ring can be seen
    on a white page. The dark themes do not need it. The swatches of the color picker draw their own. ── */
 html.android-tv[data-theme='light'] button:focus:not(.swatch),
