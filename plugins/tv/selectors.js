@@ -165,10 +165,13 @@ export function isBookUnsent(el) {
 
 // ── The tabs (BookshelfNavBar.vue), and a list with nothing in it (LazyBookshelf.vue) ──
 
-// The tab of the page that is open. Without one it is the first tab, Home: the bar shows Playlists only while the library
+// The tab of the page that is open, by its path. The router marks it with aria-current, but not when the page was opened by a
+// link with a filter. Without a tab for the page it is the first one, Home: the bar shows Playlists only while the library
 // has some, and a library of podcasts has no tab for collections.
 export function findPageTab() {
-  return document.querySelector('#bookshelf-navbar a[aria-current="page"]') || document.querySelector('#bookshelf-navbar a')
+  const path = window.location.pathname.replace(/\/$/, '')
+  const tabs = Array.from(document.querySelectorAll('#bookshelf-navbar a'))
+  return tabs.find((tab) => tab.pathname === path) || tabs[0]
 }
 
 // Whether the Library, or the list of playlists or collections, is known to be empty. LazyBookshelf shows its message only
@@ -215,7 +218,7 @@ function findEbookFiles() {
 }
 
 // The bar has a click and no tabindex, unlike the one of the audio tracks
-function markEbookBar() {
+export function markEbookBar() {
   const bar = findEbookFiles()?.previousElementSibling
   if (!bar || bar.hasAttribute('tabindex')) return
   bar.setAttribute('tabindex', '0')

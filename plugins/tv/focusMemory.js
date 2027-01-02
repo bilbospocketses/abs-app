@@ -13,7 +13,7 @@
 import { tvContext } from './context.js'
 import { isVisible, getAllFocusable } from './visibility.js'
 import { findPageScrollContainer, scrollParentToReveal } from './scrollHelpers.js'
-import { findFolderLinks, findTopModal, isEmptyList, isFoldersPage, markFolderMenu, markListRows } from './selectors.js'
+import { findFolderLinks, findTopModal, isEmptyList, isFoldersPage, markEbookBar, markFolderMenu, markListRows } from './selectors.js'
 import { hasLeftList } from './pageHandlers/episodeRow.js'
 import { takeCheckpoint, hasNavigatedSince, hasPressedKeySince, hasUserMovedSince } from './userActivity.js'
 
@@ -179,6 +179,7 @@ export function restoreFromFingerprint(fingerprint) {
       ensureScroll()
       markListRows()
       markFolderMenu()
+      markEbookBar()
       // Look up scroll container fresh — page may have just mounted
       const scrollContainer = findRestoreContainer()
       let el = null

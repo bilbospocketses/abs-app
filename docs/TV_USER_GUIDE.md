@@ -210,7 +210,7 @@ Podcast detail pages show an episode list with playback controls.
   - **Download icon** — downloads the episode
 - When an episode leaves the list, for example because you marked it as finished, the focus goes to the next episode
 - The sort control in the episode table header is also navigable
-- While episodes wait to be downloaded by the server, a bar above the list says how many. Press **Enter** on its **X** to clear them; the app asks first
+- While episodes wait to be downloaded by the server, a bar above the list says how many. For an admin it has an **X**: press **Enter** on it to clear them; the app asks first
 - Press **Enter** on an episode title to see the full episode detail page with description
 
 > **Tip:** Be careful with the download button — pressing Enter will start the download immediately without a confirmation dialog.
