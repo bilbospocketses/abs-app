@@ -18,7 +18,10 @@
  * - [data-tv-target="podcast-result"] — a podcast that the search for a new one has found.
  * - [data-tv-target="podcast-back"] — the row that leads from the form for it back to them.
  * - [data-tv-target="list-row"] — a book or podcast in the list view of the Library or a series.
+ * - [data-tv-target="download-circle"] — the progress of the running downloads in the top bar.
  */
+
+import { tvContext } from './context.js'
 
 // Every kind of card a content page can show.
 export const CARD_SELECTOR = '[id^="book-card-"], [id^="series-card-"], [id^="collection-card-"], [id^="playlist-card-"], [id^="author-book-"], .author-card-wrapper'
@@ -174,8 +177,33 @@ export function isEmptyList() {
   return message?.offsetWidth > 0 && !message.querySelector('button')
 }
 
+// ── The running downloads in the top bar (DownloadProgressIndicator.vue) ──
+
+// The circle has a click and no tabindex, and is only there while something downloads. Its number and its progress change
+// in the same element, which keeps what it gets here.
+function markDownloadCircle() {
+  const circle = document.querySelector('#appbar > .flex-grow + div:not([tabindex])')
+  if (!circle) return
+  circle.setAttribute('tabindex', '0')
+  circle.setAttribute('data-tv-target', 'download-circle')
+  circle.setAttribute('role', 'button')
+  const name = tvContext.store?._vm?.$strings?.HeaderDownloads
+  if (name) circle.setAttribute('aria-label', name)
+}
+
+export function isDownloadCircle(el) {
+  return !!el?.matches?.('[data-tv-target="download-circle"]')
+}
+
+// The circle, or when it is gone the control that comes after it in the top bar
+export function findDownloadCircleOrNext() {
+  markDownloadCircle()
+  return Array.from(document.querySelectorAll('#appbar > .flex-grow ~ *')).find((el) => el.matches('[tabindex="0"], button, a[href]') && el.offsetWidth > 0)
+}
+
 // On every key press, and before the first control of a page is looked for
 export function markPageStops() {
+  markDownloadCircle()
   markHistoryTimes()
   markPodcastSearch()
   markListRows()

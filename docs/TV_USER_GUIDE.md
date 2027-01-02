@@ -249,6 +249,7 @@ Open it with **History** in the **⋮** menu of a book.
 ## Running Downloads, Playlists and Collections
 
 - **Up/Down** scrolls the list of running downloads
+- To open that list, go to the progress circle in the top bar with **Left/Right** and press **Enter**. The circle is there while something downloads
 - In a playlist or a collection with a long description, **Down** scrolls through the description to the items
 
 ---

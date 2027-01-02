@@ -29,8 +29,8 @@ function findContainerByRoute() {
 }
 
 // The running downloads: a page with nothing to focus
-export function isDownloadingPage() {
-  return /^\/downloading\/?$/.test(window.location.pathname)
+export function isDownloadingPage(path = window.location.pathname) {
+  return /^\/downloading\/?$/.test(path)
 }
 
 // A playlist or a collection

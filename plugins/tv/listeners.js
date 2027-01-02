@@ -18,10 +18,10 @@
 import Vue from 'vue'
 import { tvContext } from './context.js'
 import { isVisible, getAllFocusable } from './visibility.js'
-import { scrollParentToReveal } from './scrollHelpers.js'
+import { isDownloadingPage, scrollParentToReveal } from './scrollHelpers.js'
 import { getElementFingerprint, restoreFromFingerprint, getPageKey, forgetPageFocus } from './focusMemory.js'
 import { saveFocusBeforeOverlay, restoreFocusAfterOverlay, focusOpenModal, getActiveOverlay, enterDropdown, leaveDropdown, closeDropdown, isReaderOpen, isReading } from './overlayFocus.js'
-import { findFullscreenPlayer, findOpenDropdown, findPlayButton, findPodcastResults, findPodcastSearchField, findTopModal, findVisibleSideDrawer, isHistoryPath, isPodcastSearchBusy, isPodcastSearchPath } from './selectors.js'
+import { findDownloadCircleOrNext, findFullscreenPlayer, findOpenDropdown, findPlayButton, findPodcastResults, findPodcastSearchField, findTopModal, findVisibleSideDrawer, isDownloadCircle, isHistoryPath, isPodcastSearchBusy, isPodcastSearchPath } from './selectors.js'
 import { resetGridMemory } from './spatialNav.js'
 import { isFocusLost, takeCheckpoint, hasNavigatedSince, hasPressedKeySince, hasUserMovedSince, runUnlessUserMoves } from './userActivity.js'
 import {
@@ -39,6 +39,9 @@ import { closeOverReader, enterReader, findOpenModal, isReaderCovered, keepReade
 // (Not on tvContext because these are listener-internal coordination.)
 let focusLossTimer = null
 let pendingScrollToTop = false
+// The page on which the circle of the running downloads was pressed, and whether the user is on the way back to it
+let circlePage = null
+let isBackToCircle = false
 
 // Main pages where we always want first-card focus, never fingerprint restore
 const mainPagePatterns = [
@@ -74,6 +77,10 @@ function registerRouterHooks(store) {
     tvContext.verticalNavInProgress = false
     clearTimeout(tvContext.restoreFlagTimeoutId)
     tvContext.fingerprintRestoreActive = false
+
+    // From the running downloads back to where they were opened. With a window or the side menu open it was not Back.
+    if (isDownloadingPage(to.path) && isDownloadCircle(document.activeElement)) circlePage = from.path
+    isBackToCircle = isDownloadingPage(from.path) && to.path === circlePage && !tvContext.focusHistory.length
 
     // Determine the element to save — prefer focus history stack
     let elementToSave = null
@@ -175,6 +182,14 @@ function registerRouterHooks(store) {
       }
       setTimeout(scrollToTop, 200)
       setTimeout(scrollToTop, 800)
+    }
+
+    // The ring was in the top bar, so nothing that the page loads may take it
+    if (isBackToCircle) {
+      tvContext.fingerprintRestoreActive = true
+      tvContext.restoreFlagTimeoutId = setTimeout(() => { tvContext.fingerprintRestoreActive = false }, 6000)
+      findDownloadCircleOrNext()?.focus({ preventScroll: true })
+      return
     }
 
     const saved = tvContext.pageFocusMemory[getPageKey(to)]
@@ -415,6 +430,12 @@ function registerFocusOutHandler() {
   document.addEventListener('focusout', (event) => {
     // relatedTarget is the element focus is moving to; none means it is lost
     if (!event.relatedTarget) {
+      // The last download has ended: on along the top bar, before anything else looks for a place on the page
+      if (isDownloadCircle(event.target)) {
+        setTimeout(() => {
+          if (!event.target.isConnected && isFocusLost() && !getActiveOverlay() && !findFullscreenPlayer()) findDownloadCircleOrNext()?.focus({ preventScroll: true })
+        })
+      }
       const rect = event.target.getBoundingClientRect?.()
       tvContext.lostFocusRect = rect?.width ? rect : null
       lostControl = event.target
