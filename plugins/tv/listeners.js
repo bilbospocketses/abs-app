@@ -20,7 +20,7 @@ import { tvContext } from './context.js'
 import { isVisible, getAllFocusable } from './visibility.js'
 import { isDownloadingPage, scrollParentToReveal } from './scrollHelpers.js'
 import { getElementFingerprint, restoreFromFingerprint, getPageKey, forgetPageFocus } from './focusMemory.js'
-import { saveFocusBeforeOverlay, restoreFocusAfterOverlay, focusOpenModal, getActiveOverlay, enterDropdown, leaveDropdown, closeDropdown, isReaderOpen, isReading } from './overlayFocus.js'
+import { saveFocusBeforeOverlay, restoreFocusAfterOverlay, focusBookmarkPlace, focusOpenModal, noteBookmarkPlace, getActiveOverlay, enterDropdown, leaveDropdown, closeDropdown, isReaderOpen, isReading } from './overlayFocus.js'
 import { findDownloadCircleOrNext, findFullscreenPlayer, findOpenDropdown, findPlayButton, findPodcastResults, findPodcastSearchField, findTopModal, findVisibleSideDrawer, isDownloadCircle, isHistoryPath, isPodcastSearchBusy, isPodcastSearchPath } from './selectors.js'
 import { resetGridMemory } from './spatialNav.js'
 import { isFocusLost, takeCheckpoint, hasNavigatedSince, hasPressedKeySince, hasUserMovedSince, runUnlessUserMoves } from './userActivity.js'
@@ -360,7 +360,7 @@ function registerFocusOutHandler() {
       return
     }
     control.focus()
-    if (isFocusLost()) focusOpenModal()
+    if (isFocusLost() && !focusBookmarkPlace()) focusOpenModal()
   }
 
   // The search for a new podcast disables its field while it runs. Then the ring comes back to
@@ -423,6 +423,8 @@ function registerFocusOutHandler() {
       refocusAfterContentChange()
     }
   }
+
+  document.addEventListener('focusin', (event) => noteBookmarkPlace(event.target))
 
   // Recover from focus loss when a focused element is removed from DOM
   // (e.g. download button disappears after download completes via v-if).

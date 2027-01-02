@@ -287,6 +287,11 @@ export function findBookmarkControls(modal) {
   ]
 }
 
+// The bookmarks in the window on top, in the order of the list. The form for one comes in the place of the list.
+export function findBookmarks() {
+  return Array.from(findTopModal()?.querySelectorAll('[id^="bookmark-row-"]') || [])
+}
+
 // ── The lists of Dropdown.vue (media type, folder) ──
 
 // The list that is open on the page, or null. Its button always says aria-expanded="true", so
